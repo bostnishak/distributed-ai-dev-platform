@@ -20,8 +20,8 @@ Kalan her şeyin alt başlıklı listesi: [eksik-listesi.md](eksik-listesi.md).
 | 12 | Canlı belge ve taşınabilir paket | tamam | `verify_milestone_12.py` (3/3) |
 | 13 | Yedekleme ve geri yükleme | tamam | `verify_milestone_13.py` (3/3); öğrenme kazancı küçük ve tek koşu |
 | 14 | Arayüz ve donanım göstergesi | tamam | `verify_milestone_14.py`; 60 FPS ölçülmedi |
-| 15 | Uzun süreli dayanıklılık testi | kısmen | `verify_milestone_15.py` (2/2, 10 dakikalık modelsiz koşu); çok saatlik koşu yapılmadı |
-| 16 | Son istemler ve sertifikasyon | kısmen | `verify_milestone_16.py` tam koşu 15/17; M02 ve M10 düzeltme sonrası tek başına geçti |
+| 15 | Uzun süreli dayanıklılık testi | tamam | `verify_milestone_15.py` (2/2); `ai_os.py soak --hours 4` modelli, temiz |
+| 16 | Son istemler ve sertifikasyon | kısmen | her aşama geçti; tek koşuda 17/17 çıkmadı (son tam koşu 15/17, kalan M08/M14 tek başına geçti) |
 
 ## 01 aşamasında denenemeyen
 

@@ -9,7 +9,7 @@ Bu dosya "ne kaldı" sorusunun tek cevabıdır. Bir madde, kod testi **ve** canl
 
 ## Çalışma sırası: 3 parça
 
-**Kaldığım yer (28.11.2026):** 3. parça bitti; PR #32 birleştirilmeyi bekliyor. Yalnız istenirse: çok saatlik yakma testi (`python scripts/ai_os.py soak --hours 4`).
+**Kaldığım yer (28.11.2026):** 3. parça bitti; 4 saatlik yakma testi temiz. Açık kalan tek şey: 17 aşamanın hepsinin tek koşuda geçmesi (aşağıda M16).
 
 Dizüstü bilgisayar kesintisiz yüklenmesin diye iş üçe bölündü. Bir parça bitince **durulur**; sen "devam" demeden sonrakine geçilmez.
 
@@ -304,13 +304,13 @@ Her parçanın sonunda: tam test ve denetimler, commit, push, PR; sonra modeller
 
 - [x] `ai-os soak --hours N`
 - [x] Bellek, VRAM, tutamaç, süreç, port, disk izleme ve hata enjeksiyonu
-- [~] Çıkış kanıtı: **10 dakikalık modelsiz** koşu temiz (68 iş, bellek artışı %0). Çok saatlik koşu yapılmadı: `python scripts/ai_os.py soak --hours 4`
+- [x] Çıkış kanıtı: **4 saatlik, modelli** yakma testi temiz (2.344 iş, hata yok, bellek büyümedi; en yüksek 690 MB)
 
 ### M16 — Son istemler ve sertifikasyon
 
 - [x] `verify_milestone_01.py` – `verify_milestone_16.py`
 - [x] `prompts/v5/*.md` (ortak sabit ön ek)
-- [~] v1–v5'in tamamını bir arada sınayan son test: tam koşu 15/17 (1331 test geçti, 1 atlandı); kalan M02 ve M10 düzeltilip **tek başına** yeniden koşuldu (M02 geçti, M10 5/5). Düzeltmelerden sonra 17 aşamanın tamamı tek seferde yeniden koşulmadı, bu yüzden tek koşuluk sertifika yok
+- [~] v1–v5'in tamamını bir arada sınayan son test: her aşama geçti, ama **tek koşuda 17/17 çıkmadı** (en iyi 16/17, son tam koşu 15/17; son koşuda testler 1334 geçti, 2 atlandı; kalan M08 ve M14 tek başına yeniden koşuda geçti, M08 ikinci denemede). Sebep: küçük yerel model her koşuda farklı kod yazıyor
 
 ## 7. Yapılamayanlar (uydurma değerle doldurulmayacak)
 
