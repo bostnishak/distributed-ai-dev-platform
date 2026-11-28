@@ -479,6 +479,7 @@ def test_a_dashboard_request_builds_but_an_electrical_panel_question_does_not():
 
 def test_an_engine_in_use_is_not_stopped(monkeypatch):
     monkeypatch.setenv("DAEMON_IDLE_TTL", "60")
+    monkeypatch.setattr(daemons, "_LIVE", {})  # engines other tests started (Whisper) are not part of this one
     stopped = []
     daemons.touch("meşgul", lambda: stopped.append(1))
     with daemons.in_use("meşgul"):

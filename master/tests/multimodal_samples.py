@@ -72,11 +72,12 @@ def messy_workbook() -> bytes:
 
 def speech(path: Path, voice: Path, text: str = SPOKEN) -> Path:
     """Real speech from the local Turkish voice."""
-    from piper import PiperVoice
+    from piper import PiperVoice, SynthesisConfig
 
     spoken = PiperVoice.load(str(voice))
     with wave.open(str(path), "wb") as out:
-        spoken.synthesize_wav(text, out)
+        # no random variation: every run must hand the recogniser the same sound
+        spoken.synthesize_wav(text, out, syn_config=SynthesisConfig(noise_scale=0.0, noise_w_scale=0.0))
     return path
 
 
