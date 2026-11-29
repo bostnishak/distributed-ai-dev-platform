@@ -21,6 +21,15 @@ _GOOD = """App.screen(0, (root, ui) => {
 _DEAD = "App.screen(0, (root, ui) => { root.append(ui.card('Boş düğme ekranı, yeterince uzun bir açıklama metni', ui.button('Hiçbiri', () => {}))); });"
 
 
+def _need_browser() -> None:
+    sync_api = pytest.importorskip("playwright.sync_api")
+    try:
+        with sync_api.sync_playwright() as driver:
+            driver.chromium.launch(channel="chrome").close()
+    except sync_api.Error as exc:
+        pytest.skip(f"tarayıcı yok: {exc}")
+
+
 def _prompt(spec: dict) -> str:
     return f"{spec['title']} adlı bir web uygulaması oluştur. {_SET['common']}\nRenk paleti: {', '.join(spec['colors'])}.\nEkranlar: {', '.join(spec['pages'])}.\n\n{spec['body']}"
 
@@ -52,13 +61,11 @@ def _app(tmp_path, monkeypatch, screens: list[str]):
 
 
 def test_the_shell_runs_and_the_check_names_dead_buttons(tmp_path, monkeypatch):
-    pytest.importorskip("playwright")
+    _need_browser()
     _app(tmp_path, monkeypatch, [_GOOD])
     assert panel_check.screen(tmp_path, 0) == []
     (tmp_path / "js" / "screen0.js").write_text(_DEAD, encoding="utf-8")
     problems = panel_check.screen(tmp_path, 0)
-    if not problems:
-        pytest.skip("tarayıcı yok")
     assert "Hiçbiri" in problems[0]
 
 
@@ -107,14 +114,14 @@ def test_the_events_are_the_ones_the_chat_stream_can_show(tmp_path, monkeypatch)
 
 def test_a_screen_with_its_own_timer_does_not_freeze_and_a_busy_loop_is_reported(tmp_path, monkeypatch):
     """The failure the live run found: setInterval plus refresh multiplied timers until the page stopped answering."""
-    pytest.importorskip("playwright")
+    _need_browser()
     ticking = ("App.screen(0, (root, ui) => { root.append(ui.card('Saatli ekran, yeterince uzun bir açıklama metni burada', ui.button('Yenile', () => ui.refresh())));"
                " setInterval(() => ui.refresh(), 100); ui.refresh(); });")
     _app(tmp_path, monkeypatch, [ticking])
     assert not any("dondu" in p for p in panel_check.screen(tmp_path, 0))
     (tmp_path / "js" / "screen0.js").write_text("App.screen(0, () => { for (;;) {} });", encoding="utf-8")
     monkeypatch.setattr(panel_check, "_LIMIT_S", 12)
-    assert panel_check.screen(tmp_path, 0) in ([panel_check._FROZEN], [])
+    assert panel_check.screen(tmp_path, 0) == [panel_check._FROZEN]
 
 
 def test_what_the_specification_asks_for_is_counted_on_the_screen(tmp_path, monkeypatch):
@@ -122,10 +129,10 @@ def test_what_the_specification_asks_for_is_counted_on_the_screen(tmp_path, monk
     assert wanted == {"satir": 15, "grafik": 1, "arama": 1, "dugme": 1}
     assert panel_builder.expected("8x12 koltuk haritası") == {"koltuk": 96}
     assert "ui.seats" in panel_builder.widget_hints("8x12 koltuk haritası") and panel_builder.widget_hints("Gelir grafiği") == ""
-    pytest.importorskip("playwright")
+    _need_browser()
     _app(tmp_path, monkeypatch, [_GOOD])
     problems = panel_check.screen(tmp_path, 0, wanted)
-    assert not problems or ("tablo satırı: en az 15 olmalı, 2 var" in problems[0] and "arama" not in problems[0])
+    assert ("tablo satırı: en az 15 olmalı, 2 var" in problems[0] and "arama" not in problems[0])
 
 
 def test_sample_data_with_two_records_is_not_enough():
@@ -140,14 +147,14 @@ def test_a_button_that_only_holds_a_comment_is_a_stub():
 
 
 def test_the_new_widgets_draw_and_the_model_is_given_the_real_field_names(tmp_path, monkeypatch):
-    pytest.importorskip("playwright")
+    _need_browser()
     widgets = ("App.screen(0, (root, ui) => { root.append(ui.grid(2, ui.tile({title: 'Albüm', art: true, actions: [{label: 'Çal', onClick: () => ui.toast('çalıyor')}]}),"
                " ui.tile({title: 'Diğer albüm', text: 'sanatçı adı burada'})), ui.seats(2, 3, {taken: ['A1'], selected: null, onPick: id => ui.toast(id)}), ui.seats(1, 2, {selected: 'A2'}), ui.steps(['Hazır', 'Yolda'], 1),"
                " ui.board([{title: 'Yapılacak', cards: [{title: 'Kart'}]}, {title: 'Bitti', cards: []}], () => ui.toast('taşındı')), () => ui.h('p', null, 'işlevden gelen')); });")
     _app(tmp_path, monkeypatch, [widgets])
     assert panel_check.screen(tmp_path, 0) == []
     schema = panel_check.schema(tmp_path)
-    assert not schema or "db.items: 2 kayıt; alanlar: id, ad, tutar" in schema
+    assert "db.items: 2 kayıt; alanlar: id, ad, tutar" in schema
 
 
 def test_a_screen_that_stays_broken_is_replaced_by_a_working_table(tmp_path, monkeypatch):
@@ -165,11 +172,9 @@ def test_a_screen_that_stays_broken_is_replaced_by_a_working_table(tmp_path, mon
 
 
 def test_a_runtime_error_is_reported_with_the_line_that_caused_it(tmp_path, monkeypatch):
-    pytest.importorskip("playwright")
+    _need_browser()
     _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => {\n  const x = ui.state.yok.adi;\n});"])
     problems = panel_check.screen(tmp_path, 0)
-    if not problems:
-        pytest.skip("tarayıcı yok")
     assert "ui.state.yok.adi" in panel_builder._error_line(tmp_path / "js" / "screen0.js", problems)
 
 
@@ -202,23 +207,19 @@ def test_valid_and_hopeless_code_is_left_as_it_is():
 
 
 def test_an_empty_board_is_reported(tmp_path, monkeypatch):
-    pytest.importorskip("playwright")
+    _need_browser()
     empty = ("App.screen(0, (root, ui) => { root.append(ui.card('Boş pano ve boş grafik, yeterince uzun bir açıklama'), ui.board([{title: 'A', cards: []}], () => {}),"
              " ui.chart('doughnut', ['a', 'b'], [{label: 'x', data: [0, 0]}])); });")
     _app(tmp_path, monkeypatch, [empty])
     problems = " ".join(panel_check.screen(tmp_path, 0))
-    if not problems:
-        pytest.skip("tarayıcı yok")
     assert "panoda hiç kart yok" in problems  # the test page has no chart library, so the empty chart is checked in live runs
 
 
 def test_html_text_and_dead_columns_are_reported_and_chart_kinds_counted(tmp_path, monkeypatch):
     assert panel_builder.expected("satış çizgi grafiği, kategori halka grafiği ve sütun grafiği")["grafik"] == 3
-    pytest.importorskip("playwright")
+    _need_browser()
     bad = ("App.screen(0, (root, ui) => { root.append(ui.card('Sipariş listesi, yeterince uzun bir açıklama', ui.table({columns: [{key: 'ad', label: 'Ad'}, {key: 'yok', label: 'Adres'},"
            " {key: 'ad', label: 'Seç', format: () => '<input type=checkbox>'}], rows: [{ad: 'a'}, {ad: 'b'}, {ad: 'c'}]}))); });")
     _app(tmp_path, monkeypatch, [bad])
     problems = " ".join(panel_check.screen(tmp_path, 0))
-    if not problems:
-        pytest.skip("tarayıcı yok")
     assert "HTML kodu" in problems and '"Adres" sütunu' in problems

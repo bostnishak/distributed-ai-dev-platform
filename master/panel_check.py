@@ -66,7 +66,7 @@ def _dead(page: Any) -> list[str]:
 
     dead: list[str] = []
     downloads: list[object] = []
-    page.on("download", downloads.append)
+    page.on("download", lambda item: downloads.append(item))
     for index in range(_MAX_PRESSES):
         buttons = page.locator("section:not([hidden]) button:visible, .modal button:visible")
         if index >= buttons.count():
