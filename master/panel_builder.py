@@ -184,7 +184,7 @@ def _screen_ask(spec: Spec, index: int, data: str, schema: str = "") -> str:
             f"Kullanılacak veri (ui.state bunun kopyasıdır):\n{schema or data[:6000]}\n"
             "Yalnız bu adları ve alanları kullan; başka alan gerekiyorsa önce oluştur.\n\n"
             f"Biçim tam olarak:\nApp.screen({index}, (root, ui) => {{\n  const db = ui.state;\n  root.append(...);\n}});\n"
-            f"Tarayıcıda sayılacak asgari öğeler: {expected(text)}{widget_hints(text)}\n"
+            f"Tarayıcıda sayılacak asgari öğeler: {expected(text)}{widget_hints(name + ' ' + text)}\n"
             "İstenen her öğeyi gerçekten yap; yorumla geçiştirme. Veride olmayan bir alan gerekiyorsa ekranın içinde varsayılanını oluştur.")
 
 

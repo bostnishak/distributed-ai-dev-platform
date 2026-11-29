@@ -70,6 +70,11 @@ def mend(code: str) -> str:
     """The code with its brackets balanced, or unchanged when that does not make it valid."""
     if parses(code) is not False:
         return code
+    first = re.search(r"^[ \t]*const db = ui\.state;[^\n]*\n", code, re.MULTILINE)
+    if first:
+        single = code[: first.end()] + re.sub(r"^[ \t]*const db = ui\.state;[^\n]*\n", "", code[first.end() :], flags=re.MULTILINE)
+        if single != code and parses(single):
+            return single
     commas = re.sub(r";(?=[ \t]*[A-Za-z_]\w*[ \t]*:[ \t'\"`\w])", ",", code)  # `{ style: a; class: b }`
     if commas != code and parses(commas):
         return commas

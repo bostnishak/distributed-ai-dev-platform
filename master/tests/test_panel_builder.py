@@ -296,3 +296,13 @@ def test_line_icons_are_drawn_for_named_pictures(tmp_path, monkeypatch):
     _need_browser()
     _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => { root.append(ui.card('Çizgi simgeli kart, yeterince uzun bir açıklama metni burada', ui.tile({title: 'Ev', art: 'ev'}), ui.icon('sepet'))); });"])
     assert panel_check.screen(tmp_path, 0) == []
+
+
+def test_a_repeated_state_declaration_is_dropped_and_screen_names_pick_widgets():
+    import panel_mend
+
+    twice = "App.screen(0, (root, ui) => {\n  const db = ui.state;\n  const db = ui.state; // again\n  root.append(ui.badge(db.a));\n});\n"
+    if panel_mend.parses("1;") is not None:
+        assert panel_mend.parses(panel_mend.mend(twice))
+    spec = panel_builder.parse("Pano uygulaması.\nEkranlar: Pano, Takvim, Ekip.")
+    assert "ui.board" in panel_builder._screen_ask(spec, 0, "") and "ui.calendar" in panel_builder._screen_ask(spec, 1, "")
