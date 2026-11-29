@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import os
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -25,6 +26,8 @@ _log = logging.getLogger(__name__)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
 _STUB_RE = re.compile(r"buraya|burada olacak|eklenecek|\bTODO\b|//\s*(?:diğer|\.\.\.)|/\*\s*\.\.\.", re.IGNORECASE)
 _ATTEMPTS = 3
+# a screen needs more than the fast 7B gives; pick_coder_model falls back when this one is not installed
+MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen2.5-coder:14b")
 _DEFAULT_COLORS = ("#f8fafc", "#ffffff", "#4f46e5", "#06b6d4", "#f59e0b")
 
 
@@ -99,13 +102,13 @@ def code_of(raw: str) -> str:
 def _data_ask(spec: Spec) -> str:
     wanted = "\n".join(f"- {name}: {text}" for name, text in spec.screens)
     return (f"Uygulama: {spec.title}\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
-            "Türkçe ve gerçekçi olsun; her listede en az 10 kayıt olsun; her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma.")
+            "Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10 kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma.")
 
 
 def _screen_ask(spec: Spec, index: int, data: str) -> str:
     name, text = spec.screens[index]
     return (f"Uygulama: {spec.title}\nYazacağın ekran: \"{name}\" (sıra {index})\nBu ekranda olması gerekenlerin HEPSİ: {text or name}\n\n"
-            f"Kullanılacak veri (ui.state bunun kopyasıdır):\n{data[:3500]}\n\n"
+            f"Kullanılacak veri (ui.state bunun kopyasıdır):\n{data[:6000]}\n\n"
             f"Biçim tam olarak:\nApp.screen({index}, (root, ui) => {{\n  const db = ui.state;\n  root.append(...);\n}});\n"
             "İstenen her öğeyi gerçekten yap; yorumla geçiştirme. Veride olmayan bir alan gerekiyorsa ekranın içinde varsayılanını oluştur.")
 
@@ -134,7 +137,7 @@ async def _write_data(ws_dir: Path, spec: Spec, generate: Any) -> str:
     for _attempt in range(_ATTEMPTS):
         data = code_of(await generate(ask))
         path.write_text(data, encoding="utf-8")
-        problems = await asyncio.to_thread(panel_check.data, ws_dir)
+        problems = await asyncio.to_thread(panel_check.data, ws_dir) or (['kayıtlar yorumla geçiştirilmiş: hepsini tek tek yaz'] if _STUB_RE.search(data) or "// ..." in data else [])
         if not problems:
             return data
         ask = f"{_data_ask(spec)}\n\nÖnceki deneme hata verdi: {problems[0]}. Daha kısa ve sözdizimi doğru yaz."

@@ -10,6 +10,9 @@ ui araçları (hepsi bir DOM öğesi döndürür; root.append(...) ile ekle):
 - ui.table({columns:[{key,label,format:(değer,satır)=>...}], rows:dizi, actions:[{label, onClick:satır=>{...}}]})   arama ve sıralama içindedir
 - ui.form([{name,label,type,options:[...]}], "Düğme yazısı", değerler => { if (hata) return "hata mesajı"; ...veriyi değiştir })
 - ui.chart("line"|"bar"|"pie"|"doughnut", etiketDizisi, [{label, data:sayıDizisi}], yükseklik)
+- ui.input({placeholder}, metin => {...})   (yazarken ui.refresh() çağırma, imleç kaybolur)
+- ui.select([seçenekler], seçili, değer => {...})   ui.confirm(soru, () => {...})
+Bu listede OLMAYAN hiçbir ui işlevi yoktur.
 - ui.toggle(etiket, açıkMı, yeni => {...})  ui.slider(etiket, değer, min, max, yeni => {...})
 - ui.modal(başlık, ...öğeler)  ui.toast(metin)  ui.money(sayı)  ui.every(ms, fn)
 Durum: ui.state kalıcı veridir (örnek verinin kopyası). ui.local yalnız görünüm seçimleri içindir (süzgeç, sekme).

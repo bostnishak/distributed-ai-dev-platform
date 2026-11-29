@@ -75,6 +75,14 @@
         ui.save(); ui.refresh(); ui.toast('Kaydedildi');
       } }, fields.map((f, i) => h('label', null, f.label, inputs[i])), h('button', { type: 'submit', class: 'btn' }, submitLabel), error);
     },
+    input(attrs, onInput) { const o = attrs || {}; return h('input', { type: o.type || 'text', placeholder: o.placeholder || o.label || '', value: o.value, onInput: e => onInput && onInput(e.target.value) }); },
+    select(options, value, onPick) {
+      const node = h('select', { onChange: e => onPick && onPick(e.target.value) }, (options || []).map(o => h('option', { value: o }, o)));
+      if (value != null) node.value = value;
+      return node;
+    },
+    alert(text) { ui.toast(text); },
+    confirm(text, onYes) { const close = ui.modal(text, ui.button('Onayla', () => { close(); onYes(); })); },
     chart(type, labels, datasets, height = 240) {
       const canvas = h('canvas');
       const box = h('div', { class: 'chart', style: `height:${height}px` }, canvas);

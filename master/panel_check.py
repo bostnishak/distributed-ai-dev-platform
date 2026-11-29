@@ -81,4 +81,5 @@ def screen(ws_dir: Path, index: int) -> list[str]:
             found.append(f"basınca hiçbir şey yapmayan düğmeler: {', '.join(dead[:5])}")
         return found
 
-    return _visit(ws_dir, act)
+    others = tuple(f"ekran {n}:" for n in range(12) if n != index)  # the first screen is drawn on load: its error is its own
+    return [p for p in _visit(ws_dir, act) if not p.startswith(others)]

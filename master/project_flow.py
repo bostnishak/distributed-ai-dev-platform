@@ -272,7 +272,7 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
     prompt = security_scan.redact(prompt)  # before research, contract, notes and records
     model = await wb.pick_coder_model(model_override)
     if panel_builder.parse(prompt):  # several named screens: built one screen at a time on a fixed shell
-        async for evt in panel_builder.stream_generate(prompt, model):
+        async for evt in panel_builder.stream_generate(prompt, await wb.pick_coder_model(model_override or panel_builder.MODEL)):
             yield evt
         return
     reasoner = await wb.pick_coder_model(REASONING_MODEL)
