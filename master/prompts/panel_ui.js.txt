@@ -60,9 +60,11 @@
     badge(text, kind) { return h('span', { class: 'badge ' + (kind || '') }, text); },
     button(label, onClick, kind) { return h('button', { type: 'button', class: 'btn ' + (kind || ''), onClick }, label); },
     tabs(labels, active, onPick) {
-      return h('div', { class: 'tabs' }, [...new Set(labels)].map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
+      return h('div', { class: 'tabs' }, [...new Set(labels ?? [])].map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
     },
     table({ columns, rows, actions, search = true }) {
+      rows = rows ?? [];
+      columns = columns ?? Object.keys(rows[0] || {}).map(key => ({ key, label: key }));
       if (rows && !Array.isArray(rows)) rows = Object.values(rows);
       const view = views[`${current}:${tableNo++}`] ||= { sort: null, ascending: true, query: '' };
       const body = h('tbody');
@@ -136,23 +138,28 @@
       document.body.append(cover);
       return close;
     },
-    tile({ title, text, badge, art, actions = [], extra = [], onClick }) {
+    tile({ title, text, badge, art, actions, extra, onClick } = {}) {
+      actions = [].concat(actions ?? []);
+      extra = [].concat(extra ?? []);
       return h('div', { class: 'card tile', onClick },
         art ? h('div', { class: 'art' }, art === true ? String(title || '').slice(0, 1) : art) : null,
-        h('h4', null, title), text ? h('p', null, text) : null, badge ? ui.badge(badge) : null, ...[].concat(extra),
+        h('h4', null, title), text ? h('p', null, text) : null, badge ? ui.badge(badge) : null, ...extra,
         actions.length ? h('div', { class: 'acts' }, actions.map(a => h('button', { type: 'button', class: 'btn small ' + (a.kind || ''), onClick: e => { e.stopPropagation(); a.onClick(); } }, a.label))) : null);
     },
-    seats(rows, columns, { taken = [], selected = [], onPick } = {}) {
+    seats(rows, columns, { taken, selected, onPick } = {}) {
+      const ids = v => [].concat(v ?? []).map(x => String(x && typeof x === 'object' ? x.id : x));
+      const full = ids(taken), chosen = ids(selected);
       return h('div', { class: 'seats' }, h('div', { class: 'stage' }, 'PERDE'), Array.from({ length: rows }, (_, r) => h('div', { class: 'seat-row' }, Array.from({ length: columns }, (_, c) => {
         const id = String.fromCharCode(65 + r) + (c + 1);
-        const state = taken.includes(id) ? ' taken' : selected.includes(id) ? ' selected' : '';
-        return h('button', { type: 'button', class: 'seat' + state, disabled: state === ' taken', title: id, onClick: () => onPick && onPick(id) }, id);
+        const state = full.includes(id) ? ' taken' : chosen.includes(id) ? ' selected' : '';
+        return h('button', { type: 'button', class: 'seat' + state, disabled: state === ' taken' || !onPick, title: id, onClick: () => onPick && onPick(id) }, id);
       }))));
     },
     steps(labels, active) {
-      return h('ol', { class: 'steps' }, labels.map((label, i) => h('li', { class: i < active ? 'done' : i === active ? 'now' : '' }, label)));
+      return h('ol', { class: 'steps' }, [].concat(labels ?? []).map((label, i) => h('li', { class: i < active ? 'done' : i === active ? 'now' : '' }, label)));
     },
     board(columns, onMove) {
+      columns = [].concat(columns ?? []).map(c => ({ ...c, cards: c.cards || [] }));
       return h('div', { class: 'board' }, columns.map((column, i) => h('div', { class: 'column' }, h('h3', null, `${column.title} (${column.cards.length})`),
         column.cards.map(card => h('div', { class: 'card' }, h('strong', null, card.title), card.text ? h('p', null, card.text) : null, card.badge ? ui.badge(card.badge) : null,
           h('div', { class: 'acts' }, i > 0 ? ui.button('←', () => onMove(card, i, i - 1), 'small ghost') : null, i < columns.length - 1 ? ui.button('→', () => onMove(card, i, i + 1), 'small') : null))))));

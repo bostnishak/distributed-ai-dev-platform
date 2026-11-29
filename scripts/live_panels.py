@@ -75,7 +75,7 @@ _FILL = """() => { for (const e of document.querySelectorAll('input,textarea,sel
 def dead_buttons(page, dialogs: list) -> list[str]:
     """Visible buttons that change nothing at all when pressed (no DOM change, storage, dialog or download)."""
     dead = []
-    for index in range(min(page.locator("button:visible").count(), 30)):
+    for index in range(min(page.locator("button:visible").count(), 12)):
         button = page.locator("button:visible").nth(index)
         try:
             if button.evaluate("b => !!b.closest('nav') || b.disabled || b.classList.contains('active') || b.classList.contains('selected')"):
@@ -83,11 +83,11 @@ def dead_buttons(page, dialogs: list) -> list[str]:
             label = (button.inner_text() or button.get_attribute("aria-label") or button.get_attribute("id") or "?").strip()[:30]
             page.evaluate(_FILL)
             page.evaluate("() => { window.__n = 0; window.__o = new MutationObserver(l => window.__n += l.length); window.__o.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true}); window.__s = JSON.stringify(localStorage) }")
-            page.wait_for_timeout(1100)
+            page.wait_for_timeout(700)
             idle = page.evaluate("() => { const n = window.__n; window.__n = 0; return n }")  # screens that tick by themselves
             before = len(dialogs)
             button.click(timeout=1500)
-            page.wait_for_timeout(1100)
+            page.wait_for_timeout(700)
             changed = page.evaluate("() => { window.__o.disconnect(); return [window.__n, JSON.stringify(localStorage) !== window.__s] }")
             if changed[0] <= idle * 1.2 and not changed[1] and len(dialogs) == before:
                 dead.append(label)

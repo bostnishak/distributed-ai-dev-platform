@@ -142,7 +142,7 @@ def test_a_button_that_only_holds_a_comment_is_a_stub():
 def test_the_new_widgets_draw_and_the_model_is_given_the_real_field_names(tmp_path, monkeypatch):
     pytest.importorskip("playwright")
     widgets = ("App.screen(0, (root, ui) => { root.append(ui.grid(2, ui.tile({title: 'Albüm', art: true, actions: [{label: 'Çal', onClick: () => ui.toast('çalıyor')}]}),"
-               " ui.tile({title: 'Diğer albüm', text: 'sanatçı adı burada'})), ui.seats(2, 3, {taken: ['A1'], onPick: id => ui.toast(id)}), ui.steps(['Hazır', 'Yolda'], 1),"
+               " ui.tile({title: 'Diğer albüm', text: 'sanatçı adı burada'})), ui.seats(2, 3, {taken: ['A1'], selected: null, onPick: id => ui.toast(id)}), ui.seats(1, 2, {selected: 'A2'}), ui.steps(['Hazır', 'Yolda'], 1),"
                " ui.board([{title: 'Yapılacak', cards: [{title: 'Kart'}]}, {title: 'Bitti', cards: []}], () => ui.toast('taşındı')), () => ui.h('p', null, 'işlevden gelen')); });")
     _app(tmp_path, monkeypatch, [widgets])
     assert panel_check.screen(tmp_path, 0) == []

@@ -204,13 +204,13 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generat
         path.write_text(code, encoding="utf-8")
         problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
         problems += await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
+        if place := _syntax_line(path):
+            problems = [*problems, place]
         _log.warning("ekran %s deneme %s: %s", index, attempt + 1, "; ".join(problems)[:400] or "temiz")
         if not best or _weight(problems) < _weight(best_problems):
             best, best_problems = code, problems
         if not problems:
             break
-        if place := _syntax_line(path):
-            problems = [*problems, place]
         if attempt == _ATTEMPTS - 2:  # still failing: a fresh, simpler try instead of patching the same code again
             ask = f"{_screen_ask(spec, index, data, schema)}\nÖnceki denemeler şu yüzden reddedildi: {'; '.join(problems)[:500]}\nBu kez daha kısa ve sade yaz."
             continue
