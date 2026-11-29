@@ -22,6 +22,7 @@
   const option = o => h('option', { value: choice(o)[0] }, choice(o)[1]);
 
   function h(tag, attrs, ...children) {
+    if (!/^[a-z][a-z0-9-]*$/i.test(String(tag))) { children = [tag, ...children]; tag = 'span'; }
     const node = document.createElement(tag);
     for (const [name, value] of Object.entries(attrs || {})) {
       if (name.startsWith('on') && typeof value === 'function') node.addEventListener(name.slice(2).toLowerCase(), value);

@@ -223,3 +223,13 @@ def test_html_text_and_dead_columns_are_reported_and_chart_kinds_counted(tmp_pat
     _app(tmp_path, monkeypatch, [bad])
     problems = " ".join(panel_check.screen(tmp_path, 0))
     assert "HTML kodu" in problems and '"Adres" sütunu' in problems
+
+
+def test_a_value_given_as_a_tag_name_is_shown_as_text(tmp_path, monkeypatch):
+    _need_browser()
+    _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => { root.append(ui.card('Değer etiket adı yerine verilmiş, yeterince uzun bir açıklama', ui.h(1.2, {class: 'up'}))); });"])
+    assert panel_check.screen(tmp_path, 0) == []
+
+
+def test_history_arrays_are_asked_for_when_a_chart_is_wanted():
+    assert "gecmis" in panel_builder._data_ask(panel_builder.parse(_prompt(_SET["projects"][0])))
