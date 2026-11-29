@@ -123,7 +123,7 @@ def code_of(raw: str) -> str:
 _FEATURES = (  # words of a screen's description -> what must be visible on it
     (r"tablo|liste(?:si)?\b", {"satir": 5}), (r"grafi[kğ]", {"grafik": 1}), (r"form", {"form": 2}), (r"arama", {"arama": 1}),
     (r"kaydırıcı", {"kaydirici": 1}), (r"anahtar", {"anahtar": 1}), (r"ilerleme|hedef çubuk", {"ilerleme": 1}), (r"düğme", {"dugme": 1}),
-    (r"kart|karo|ızgara|harita", {"kart": 3}),
+    (r"kart|karo|ızgara|harita", {"kart": 3}), (r"takvim", {"takvim": 1}),
 )
 
 

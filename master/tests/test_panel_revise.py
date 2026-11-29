@@ -49,6 +49,7 @@ def test_a_change_that_breaks_the_screen_is_not_applied(tmp_path, monkeypatch):
     results = iter([[], *[[panel_check.ERROR + "x is not defined"]] * 3])
     monkeypatch.setattr(panel_revise.panel_check, "screen", lambda *_a: next(results))
     monkeypatch.setattr(panel_revise.panel_check, "schema", lambda _ws: "")
+    monkeypatch.setattr(panel_revise.panel_check, "look", lambda *_a: ({}, ""))
 
     async def generate(_ask):
         return "```js\nApp.screen(0, () => { x(); });\n```"
@@ -63,6 +64,7 @@ def test_a_sound_change_is_applied_and_says_what_was_checked(tmp_path, monkeypat
     (tmp_path / "js" / "screen0.js").write_text("App.screen(0, () => {});\n", encoding="utf-8")
     monkeypatch.setattr(panel_revise.panel_check, "screen", lambda *_a: [])
     monkeypatch.setattr(panel_revise.panel_check, "schema", lambda _ws: "")
+    monkeypatch.setattr(panel_revise.panel_check, "look", lambda ws, _i: ({}, (ws / "js" / "screen0.js").read_text(encoding="utf-8")))
     asked = []
 
     async def generate(ask):
@@ -71,3 +73,30 @@ def test_a_sound_change_is_applied_and_says_what_was_checked(tmp_path, monkeypat
 
     ok, said = asyncio.run(panel_revise.change_screen(_spec(), tmp_path, 0, "grafik koymamışsın", generate))
     assert ok and "doğrulandı: grafik" in said and "grafik koymamışsın" in asked[0]
+
+
+def test_nothing_visibly_changed_is_not_called_applied_and_what_was_there_is_said(tmp_path, monkeypatch):
+    """The failure the live conversation found: "applied" was reported although the screen looked the same."""
+    (tmp_path / "js").mkdir()
+    (tmp_path / "js" / "screen0.js").write_text("App.screen(0, () => {});\n", encoding="utf-8")
+    monkeypatch.setattr(panel_revise.panel_check, "screen", lambda *_a: [])
+    monkeypatch.setattr(panel_revise.panel_check, "schema", lambda _ws: "")
+    monkeypatch.setattr(panel_revise.panel_check, "look", lambda *_a: ({"grafik": 2}, "aynı ekran"))
+
+    async def generate(_ask):
+        return "```js\nApp.screen(0, () => { /* baska kod, ayni gorunum */ const a = 1; });\n```"
+
+    ok, said = asyncio.run(panel_revise.change_screen(_spec(), tmp_path, 0, "grafik koymamışsın", generate))
+    assert not ok and "görünür bir değişiklik" in said and "zaten vardı (grafik (ui.chart): 2 adet)" in said
+
+
+def test_the_visible_state_of_a_screen_is_read_in_a_real_browser(tmp_path):
+    sync_api = pytest.importorskip("playwright.sync_api")
+    try:
+        with sync_api.sync_playwright() as driver:
+            driver.chromium.launch(channel="chrome").close()
+    except sync_api.Error:
+        pytest.skip("tarayıcı yok")
+    (tmp_path / "index.html").write_text("<header><nav><button>A</button></nav></header><main><section><div class='calendar'>Takvim</div></section></main>", encoding="utf-8")
+    counts, shown = panel_check.look(tmp_path, 0)
+    assert counts["takvim"] == 1 and "Takvim" in shown

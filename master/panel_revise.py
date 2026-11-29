@@ -103,6 +103,9 @@ async def change_screen(spec: panel_builder.Spec, ws_dir: Path, index: int, prom
     wanted.pop("satir", None)
     schema = await asyncio.to_thread(panel_check.schema, ws_dir)
     before = await asyncio.to_thread(panel_check.screen, ws_dir, index, {})
+    counts, shown = await asyncio.to_thread(panel_check.look, ws_dir, index)
+    present = [f"{panel_check._NAMES.get(k, k)}: {counts[k]} adet" for k, number in wanted.items() if counts.get(k, 0) >= number]
+    already = f" Not: bu sayfada zaten vardı ({', '.join(present)}); görmediysen aşağı kaydır ya da ne istediğini biraz daha tarif et." if present else ""
     base = (f'Uygulama: {spec.title}\nSayfa: "{name}" (sıra {index})\nVeri (ui.state bunun kopyasıdır):\n{schema}\n\nŞu anki kod:\n```js\n{old[:7000]}\n```\n\n'
             f"Kullanıcı bu sayfadan şikâyetçi ya da değişiklik istiyor; gündelik dille yazdı:\n\"{prompt}\"\n\n"
             "Ne istediğini anla ve YAP. Çalışan diğer parçaları aynen koru; hiçbirini silme. Eksik veri gerekiyorsa sayfanın başında db.x = db.x || [...] ile oluştur. "
@@ -114,13 +117,15 @@ async def change_screen(spec: panel_builder.Spec, ws_dir: Path, index: int, prom
         problems = await asyncio.to_thread(panel_check.screen, ws_dir, index, wanted)
         broken = [p for p in problems if panel_builder._is_broken(p)]
         fresh = [p for p in problems if p not in before]
-        if code.strip() != old.strip() and not broken and not any("eksik" in p for p in fresh):
+        same = code.strip() == old.strip() or (shown and (await asyncio.to_thread(panel_check.look, ws_dir, index))[1] == shown)
+        if not same and not broken and not any("eksik" in p for p in fresh):
             checked = f"; ekranda doğrulandı: {', '.join(panel_check._NAMES.get(k, k) for k in wanted)}" if wanted else ""
-            return True, f"\"{name}\" sayfası değiştirildi ve tarayıcıda sorunsuz açıldı{checked}" + (f" (kalan uyarı: {fresh[0][:140]})" if fresh else "")
-        reason = "kod değişmedi" if code.strip() == old.strip() else "; ".join(problems)[:500]
+            return True, f"\"{name}\" sayfası değiştirildi ve tarayıcıda sorunsuz açıldı{checked}" + (f" (kalan uyarı: {fresh[0][:140]})" if fresh else "") + already
+        reason = "ekranda görünür hiçbir değişiklik olmadı; isteneni görünür biçimde yap" if same else "; ".join(problems)[:500]
         ask = f"{base}\n\nÖnceki denemen kabul edilmedi: {reason}\nBu sorunları gidererek yeniden yaz."
     path.write_text(old, encoding="utf-8")
-    return False, f"\"{name}\" sayfasında istediğin değişikliği çalışır halde yapamadım, eski hâli duruyor ({'; '.join(problems)[:160]})"
+    why = "; ".join(problems)[:160] or "ekranda görünür bir değişiklik oluşmadı"
+    return False, f"\"{name}\" sayfasında istediğin değişikliği yapamadım, eski hâli duruyor ({why}).{already}"
 
 
 def _save(ws_dir: Path, spec: panel_builder.Spec, prompt: str, indexes: list[int]) -> None:

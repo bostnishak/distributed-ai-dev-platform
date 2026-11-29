@@ -99,9 +99,9 @@ _COUNT = """() => { const s = document.querySelector('section:not([hidden])'); r
   grafik: s.querySelectorAll('canvas, svg').length, form: s.querySelectorAll('form, input:not([type=search]), select').length,
   arama: s.querySelectorAll('input[type=search], input[placeholder*="Ara"]').length, dugme: s.querySelectorAll('button').length,
   kaydirici: s.querySelectorAll('input[type=range]').length, anahtar: s.querySelectorAll('input[type=checkbox]').length,
-  ilerleme: s.querySelectorAll('.progress, progress').length, koltuk: s.querySelectorAll('.seat').length, kart: s.querySelectorAll('.card, .stat, .tile').length } }"""
+  ilerleme: s.querySelectorAll('.progress, progress').length, koltuk: s.querySelectorAll('.seat').length, takvim: s.querySelectorAll('.calendar').length, kart: s.querySelectorAll('.card, .stat, .tile').length } }"""
 _NAMES = {"tablo": "tablo (ui.table)", "satir": "tablo satırı", "grafik": "grafik (ui.chart)", "form": "form alanı (ui.form)", "arama": "arama kutusu",
-          "dugme": "düğme", "kaydirici": "kaydırıcı (ui.slider)", "anahtar": "aç/kapat anahtarı (ui.toggle)", "ilerleme": "ilerleme çubuğu (ui.progress)", "kart": "kart", "koltuk": "koltuk (ui.seats)"}
+          "dugme": "düğme", "kaydirici": "kaydırıcı (ui.slider)", "anahtar": "aç/kapat anahtarı (ui.toggle)", "ilerleme": "ilerleme çubuğu (ui.progress)", "kart": "kart", "koltuk": "koltuk (ui.seats)", "takvim": "takvim (ui.calendar)"}
 
 
 _LISTS = "() => Object.fromEntries(Object.entries(window.App.data).filter(([, v]) => Array.isArray(v) && typeof v[0] === 'object').map(([k, v]) => [k, v.length]))"
@@ -137,7 +137,29 @@ def missing(found: dict[str, int], wanted: dict[str, int]) -> list[str]:
     return [f"istenen öğeler eksik -> {'; '.join(short)}"] if short else []
 
 
+def look(ws_dir: Path, index: int) -> tuple[dict[str, int], str]:
+    """(what is countable on the screen, what is visible on it): to tell whether a change really changed anything."""
+    seen = _isolated(ws_dir, index, {"__look__": 1})
+    try:
+        return (dict(json.loads(seen[0])), str(seen[1])) if len(seen) == 2 else ({}, "")
+    except ValueError:
+        return {}, ""
+
+
+def _visible(ws_dir: Path, index: int) -> list[str]:
+    def act(page: Any, errors: list[str]) -> list[str]:
+        page.locator("header nav button").nth(index).click()
+        page.wait_for_timeout(600)
+        section = page.locator("section:not([hidden])")
+        errors.clear()
+        return [json.dumps(page.evaluate(_COUNT)), section.inner_text() + str(section.evaluate("s => s.querySelectorAll('*').length"))]
+
+    return _visit(ws_dir, act)
+
+
 def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
+    if wanted and wanted.get("__look__"):
+        return _visible(ws_dir, index)
     if index == -2:
         return _visit(ws_dir, lambda page, _errors: page.evaluate(_SCHEMA).split("\n"))
     if index < 0:
