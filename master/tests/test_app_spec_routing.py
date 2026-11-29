@@ -15,8 +15,8 @@ _SET = json.loads((Path(__file__).resolve().parents[2] / "eval" / "datasets" / "
 
 
 def _prompt(spec: dict) -> str:
-    bg, card, main, accent, text = spec["colors"]
-    return _SET["template"].format(title=spec["title"], summary=spec["summary"], p2=spec["p2"], p3=spec["p3"], bg=bg, card=card, main=main, accent=accent, text=text)
+    parts = [f"{spec['title']} adlı bir web uygulaması oluştur.", "", _SET["common"], f"Ekranlar: {', '.join(spec['pages'])}.", spec["body"]]
+    return chr(10).join(parts)
 
 
 @pytest.mark.parametrize("spec", _SET["projects"], ids=lambda s: s["key"])
@@ -38,3 +38,8 @@ def test_a_library_name_is_not_a_file_to_write():
 
     files, _dirs = wb._extract_requested_paths("index.html ve js/app.js olsun. Grafikler için Chart.js ve Node.js kullan.")
     assert files == ["index.html", "js/app.js"]
+
+
+def test_a_field_called_aciklama_is_not_a_question():
+    assert cad.is_project_build_request("Gider takip web uygulaması yap: tutar ve açıklama alanı olsun", None)
+    assert not cad.is_project_build_request("Web uygulaması yapma sürecini açıkla", None)

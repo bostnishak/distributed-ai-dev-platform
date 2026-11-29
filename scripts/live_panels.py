@@ -58,12 +58,59 @@ def build(base: str, prompt: str) -> tuple[str, str]:
     return ws_id, "".join(said)[-1500:]
 
 
+def prompt_for(spec: dict) -> str:
+    colors = ", ".join(spec["colors"])
+    parts = [f"{spec['title']} adlı bir web uygulaması oluştur.", "", _SET["common"], f"Renk paleti: {colors}.", "Grafik gerekiyorsa Chart.js kullan.",
+             f"Ekranlar: {', '.join(spec['pages'])}.", "", spec["body"]]
+    return chr(10).join(parts)
+
+
+_FILL = """() => { for (const e of document.querySelectorAll('input,textarea,select')) { if (!e.offsetParent || e.disabled) continue;
+  if (e.tagName === 'SELECT') { if (e.options.length > 1) e.selectedIndex = 1 }
+  else if (e.type === 'number') e.value = '5'; else if (e.type === 'date') e.value = '2026-12-01'; else if (e.type === 'time') e.value = '10:30';
+  else if (!['checkbox','radio','range','file','button','submit'].includes(e.type)) e.value = 'Deneme';
+  e.dispatchEvent(new Event('input', {bubbles: true})) } }"""
+
+
+def dead_buttons(page, dialogs: list) -> list[str]:
+    """Visible buttons that change nothing at all when pressed (no DOM change, storage, dialog or download)."""
+    dead = []
+    for index in range(min(page.locator("button:visible").count(), 30)):
+        button = page.locator("button:visible").nth(index)
+        try:
+            if button.evaluate("b => !!b.closest('nav') || b.disabled || b.classList.contains('active') || b.classList.contains('selected')"):
+                continue
+            label = (button.inner_text() or button.get_attribute("aria-label") or button.get_attribute("id") or "?").strip()[:30]
+            page.evaluate(_FILL)
+            page.evaluate("() => { window.__n = 0; window.__o = new MutationObserver(l => window.__n += l.length); window.__o.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true}); window.__s = JSON.stringify(localStorage) }")
+            page.wait_for_timeout(1100)
+            idle = page.evaluate("() => { const n = window.__n; window.__n = 0; return n }")  # screens that tick by themselves
+            before = len(dialogs)
+            button.click(timeout=1500)
+            page.wait_for_timeout(1100)
+            changed = page.evaluate("() => { window.__o.disconnect(); return [window.__n, JSON.stringify(localStorage) !== window.__s] }")
+            if changed[0] <= idle * 1.2 and not changed[1] and len(dialogs) == before:
+                dead.append(label)
+            page.keyboard.press("Escape")
+        except Exception:  # noqa: BLE001  # the button left the screen after an earlier press
+            continue
+    return dead
+
+
 def examine(browser, url: str, shots: Path, key: str) -> dict:
     page = browser.new_page(viewport={"width": 1366, "height": 800})
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)[:200]))
     page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" else None)
     page.on("requestfailed", lambda r: errors.append(f"istek başarısız: {r.url[-80:]}"))
+    dialogs: list[str] = []
+
+    def answer(dialog) -> None:
+        dialogs.append(dialog.type)
+        dialog.accept("Deneme" if dialog.type == "prompt" else None)
+
+    page.on("dialog", answer)
+    page.on("download", lambda d: dialogs.append("download"))
     page.goto(url)
     page.wait_for_timeout(1500)
     names: list[str] = []
@@ -82,6 +129,7 @@ def examine(browser, url: str, shots: Path, key: str) -> dict:
         page.screenshot(path=str(shots / f"{key}_{number}.png"))
         pages.append({"name": name, "changed": seen["text"] != previous, "chars": len(seen["text"]), **{k: seen[k] for k in ("canvases", "blank", "rows", "controls", "overflow")}})
         previous = seen["text"]
+        pages[-1]["dead"] = dead_buttons(page, dialogs)
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(500)
     narrow = page.evaluate(_PROBE)["overflow"]
@@ -91,6 +139,9 @@ def examine(browser, url: str, shots: Path, key: str) -> dict:
 
 def problems(result: dict) -> list[str]:
     found = list(result["errors"])
+    dead = {p["name"]: p["dead"][:6] for p in result["pages"] if p.get("dead")}
+    if dead:
+        found.append(f"tepkisiz düğme: {dead}")
     if len(result["menu"]) < 4:
         found.append(f"menüde {len(result['menu'])} sayfa: {result['menu']}")
     stuck = [p["name"] for p in result["pages"][1:] if not p["changed"]]
@@ -98,9 +149,9 @@ def problems(result: dict) -> list[str]:
         found.append(f"tıklayınca değişmeyen: {stuck}")
     if any(p["blank"] for p in result["pages"]):
         found.append("boş grafik var")
-    if not any(p["canvases"] for p in result["pages"]):
+    if result.get("chart") and not any(p["canvases"] for p in result["pages"]):
         found.append("hiç grafik yok")
-    if not any(p["rows"] for p in result["pages"]):
+    if result.get("table") and not any(p["rows"] for p in result["pages"]):
         found.append("hiç dolu tablo satırı yok")
     if any(p["overflow"] > 8 for p in result["pages"]) or result["narrow_overflow"] > 8:
         found.append(f"yatay taşma (dar ekran {result['narrow_overflow']} px)")
@@ -139,10 +190,9 @@ def main() -> int:
             try:
                 if not check_only:
                     entry = {}
-                    prompt = _SET["template"].format(bg=spec["colors"][0], card=spec["colors"][1], main=spec["colors"][2], accent=spec["colors"][3], text=spec["colors"][4],
-                                                     title=spec["title"], summary=spec["summary"], p2=spec["p2"], p3=spec["p3"])
-                    entry["ws"], entry["said"] = build(base, prompt)
+                    entry["ws"], entry["said"] = build(base, prompt_for(spec))
                     entry["seconds"] = round(time.time() - started)
+                entry["chart"], entry["table"] = spec["chart"], spec["table"]
                 folder = out / "data" / "workspaces" / entry["ws"]
                 with sync_playwright() as driver:
                     browser = driver.chromium.launch(channel="chrome")

@@ -120,13 +120,7 @@ def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
     lower = re.sub(r"<[^>]*>|```.*?```|`[^`]*`", " ", prompt.lower(), flags=re.S).strip()  # markup/code in the message is not a project noun
     if CODE_ONLY_RE.search(lower):
         return False
-    if any(
-        q in lower
-        for q in (
-            "nedir", "ne demek", "açıkla", "acikla", "farkı ne", "farki ne",
-            "nasıl yapılır", "nasil yapilir", "nasıl oluşturulur", "nasil olusturulur", "how to ",
-        )
-    ):
+    if re.search(r"nedir|ne demek|açıkla(?!ma)|acikla(?!ma)|farkı ne|farki ne|nasıl yapılır|nasil yapilir|nasıl oluşturulur|nasil olusturulur|how to ", lower):  # "açıklama" is a field name
         return False
     cleaned = _NON_CODE_PROJECT_RE.sub(" ", lower)
     named = PROJECT_NOUN_RE.search(cleaned) or wants_single_html(prompt) or _PAGE_NOUN_RE.search(cleaned)
