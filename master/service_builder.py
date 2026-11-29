@@ -23,6 +23,7 @@ import emoji_policy
 import json_repair
 import panel_plan
 import service_run
+import service_trim
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
@@ -74,7 +75,7 @@ def _resources(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def crud_contract(title: str, resources: list[dict[str, Any]]) -> Contract:
-    lines = ["REST SERVİSİ SÖZLEŞMESİ (testler birebir dener). Sunucu 0.0.0.0 adresinde PORT ortam değişkenindeki portta (yoksa 8080) dinler. Veri bellekte; kilit kullan.",
+    lines = ["REST SERVİSİ SÖZLEŞMESİ (testler birebir dener). Veri bellekte tutulur.",
              '- GET /health -> 200 {"status":"ok"}']
     for resource in resources:
         base, fields = f"/{resource['name']}", ", ".join(f"{k}: {v}" for k, v in resource["fields"].items())
@@ -111,13 +112,6 @@ def _redefined(code: str) -> str:
         if twice := sorted({n for n in names if names.count(n) > 1}):
             return f"\nUYARI: {', '.join(twice)} birden çok kez tanımlanmış; yalnız sonuncusu geçerli oluyor. Tek tanımda birleştir."
     return ""
-
-
-_OWN_SERVER_RE = re.compile(r"BaseHTTPRequestHandler|HTTPServer|serve_forever|createServer|ListenAndServe|http" + chr(92) + r".HandleFunc|HttpServer|func main" + chr(92) + r"(|static void main")
-
-
-def _own_server(code: str, language: service_run.Language) -> bool:
-    return bool(language.plumbing and language.key != "csharp" and _OWN_SERVER_RE.search(code))
 
 
 def _ask(prompt: str, contract: Contract, language: service_run.Language, previous: str, report: str) -> str:
@@ -159,10 +153,10 @@ async def write_service(ws_dir: Path, prompt: str, contract: Contract, language:
         code = _code(await generate(_ask(prompt, contract, language, previous, best_report + _redefined(previous) if attempt > 1 else "")))
         if not emoji_policy.wanted(prompt):
             code = emoji_policy.clean(code)
+        code = service_trim.trim(code, language.key)  # the server is ready: one the model adds is cut out
         source.write_text(code, encoding="utf-8")
         yield {"type": "status", "message": "Derlenip internete kapalı ortamda çalıştırılıyor ve test ediliyor..."}
-        refused = _own_server(code, language)
-        passed, report = (False, "BAŞLATMA HATASI: kendi sunucunu/main işlevini yazmışsın. Sunucu HAZIR; yalnız handle işlevini ve yardımcılarını yaz.") if refused else await asyncio.to_thread(service_run.verify, ws_dir, language)
+        passed, report = await asyncio.to_thread(service_run.verify, ws_dir, language)
         score = service_run.score(report)
         scores.append(score)
         shown = re.search(r"SONUC (\d+/\d+)", report)

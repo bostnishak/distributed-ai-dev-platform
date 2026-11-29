@@ -2,8 +2,9 @@ Yönlendirme TAM OLARAK böyle yazılır (parts dizidir; yolu birleştirme; meti
 public class Handler {
     static Result handle(String method, String[] parts, java.util.Map<String, String> headers, byte[] raw) throws Exception {
         if (method.equals("GET") && parts.length == 1 && parts[0].equals("health")) return new Result(200, java.util.Map.of("status", "ok"));
-        if (method.equals("GET") && parts.length == 2 && parts[0].equals("items")) { /* parts[1] id */ }
-        if (method.equals("POST") && parts.length == 3 && parts[0].equals("items") && parts[2].equals("close")) { /* parts[1] id */ }
+        if (method.equals("GET") && parts.length == 2 && parts[0].equals("KAYNAK")) { /* parts[1] id */ }
+        if (method.equals("POST") && parts.length == 3 && parts[0].equals("KAYNAK") && parts[2].equals("close")) { /* parts[1] id */ }
         return new Result(404, java.util.Map.of("error", "not found"));
     }
 }
+(KAYNAK yerine sözleşmedeki gerçek yol adını yaz.)

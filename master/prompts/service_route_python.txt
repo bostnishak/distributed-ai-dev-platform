@@ -2,9 +2,10 @@ Yönlendirme TAM OLARAK böyle yazılır (yolu birleştirme, "/" ile karşılaş
 def handle(method, parts, headers, raw):
     if method == "GET" and parts == ["health"]:
         return 200, {"status": "ok"}
-    if method == "GET" and len(parts) == 2 and parts[0] == "items":        # /items/{id}
+    if method == "GET" and len(parts) == 2 and parts[0] == "KAYNAK":        # /items/{id}
         item_id = parts[1]
         ...
-    if method == "POST" and len(parts) == 3 and parts[0] == "items" and parts[2] == "close":   # /items/{id}/close
+    if method == "POST" and len(parts) == 3 and parts[0] == "KAYNAK" and parts[2] == "close":   # /items/{id}/close
         ...
     return 404, {"error": "not found"}
+(KAYNAK yerine sözleşmedeki gerçek yol adını yaz.)

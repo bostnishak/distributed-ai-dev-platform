@@ -3,7 +3,8 @@ func handle(method string, parts []string, headers map[string]string, raw []byte
 	if method == "GET" && len(parts) == 1 && parts[0] == "health" {
 		return 200, map[string]any{"status": "ok"}
 	}
-	if method == "GET" && len(parts) == 2 && parts[0] == "items" { /* parts[1] id */ }
-	if method == "POST" && len(parts) == 3 && parts[0] == "items" && parts[2] == "close" { /* parts[1] id */ }
+	if method == "GET" && len(parts) == 2 && parts[0] == "KAYNAK" { /* parts[1] id */ }
+	if method == "POST" && len(parts) == 3 && parts[0] == "KAYNAK" && parts[2] == "close" { /* parts[1] id */ }
 	return 404, map[string]any{"error": "not found"}
 }
+(KAYNAK yerine sözleşmedeki gerçek yol adını yaz.)

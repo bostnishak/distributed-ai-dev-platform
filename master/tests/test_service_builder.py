@@ -68,24 +68,28 @@ def test_two_methods_with_one_name_are_named_and_a_stuck_score_starts_over(tmp_p
     assert "Önceki kod" in asked[1] and "baştan" in asked[2] and "kod = 1" not in asked[2]
 
 
-def test_the_routing_is_shown_and_a_handler_with_its_own_server_is_refused(tmp_path, monkeypatch):
-    """The failure the live run found: paths joined and compared with "/health", and a second server written."""
+def test_the_routing_is_shown_with_a_placeholder_resource():
     ask = service_builder._ask("ödeme", service_builder.payment_contract(), service_run.LANGUAGES["go"], "", "")
-    assert 'parts[0] == "health"' in ask
-    assert service_builder._own_server("class H(BaseHTTPRequestHandler): pass", service_run.LANGUAGES["python"])
-    assert service_builder._own_server("func main() {}", service_run.LANGUAGES["go"])
-    assert not service_builder._own_server("def handle(method, parts, headers, raw): return 200, {}", service_run.LANGUAGES["python"])
-    ran = []
-    monkeypatch.setattr(service_run, "verify", lambda *_a: ran.append(1) or (True, "SONUC 1/1"))
-    codes = iter(["```py\nHTTPServer()\n```", "```py\ndef handle(*_a): pass\n```"])
+    assert 'parts[0] == "health"' in ask and "KAYNAK" in ask
 
-    async def generate(_ask_text):
-        return next(codes)
 
-    async def run():
-        return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
+_OWN = {
+    "go": 'package main\n\nimport (\n\t"net/http"\n\t"strings"\n)\n\nfunc handle(p string) string { return strings.ToUpper(p) }\n\nfunc main() {\n\thttp.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("}")) })\n\thttp.ListenAndServe(":8080", nil)\n}\n',
+    "node": 'const http = require(\'http\');\nfunction handle() { return [200, {}]; }\nconst server = http.createServer(async (req, res) => {\n  res.end(")");\n});\nserver.listen(8080, () => {\n  console.log("x");\n});\nmodule.exports = handle;\n',
+    "python": 'from http.server import BaseHTTPRequestHandler, HTTPServer\n\ndef handle(m, p, h, r):\n    return 200, {}\n\nclass H(BaseHTTPRequestHandler):\n    def do_GET(self):\n        pass\n\nif __name__ == "__main__":\n    HTTPServer(("", 8080), H).serve_forever()\n',
+}
 
-    assert asyncio.run(run())[-1]["passed"] and len(ran) == 1
+
+@pytest.mark.parametrize("language", ["go", "node", "python"])
+def test_a_server_written_by_the_model_is_cut_out_and_the_rules_stay(language):
+    """The failure the live run found: five attempts refused because the model kept adding a server."""
+    import service_trim
+
+    trimmed = service_trim.trim(_OWN[language], language)
+    assert "handle" in trimmed and not any(word in trimmed for word in ("func main", "createServer", "listen(", "serve_forever", "BaseHTTPRequestHandler,)", "class H", "net/http"))
+    assert service_trim.trim(trimmed, language) == trimmed
+    if language == "go":
+        assert '"strings"' in trimmed
 
 
 def test_more_attempts_are_given_only_while_the_score_rises(tmp_path, monkeypatch):
@@ -104,3 +108,12 @@ def test_more_attempts_are_given_only_while_the_score_rises(tmp_path, monkeypatc
 
     assert run_with([5, 5, 5, 5, 5] + [5] * 15) == 5
     assert run_with([5, 6, 10, 14, 17, 20, 22, 23, 23] + [23] * 11) == 9
+
+
+def test_java_gets_its_imports_and_loses_a_second_result_type():
+    import service_trim
+
+    code = "public class Handler {\n    record Result(int status, Object body) {}\n    static int f() { Map<String,Object> m = null; return 1; }\n}\n"
+    fixed = service_trim.trim(code, "java")
+    assert fixed.startswith("import java.util.*;") and "record Result" not in fixed and "static int f()" in fixed
+    assert service_trim.trim(fixed, "java") == fixed
