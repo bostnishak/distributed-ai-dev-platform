@@ -210,9 +210,10 @@ def _error_line(path: Path, problems: list[str]) -> str:
     return f"Hata veren satır: {lines[int(found.group(1)) - 1].strip()[:200]}" if found and 0 < int(found.group(1)) <= len(lines) else ""
 
 
-async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any, last: Any = None) -> list[str]:
+async def _write_screen(spec: Spec, ws_dir: Path, index: int, generate: Any, last: Any = None) -> list[str]:
     """Writes screen `index`, trying again with the browser's complaints; returns what is still wrong."""
     path = ws_dir / "js" / f"screen{index}.js"
+    data = (ws_dir / "js" / "data.js").read_text(encoding="utf-8")
     schema = await asyncio.to_thread(panel_check.schema, ws_dir)
     ask, best, best_problems = _screen_ask(spec, index, data, schema), "", [panel_check.ERROR + "yazılamadı"]
     for attempt in range(_ATTEMPTS):
@@ -298,11 +299,11 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
         return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=6000, temperature=0.3)
 
     yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
-    data = await _write_data(ws_dir, spec, generate, repair)
+    await _write_data(ws_dir, spec, generate, repair)
     warnings: list[str] = []
     for index, (name, _text) in enumerate(spec.screens):
         yield {"type": "status", "message": f"Ekran {index + 1}/{len(spec.screens)} yazılıyor ve tarayıcıda deneniyor: {name}"}
-        left = await _write_screen(spec, ws_dir, index, data, generate, repair)
+        left = await _write_screen(spec, ws_dir, index, generate, repair)
         if left:
             warnings.append(f"Teslim durumu: \"{name}\" ekranında giderilemeyen sorun: {'; '.join(left)[:300]}")
     wb.create_snapshot(ws_dir, "İlk oluşturma")

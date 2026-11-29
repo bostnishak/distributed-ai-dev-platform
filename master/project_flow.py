@@ -266,15 +266,23 @@ def _with_plan(done: dict[str, Any], contract: Any) -> dict[str, Any]:
 
 
 async def stream_generate(prompt: str, project_type: str = "auto", model_override: str | None = None) -> AsyncIterator[dict[str, Any]]:
-    """Drop-in replacement for workspace_builder.stream_generate_project with research and a coverage pass."""
+    """Drop-in replacement for workspace_builder.stream_generate_project; several named screens are built one at a time."""
+    import workspace_builder as wb
+
+    if panel_builder.parse(prompt):
+        events = panel_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    else:
+        events = _researched(prompt, project_type, model_override)
+    async for evt in events:
+        yield evt
+
+
+async def _researched(prompt: str, project_type: str, model_override: str | None) -> AsyncIterator[dict[str, Any]]:
+    """The ordinary path: research, build and a coverage pass."""
     import workspace_builder as wb
 
     prompt = security_scan.redact(prompt)  # before research, contract, notes and records
     model = await wb.pick_coder_model(model_override)
-    if panel_builder.parse(prompt):  # several named screens: built one screen at a time on a fixed shell
-        async for evt in panel_builder.stream_generate(prompt, await wb.pick_coder_model(model_override or panel_builder.MODEL)):
-            yield evt
-        return
     reasoner = await wb.pick_coder_model(REASONING_MODEL)
 
     def caller(which: str) -> Any:

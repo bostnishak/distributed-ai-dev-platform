@@ -79,7 +79,7 @@ def test_a_failing_screen_is_written_again_with_the_browsers_complaint(tmp_path,
         asked.append(ask)
         return next(answers)
 
-    assert asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, _DATA, generate)) == []
+    assert asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, generate)) == []
     assert "yer tutucu" in asked[1] and (tmp_path / "js" / "screen0.js").read_text(encoding="utf-8").startswith("App.screen(0")
 
 
@@ -165,7 +165,7 @@ def test_a_screen_that_stays_broken_is_replaced_by_a_working_table(tmp_path, mon
     async def broken(_ask: str) -> str:
         return "```js\nApp.screen(0, ( => {\n```"
 
-    left = asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, _DATA, broken))
+    left = asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, broken))
     assert "yalnız veri tablosu" in left[0]
     assert "ui.table" in (tmp_path / "js" / "screen0.js").read_text(encoding="utf-8")
     monkeypatch.undo()

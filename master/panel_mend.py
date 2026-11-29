@@ -49,37 +49,34 @@ def _mismatch(code: str) -> tuple[int, list[str]]:
     return len(code), open_
 
 
+def _variants(candidate: str) -> list[str]:
+    """Ways to repair the first bracket that does not fit, most likely first."""
+    position, open_ = _mismatch(candidate)
+    if position == len(candidate):
+        return [candidate.rstrip() + "".join(reversed(open_)) + ";\n"] if open_ else []
+    extra = candidate[:position] + candidate[position + 1 :]  # one bracket too many
+    if not open_:
+        return [extra]
+    missing = ""
+    while len(missing) < len(open_) and open_[-1 - len(missing)] != "}":
+        missing += open_[-1 - len(missing)]
+    ends = [m.start() for m in re.finditer(";", candidate[:position])][-4:]  # they may belong before an earlier semicolon
+    earlier = [candidate[:at] + missing + candidate[at:] for at in reversed(ends) if missing]
+    return [candidate[:position] + open_[-1] + candidate[position:], *earlier, extra]
+
+
 def mend(code: str) -> str:
     """The code with its brackets balanced, or unchanged when that does not make it valid."""
     if parses(code) is not False:
         return code
     queue, checks = [code], 0
-    for _round in range(6):
-        following: list[str] = []
-        for candidate in queue:
-            position, open_ = _mismatch(candidate)
-            if position == len(candidate):
-                if not open_:
-                    continue
-                variants = [candidate.rstrip() + "".join(reversed(open_)) + ";\n"]
-            else:
-                variants = [candidate[:position] + candidate[position + 1 :]]  # one bracket too many
-                if open_:
-                    variants.insert(0, candidate[:position] + open_[-1] + candidate[position:])  # one missing
-                    # or the missing ones belong before an earlier statement's semicolon
-                    missing = ""
-                    while len(missing) < len(open_) and open_[-1 - len(missing)] != "}":
-                        missing += open_[-1 - len(missing)]
-                    ends = [m.start() for m in re.finditer(";", candidate[:position])][-4:]
-                    variants[1:1] = [candidate[:at] + missing + candidate[at:] for at in reversed(ends) if missing]
-            for variant in variants:
-                checks += 1
-                if parses(variant):
-                    return variant
-                following.append(variant)
-                if checks >= _MAX_CHECKS:
-                    return code
-        queue = following
-        if not queue:
-            break
+    while queue and checks < _MAX_CHECKS:
+        variant = queue.pop(0)
+        for repaired in _variants(variant):
+            checks += 1
+            if parses(repaired):
+                return repaired
+            if checks >= _MAX_CHECKS:
+                break
+            queue.append(repaired)
     return code
