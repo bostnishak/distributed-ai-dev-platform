@@ -112,8 +112,16 @@ def _redefined(code: str) -> str:
     return ""
 
 
+_OWN_SERVER_RE = re.compile(r"BaseHTTPRequestHandler|HTTPServer|serve_forever|createServer|ListenAndServe|http" + chr(92) + r".HandleFunc|HttpServer|func main" + chr(92) + r"(|static void main")
+
+
+def _own_server(code: str, language: service_run.Language) -> bool:
+    return bool(language.plumbing and language.key != "csharp" and _OWN_SERVER_RE.search(code))
+
+
 def _ask(prompt: str, contract: Contract, language: service_run.Language, previous: str, report: str) -> str:
-    base = f"İstek: {prompt}\n\nDil: {language.key}. Dosya adı: {language.source}. Dil notları: {language.notes}\n\n{contract.text}\n"
+    route = f"\n{load_prompt(f'service_route_{language.key}.txt')}" if language.key in ("python", "node", "go", "java") else ""
+    base = f"İstek: {prompt}\n\nDil: {language.key}. Dosya adı: {language.source}. Dil notları: {language.notes}\n{route}\n{contract.text}\n"
     if not report:
         return base
     if not previous:  # stuck on the same result: a fresh start beats patching the same code again
@@ -150,7 +158,8 @@ async def write_service(ws_dir: Path, prompt: str, contract: Contract, language:
             code = emoji_policy.clean(code)
         source.write_text(code, encoding="utf-8")
         yield {"type": "status", "message": "Derlenip internete kapalı ortamda çalıştırılıyor ve test ediliyor..."}
-        passed, report = await asyncio.to_thread(service_run.verify, ws_dir, language)
+        refused = _own_server(code, language)
+        passed, report = (False, "BAŞLATMA HATASI: kendi sunucunu/main işlevini yazmışsın. Sunucu HAZIR; yalnız handle işlevini ve yardımcılarını yaz.") if refused else await asyncio.to_thread(service_run.verify, ws_dir, language)
         score = service_run.score(report)
         scores.append(score)
         shown = re.search(r"SONUC (\d+/\d+)", report)

@@ -66,3 +66,23 @@ def test_two_methods_with_one_name_are_named_and_a_stuck_score_starts_over(tmp_p
 
     asyncio.run(run())
     assert "Önceki kod" in asked[1] and "baştan" in asked[2] and "kod = 1" not in asked[2]
+
+
+def test_the_routing_is_shown_and_a_handler_with_its_own_server_is_refused(tmp_path, monkeypatch):
+    """The failure the live run found: paths joined and compared with "/health", and a second server written."""
+    ask = service_builder._ask("ödeme", service_builder.payment_contract(), service_run.LANGUAGES["go"], "", "")
+    assert 'parts[0] == "health"' in ask
+    assert service_builder._own_server("class H(BaseHTTPRequestHandler): pass", service_run.LANGUAGES["python"])
+    assert service_builder._own_server("func main() {}", service_run.LANGUAGES["go"])
+    assert not service_builder._own_server("def handle(method, parts, headers, raw): return 200, {}", service_run.LANGUAGES["python"])
+    ran = []
+    monkeypatch.setattr(service_run, "verify", lambda *_a: ran.append(1) or (True, "SONUC 1/1"))
+    codes = iter(["```py\nHTTPServer()\n```", "```py\ndef handle(*_a): pass\n```"])
+
+    async def generate(_ask_text):
+        return next(codes)
+
+    async def run():
+        return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
+
+    assert asyncio.run(run())[-1]["passed"] and len(ran) == 1

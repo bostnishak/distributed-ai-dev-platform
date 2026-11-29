@@ -1,0 +1,8 @@
+Yönlendirme TAM OLARAK böyle yazılır (parts dizidir; yolu birleştirme):
+module.exports = function handle(method, parts, headers, raw) {
+  const [resource, id, action] = parts;
+  if (method === "GET" && parts.length === 1 && resource === "health") return [200, { status: "ok" }];
+  if (method === "GET" && parts.length === 2 && resource === "items") { /* id */ }
+  if (method === "POST" && parts.length === 3 && resource === "items" && action === "close") { /* id */ }
+  return [404, { error: "not found" }];
+};
