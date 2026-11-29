@@ -31,6 +31,9 @@
     return node;
   }
 
+  // a card has no place inside a table cell: only its value is shown there
+  const cell = value => value instanceof Element && value.classList.contains('stat') ? value.querySelector('strong').textContent : value;
+
   const ui = {
     h,
     state: {},
@@ -59,7 +62,7 @@
         let list = (rows || []).filter(r => !view.query || Object.values(r).join(' ').toLocaleLowerCase('tr').includes(view.query));
         if (view.sort) list = [...list].sort((a, b) => (typeof a[view.sort] === 'number' ? a[view.sort] - b[view.sort] : String(a[view.sort]).localeCompare(String(b[view.sort]), 'tr')) * (view.ascending ? 1 : -1));
         body.replaceChildren(...list.map(row => h('tr', null,
-          columns.map(c => h('td', null, c.format ? c.format(row[c.key], row) : row[c.key])),
+          columns.map(c => h('td', null, cell(c.format ? c.format(row[c.key], row) : row[c.key]))),
           actions ? h('td', { class: 'actions' }, actions.map(a => ui.button(typeof a.label === 'function' ? a.label(row) : a.label, () => a.onClick(row), 'small'))) : null)));
         if (!list.length) body.append(h('tr', null, h('td', { colspan: columns.length + 1 }, 'Kayıt yok')));
       };
@@ -105,6 +108,7 @@
         charts.push(new window.Chart(canvas, { type, data: { labels, datasets: datasets.map((d, i) => ({ borderColor: round ? colors : colors[i % 4], backgroundColor: round ? colors : colors[i % 4], tension: 0.3, ...d })) },
           options: { maintainAspectRatio: false, animation: false, plugins: { legend: { labels: { color: getComputedStyle(document.body).color } } } } }));
       });
+      box.update = () => ui.refresh();  // models call chart.update(); a redraw is what they mean
       return box;
     },
     progress(label, percent) {

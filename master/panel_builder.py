@@ -126,8 +126,9 @@ def expected(description: str) -> dict[str, int]:
 
 def _data_ask(spec: Spec) -> str:
     wanted = "\n".join(f"- {name}: {text}" for name, text in spec.screens)
+    records = max([10, *(expected(text).get("satir", 0) for _name, text in spec.screens)])
     return (f"Uygulama: {spec.title}\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
-            "Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10 kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma.")
+            f"Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10, ana listede {records} kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma.")
 
 
 def _screen_ask(spec: Spec, index: int, data: str) -> str:

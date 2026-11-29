@@ -27,8 +27,8 @@ App.screen(0, (root, ui) => {
   const filtre = ui.local.filtre || 'Tümü';
   const liste = db.urunler.filter(u => filtre === 'Tümü' || u.tur === filtre);
   root.append(
-    ui.row(ui.stat('Ürün', db.urunler.length, '+%4'), ui.stat('Sepet', db.sepet.length)),
-    ui.tabs(['Tümü', 'Gıda', 'Temizlik'], filtre, t => { ui.local.filtre = t; ui.refresh(); }),
+    ui.row(ui.stat('Ürün', db.urunler.length), ui.stat('Sepet', db.sepet.length)),
+    ui.tabs(['Tümü', ...new Set(db.urunler.map(u => u.tur))], filtre, t => { ui.local.filtre = t; ui.refresh(); }),
     ui.card('Ürünler', ui.table({ columns: [{ key: 'ad', label: 'Ad' }, { key: 'fiyat', label: 'Fiyat', format: v => ui.money(v) }], rows: liste,
       actions: [{ label: 'Sepete ekle', onClick: u => { db.sepet.push(u); ui.save(); ui.refresh(); ui.toast(u.ad + ' eklendi'); } }] })),
     ui.card('Yeni ürün', ui.form([{ name: 'ad', label: 'Ad' }, { name: 'fiyat', label: 'Fiyat', type: 'number' }], 'Ekle',
