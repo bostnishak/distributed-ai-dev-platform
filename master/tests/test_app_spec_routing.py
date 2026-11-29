@@ -31,3 +31,10 @@ def test_every_panel_spec_reaches_the_project_builder(spec, monkeypatch):
 def test_plain_chart_and_question_requests_are_not_app_specs():
     assert not cad.is_app_spec("Ocak 5, Şubat 8 verileriyle çubuk grafik çiz")
     assert not cad.is_app_spec("index.html dosyası nedir?")
+
+
+def test_a_library_name_is_not_a_file_to_write():
+    import workspace_builder as wb
+
+    files, _dirs = wb._extract_requested_paths("index.html ve js/app.js olsun. Grafikler için Chart.js ve Node.js kullan.")
+    assert files == ["index.html", "js/app.js"]
