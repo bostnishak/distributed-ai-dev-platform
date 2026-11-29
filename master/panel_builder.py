@@ -164,18 +164,21 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generat
     return best_problems
 
 
-async def _write_data(ws_dir: Path, spec: Spec, generate: Any) -> str:
+async def _write_data(ws_dir: Path, spec: Spec, generate: Any, last: Any = None) -> str:
     path = ws_dir / "js" / "data.js"
-    ask = _data_ask(spec)
-    for _attempt in range(_ATTEMPTS):
-        data = code_of(await generate(ask))
+    ask, best = _data_ask(spec), ""
+    for attempt in range(_ATTEMPTS):
+        data = code_of(await (last if last and attempt else generate)(ask))
         path.write_text(data, encoding="utf-8")
-        problems = await asyncio.to_thread(panel_check.data, ws_dir) or (['kayıtlar yorumla geçiştirilmiş: hepsini tek tek yaz'] if _STUB_RE.search(data) or "// ..." in data else [])
+        problems = await asyncio.to_thread(panel_check.data, ws_dir)
         if not problems:
             return data
-        ask = f"{_data_ask(spec)}\n\nÖnceki deneme hata verdi: {problems[0]}. Daha kısa ve sözdizimi doğru yaz."
-    path.write_text("App.data = {};\n", encoding="utf-8")
-    return "App.data = {};"
+        if all("kayıt" in p for p in problems) and len(data) > len(best):
+            best = data  # it runs, it is only too small
+        ask = f"{_data_ask(spec)}\n\nÖnceki denemenin sorunu: {problems[0]}. Sözdizimi doğru ve eksiksiz yaz."
+    data = best or "App.data = {};\n"
+    path.write_text(data, encoding="utf-8")
+    return data
 
 
 def _workspace(spec: Spec, model: str) -> tuple[Path, dict[str, Any]]:
@@ -218,7 +221,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
         return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=4096, temperature=0.2)
 
     yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
-    data = await _write_data(ws_dir, spec, generate)
+    data = await _write_data(ws_dir, spec, generate, repair)
     warnings: list[str] = []
     for index, (name, _text) in enumerate(spec.screens):
         yield {"type": "status", "message": f"Ekran {index + 1}/{len(spec.screens)} yazılıyor ve tarayıcıda deneniyor: {name}"}

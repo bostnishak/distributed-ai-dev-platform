@@ -98,6 +98,18 @@ _NAMES = {"tablo": "tablo (ui.table)", "satir": "tablo satırı", "grafik": "gra
           "dugme": "düğme", "kaydirici": "kaydırıcı (ui.slider)", "anahtar": "aç/kapat anahtarı (ui.toggle)", "ilerleme": "ilerleme çubuğu (ui.progress)", "kart": "kart"}
 
 
+_LISTS = "() => Object.fromEntries(Object.entries(window.App.data).filter(([, v]) => Array.isArray(v) && typeof v[0] === 'object').map(([k, v]) => [k, v.length]))"
+_MIN_RECORDS = 8
+
+
+def short_lists(lengths: dict[str, int]) -> list[str]:
+    """Record lists too short to fill a screen; none at all counts as well."""
+    if not lengths:
+        return ["App.data içinde kayıt dizisi yok"]
+    short = [f"{name} ({count} kayıt)" for name, count in lengths.items() if count < _MIN_RECORDS]
+    return [f"her dizide en az 10 kayıt tek tek yazılmalı; kısa kalanlar: {', '.join(short)}"] if short else []
+
+
 def missing(found: dict[str, int], wanted: dict[str, int]) -> list[str]:
     """What the specification asks for and the screen does not show."""
     short = [f"{_NAMES.get(key, key)}: en az {number} olmalı, {found.get(key, 0)} var" for key, number in wanted.items() if found.get(key, 0) < number]
@@ -106,7 +118,7 @@ def missing(found: dict[str, int], wanted: dict[str, int]) -> list[str]:
 
 def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
     if index < 0:
-        return _visit(ws_dir, lambda _page, _errors: [])
+        return _visit(ws_dir, lambda page, _errors: short_lists(page.evaluate(_LISTS)))
 
     def act(page: Any, _errors: list[str]) -> list[str]:
         page.locator("nav button").nth(index).click()

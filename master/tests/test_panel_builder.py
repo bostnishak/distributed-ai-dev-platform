@@ -125,3 +125,8 @@ def test_what_the_specification_asks_for_is_counted_on_the_screen(tmp_path, monk
     _app(tmp_path, monkeypatch, [_GOOD])
     problems = panel_check.screen(tmp_path, 0, wanted)
     assert not problems or ("tablo satırı: en az 15 olmalı, 2 var" in problems[0] and "arama" not in problems[0])
+
+
+def test_sample_data_with_two_records_is_not_enough():
+    assert panel_check.short_lists({"hisseler": 12}) == []
+    assert "hisseler (2 kayıt)" in panel_check.short_lists({"hisseler": 2})[0] and panel_check.short_lists({})
