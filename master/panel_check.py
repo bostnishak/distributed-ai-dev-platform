@@ -106,8 +106,9 @@ def short_lists(lengths: dict[str, int]) -> list[str]:
     """Record lists too short to fill a screen; none at all counts as well."""
     if not lengths:
         return ["App.data içinde kayıt dizisi yok"]
-    short = [f"{name} ({count} kayıt)" for name, count in lengths.items() if count < _MIN_RECORDS]
-    return [f"her dizide en az 10 kayıt tek tek yazılmalı; kısa kalanlar: {', '.join(short)}"] if short else []
+    if max(lengths.values()) >= _MIN_RECORDS:  # three accounts or two cards are naturally short lists
+        return []
+    return [f"ana listede en az 10 kayıt tek tek yazılmalı; diziler: {', '.join(f'{name} ({count} kayıt)' for name, count in lengths.items())}"]
 
 
 def missing(found: dict[str, int], wanted: dict[str, int]) -> list[str]:

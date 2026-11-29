@@ -17,6 +17,10 @@
   };
   window.App = App;
 
+  // choices may be given as records: show their name, keep their id
+  const choice = o => (o && typeof o === 'object' ? [o.value ?? o.id ?? o.label, o.label ?? o.ad ?? o.name ?? o.title ?? o.id] : [o, o]);
+  const option = o => h('option', { value: choice(o)[0] }, choice(o)[1]);
+
   function h(tag, attrs, ...children) {
     const node = document.createElement(tag);
     for (const [name, value] of Object.entries(attrs || {})) {
@@ -42,7 +46,10 @@
     refresh() { draw(current); },
     every(ms, fn) { setInterval(fn, ms); },
     money(n) { return Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' ₺'; },
-    card(title, ...children) { return h('div', { class: 'card' }, title ? h('h3', null, title) : null, ...children); },
+    card(title, ...children) {
+      const extra = children.filter(c => c && c.constructor === Object);  // e.g. {onClick} passed as the last argument
+      return h('div', Object.assign({ class: 'card' }, ...extra), title ? h('h3', null, title) : null, ...children.filter(c => !extra.includes(c)));
+    },
     row(...children) { return h('div', { class: 'row' }, ...children); },
     grid(columns, ...children) { return h('div', { class: 'grid', style: `--cols:${columns}` }, ...children); },
     stat(label, value, delta) {
@@ -74,7 +81,7 @@
     },
     form(fields, submitLabel, onSubmit) {
       const inputs = fields.map(f => f.options
-        ? h('select', { name: f.name }, f.options.map(o => h('option', { value: o }, o)))
+        ? h('select', { name: f.name }, f.options.map(option))
         : h('input', { name: f.name, type: f.type || 'text', placeholder: f.label, required: f.required !== false }));
       const error = h('p', { class: 'error' });
       return h('form', { class: 'form', onSubmit: e => {
@@ -87,7 +94,7 @@
     },
     input(attrs, onInput) { const o = attrs || {}; return h('input', { type: o.type || 'text', placeholder: o.placeholder || o.label || '', value: o.value, onInput: e => onInput && onInput(e.target.value) }); },
     select(options, value, onPick) {
-      const node = h('select', { onChange: e => onPick && onPick(e.target.value) }, (options || []).map(o => h('option', { value: o }, o)));
+      const node = h('select', { onChange: e => onPick && onPick(e.target.value) }, (options || []).map(option));
       if (value != null) node.value = value;
       return node;
     },
@@ -168,8 +175,9 @@
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { console.warn(e); }
     ui.state = saved || JSON.parse(JSON.stringify(App.data));
+    ui.state.local = ui.local;  // models write db.local as often as ui.local
     document.querySelectorAll('nav button').forEach((b, i) => b.addEventListener('click', () => draw(i)));
-    document.getElementById('reset').addEventListener('click', () => { localStorage.removeItem(KEY); ui.state = JSON.parse(JSON.stringify(App.data)); draw(current); ui.toast('Veriler sıfırlandı'); });
+    document.getElementById('reset').addEventListener('click', () => { localStorage.removeItem(KEY); ui.state = JSON.parse(JSON.stringify(App.data)); ui.state.local = ui.local; draw(current); ui.toast('Veriler sıfırlandı'); });
     draw(0);
   });
 })();

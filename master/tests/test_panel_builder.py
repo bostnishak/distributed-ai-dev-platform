@@ -130,3 +130,9 @@ def test_what_the_specification_asks_for_is_counted_on_the_screen(tmp_path, monk
 def test_sample_data_with_two_records_is_not_enough():
     assert panel_check.short_lists({"hisseler": 12}) == []
     assert "hisseler (2 kayıt)" in panel_check.short_lists({"hisseler": 2})[0] and panel_check.short_lists({})
+
+
+def test_a_button_that_only_holds_a_comment_is_a_stub():
+    assert panel_builder._STUB_RE.search("ui.button('Öde', () => { /* Ödeme işlemi */ })")
+    assert panel_builder._STUB_RE.search("onClick: () => {}") and not panel_builder._STUB_RE.search("() => { db.a = 1; }")
+    assert panel_check.short_lists({"hesaplar": 3, "hareketler": 12}) == []

@@ -24,7 +24,7 @@ from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
-_STUB_RE = re.compile(r"buraya|burada olacak|eklenecek|\bTODO\b|//\s*(?:diğer|\.\.\.)|/\*\s*\.\.\.", re.IGNORECASE)
+_STUB_RE = re.compile(r"buraya|burada olacak|eklenecek|\bTODO\b|//\s*(?:diğer|\.\.\.)|/\*\s*\.\.\.|=>\s*\{\s*(?:/\*[^*]*\*/\s*|//[^\n]*\s*)?\}", re.IGNORECASE)
 _ATTEMPTS = 3
 # the 7B writes (about 6 minutes a project on 8 GB); the 14B, 7x slower there, only gets the last repair of a screen
 MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen2.5-coder:7b")
@@ -90,7 +90,7 @@ def page(spec: Spec) -> str:
     sections = "".join(f"<section hidden aria-label=\"{html.escape(name)}\"></section>" for name, _ in spec.screens)
     scripts = "".join(f'<script src="js/screen{i}.js"></script>\n' for i in range(len(spec.screens)))
     return (f'<!doctype html>\n<html lang="tr">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>{title}</title>\n'
-            f'<link rel="stylesheet" href="css/styles.css">\n</head>\n<body class="{"phone" if spec.phone else "wide"}">\n<div class="app">\n<header><h1>{title}</h1><nav>{menu}</nav>'
+            f'<link rel="icon" href="data:,">\n<link rel="stylesheet" href="css/styles.css">\n</head>\n<body class="{"phone" if spec.phone else "wide"}">\n<div class="app">\n<header><h1>{title}</h1><nav>{menu}</nav>'
             f'<button type="button" id="reset" class="btn ghost small">Sıfırla</button></header>\n<main>{sections}</main>\n</div>\n'
             '<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>\n<script src="js/ui.js"></script>\n<script src="js/data.js"></script>\n' + scripts + "</body>\n</html>\n")
 
