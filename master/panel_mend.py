@@ -66,9 +66,12 @@ def mend(code: str) -> str:
                 variants = [candidate[:position] + candidate[position + 1 :]]  # one bracket too many
                 if open_:
                     variants.insert(0, candidate[:position] + open_[-1] + candidate[position:])  # one missing
-                    end = candidate.rfind(";", 0, position)  # it often belongs before the statement's semicolon
-                    if end >= 0:
-                        variants.insert(1, candidate[:end] + open_[-1] + candidate[end:])
+                    # or the missing ones belong before an earlier statement's semicolon
+                    missing = ""
+                    while len(missing) < len(open_) and open_[-1 - len(missing)] != "}":
+                        missing += open_[-1 - len(missing)]
+                    ends = [m.start() for m in re.finditer(";", candidate[:position])][-4:]
+                    variants[1:1] = [candidate[:at] + missing + candidate[at:] for at in reversed(ends) if missing]
             for variant in variants:
                 checks += 1
                 if parses(variant):
