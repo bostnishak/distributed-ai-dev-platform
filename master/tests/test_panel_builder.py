@@ -250,3 +250,10 @@ def test_the_gallery_brings_its_own_search_and_records_can_be_charted(tmp_path, 
               " ui.chart('doughnut', ['x'], ui.state.items)); });")
     _app(tmp_path, monkeypatch, [screen])
     assert panel_check.screen(tmp_path, 0, {"arama": 1, "kart": 3}) == []
+
+
+def test_a_main_table_that_opens_empty_counts_as_broken(tmp_path, monkeypatch):
+    _need_browser()
+    _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => { root.append(ui.card('Boş açılan ana tablo, yeterince uzun bir açıklama metni', ui.table({columns: [{key: 'ad', label: 'Ad'}], rows: []}))); });"])
+    problems = panel_check.screen(tmp_path, 0, {"satir": 5})
+    assert "tablo boş açılıyor" in problems[0] and panel_builder._is_broken(problems[0])

@@ -93,7 +93,7 @@ def screen(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> li
 
 
 _COUNT = """() => { const s = document.querySelector('section:not([hidden])'); return {
-  tablo: s.querySelectorAll('table').length, satir: Math.max(0, ...[...s.querySelectorAll('tbody')].map(b => b.rows.length)),
+  tablo: s.querySelectorAll('table').length, satir: Math.max(0, ...[...s.querySelectorAll('tbody')].map(b => [...b.rows].filter(r => !(r.cells.length === 1 && r.cells[0].colSpan > 1)).length)),
   grafik: s.querySelectorAll('canvas, svg').length, form: s.querySelectorAll('form, input:not([type=search]), select').length,
   arama: s.querySelectorAll('input[type=search], input[placeholder*="Ara"]').length, dugme: s.querySelectorAll('button').length,
   kaydirici: s.querySelectorAll('input[type=range]').length, anahtar: s.querySelectorAll('input[type=checkbox]').length,
@@ -161,7 +161,10 @@ def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> 
         page.locator("nav button").nth(index).click()
         page.wait_for_timeout(600)
         text = page.locator("section:not([hidden])").inner_text()
-        found = missing(page.evaluate(_COUNT), wanted or {})
+        counts = page.evaluate(_COUNT)
+        found = missing(counts, wanted or {})
+        if (wanted or {}).get("satir") and counts.get("tablo") and not counts.get("satir"):
+            found.insert(0, "tablo boş açılıyor: süzgeç ilk açılışta her şeyi eliyor; süzgeç boşken ya da 'Tümü' iken bütün kayıtları ver")
         if len(text.strip()) < _MIN_TEXT and not page.locator("section:not([hidden]) canvas").count():
             found.append("ekran neredeyse boş")
         found += page.evaluate(_LOOK)

@@ -33,7 +33,7 @@ _ATTEMPTS = 4
 # than qwen2.5-coder:7b did; the 14B spills to the CPU and made one project take 46 minutes
 MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen3.5:9b")
 REPAIR_MODEL = os.environ.get("PANEL_REPAIR_MODEL", "qwen3.5:9b")
-_BROKEN = ("dondu", "kod metni", "neredeyse boş")
+_BROKEN = ("dondu", "kod metni", "neredeyse boş", "tablo boş açılıyor")
 _DEFAULT_COLORS = ("#f8fafc", "#ffffff", "#4f46e5", "#06b6d4", "#f59e0b")
 
 
@@ -136,6 +136,7 @@ _WIDGETS = (  # words of a screen's description -> the ready widget that draws i
     (r"koltuk", "Koltuk haritasını ui.seats(satır, sütun, {taken, selected, onPick}) ile çiz; kendi koltuk düğmelerini yazma."),
     (r"pano|sütun(?:lu|lar)|sürükle", "Sütunları ui.board(sütunlar, taşımaİşlevi) ile çiz."),
     (r"durum adım|aşama|sipariş takib|adım çubu", "Aşamaları ui.steps(adlar, etkinSıra) ile göster."),
+    (r"arama", "Aramayı kendin yazma: ui.table ve ui.gallery arama kutusunu içinde getirir; ui.input ile arama yapma."),
     (r"takvim", "Takvimi ui.calendar({year, month, events:[{date, title}]}) ile çiz; ay değiştirme düğmeleri ui.local.ay değerini değiştirsin."),
     (r"kaydırıcı", "Kaydırıcı: ui.slider(etiket, değer, min, max, yeni => {...}); kartın extra alanına koyabilirsin."),
     (r"anahtar|aç/kapa", "Aç/kapat: ui.toggle(etiket, açıkMı, yeni => {...}); düğme yerine bunu kullan."),
