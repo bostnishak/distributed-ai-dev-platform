@@ -43,14 +43,20 @@ def _cut(code: str, pattern: str) -> str:
     return code
 
 
-def _unused_go_imports(code: str) -> str:
-    """Go refuses to compile an import that nothing uses, which cutting main often leaves behind."""
-    block = re.search(r"^import \(\n(.*?)^\)\n", code, re.MULTILINE | re.DOTALL)
-    if not block:
+_GO_PACKAGES = ("crypto/hmac", "crypto/rand", "crypto/sha256", "encoding/hex", "encoding/json", "errors", "fmt", "io", "log", "math", "os", "regexp", "sort", "strconv", "strings", "sync", "time")
+
+
+def _go_imports(code: str) -> str:
+    """Go refuses an import nothing uses and a use without its import; both are put right here."""
+    body = re.sub(r"^import[ \t]*\((?:.|\n)*?^\)\n|^import[ \t]+\"[^\"]+\"[ \t]*\n", "", code, flags=re.MULTILINE)
+    written = re.findall(r'^\s*(?:import\s+)?"([\w./]+)"\s*$', code, re.MULTILINE)
+    bare = _SKIP.sub(lambda m: " " * len(m.group()), body)
+    wanted = sorted({path for path in (*written, *_GO_PACKAGES) if re.search(rf"(?<![.\w]){path.split('/')[-1]}\.", bare)})
+    package = re.search(r"^package \w+\n", body, re.MULTILINE)
+    if not package:
         return code
-    rest = code[: block.start()] + code[block.end() :]
-    kept = [line for line in block.group(1).split("\n") if line.strip() and (m := re.search(r'"([^"]+)"', line)) and re.search(rf"\b{m.group(1).split('/')[-1]}\.", rest)]
-    return code[: block.start()] + ("import (\n" + "\n".join(kept) + "\n)\n" if kept else "") + code[block.end() :]
+    block = "\nimport (\n" + "".join(f'\t"{path}"\n' for path in wanted) + ")\n" if wanted else ""
+    return body[: package.end()] + block + "\n" + body[package.end() :].lstrip("\n")
 
 
 def _python(code: str) -> str:
@@ -92,6 +98,8 @@ def trim(code: str, language: str) -> str:
     if language not in _STARTS:
         return code
     cut = _cut(code, _STARTS[language])
+    if language == "go":
+        return _go_imports(cut)
     if cut == code:
         return code
-    return _unused_go_imports(cut) if language == "go" else re.sub(r"^(?:const|let|var)[ \t]+http[ \t]*=[ \t]*require\([\"']http[\"']\);?\n", "", cut, flags=re.MULTILINE)
+    return re.sub(r"^(?:const|let|var)[ \t]+http[ \t]*=[ \t]*require\([\"']http[\"']\);?\n", "", cut, flags=re.MULTILINE)

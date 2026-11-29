@@ -117,3 +117,13 @@ def test_java_gets_its_imports_and_loses_a_second_result_type():
     fixed = service_trim.trim(code, "java")
     assert fixed.startswith("import java.util.*;") and "record Result" not in fixed and "static int f()" in fixed
     assert service_trim.trim(fixed, "java") == fixed
+
+
+def test_go_imports_are_made_to_match_what_is_used():
+    """The failure the live run found: one unused import, five attempts, never compiled."""
+    import service_trim
+
+    code = 'package main\n\nimport (\n\t"strings"\n)\n\nfunc handle() string {\n\treturn strconv.Itoa(len("strings."))\n}\n'
+    fixed = service_trim.trim(code, "go")
+    assert '"strconv"' in fixed and '"strings"' not in fixed.split("func")[0]
+    assert service_trim.trim(fixed, "go") == fixed
