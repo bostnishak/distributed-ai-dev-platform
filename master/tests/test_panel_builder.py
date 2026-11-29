@@ -306,3 +306,9 @@ def test_a_repeated_state_declaration_is_dropped_and_screen_names_pick_widgets()
         assert panel_mend.parses(panel_mend.mend(twice))
     spec = panel_builder.parse("Pano uygulaması.\nEkranlar: Pano, Takvim, Ekip.")
     assert "ui.board" in panel_builder._screen_ask(spec, 0, "") and "ui.calendar" in panel_builder._screen_ask(spec, 1, "")
+
+
+def test_an_empty_gallery_is_reported(tmp_path, monkeypatch):
+    _need_browser()
+    _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => { root.append(ui.card('Boş galeri, yeterince uzun bir açıklama metni burada', ui.gallery(ui.state.yok, x => ui.tile({title: x.ad})))); });"])
+    assert any("ızgarası boş" in p for p in panel_check.screen(tmp_path, 0))

@@ -14,4 +14,5 @@
     [...table.querySelectorAll('thead th')].forEach((th, i) => { const cells = rows.map(r => r.cells[i]).filter(Boolean);
       const name = th.textContent.replace('↕', '').trim();
       if (name && cells.length === rows.length && cells.every(c => !c.querySelector('input,button,.progress') && /^(|0|0 ₺|₺0|—|-)$/.test(c.textContent.trim()))) found.push(`"${name}" sütunu her satırda boş ya da 0: bu sütunun key adı veride yok, alanı veriden al ya da hesapla`); }); }
+  for (const grid of s.querySelectorAll('.gallery > .grid')) if (!grid.children.length) found.push('kart ızgarası boş: ui.gallery verilen dizide kayıt yok; veride olan dizinin adını kullan');
   return [...new Set(found)]; }

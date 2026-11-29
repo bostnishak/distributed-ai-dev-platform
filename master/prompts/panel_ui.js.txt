@@ -232,7 +232,7 @@
       const grid = ui.grid(columns);
       const fill = () => grid.replaceChildren(...[].concat(items ?? []).filter(x => !view.query || Object.values(x).join(' ').toLocaleLowerCase('tr').includes(view.query)).map(tile).filter(Boolean));
       fill();
-      return h('div', null, h('input', { type: 'search', placeholder: 'Ara...', value: view.query, onInput: e => { view.query = e.target.value.toLocaleLowerCase('tr'); fill(); } }), grid);
+      return h('div', { class: 'gallery' }, h('input', { type: 'search', placeholder: 'Ara...', value: view.query, onInput: e => { view.query = e.target.value.toLocaleLowerCase('tr'); fill(); } }), grid);
     },
     toast(text) {
       const note = h('div', { class: 'toast' }, text);
