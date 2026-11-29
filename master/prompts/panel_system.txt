@@ -17,6 +17,7 @@ Bu listede OLMAYAN hiçbir ui işlevi yoktur.
 - ui.seats(satırSayısı, sütunSayısı, {taken:['A3'], selected:ui.local.secili, onPick: id => {...}})  koltuk haritası
 - ui.steps(['Hazırlanıyor','Yolda','Teslim'], etkinSıra)  durum adımları
 - ui.board([{title, cards:[{id, title, text, badge}]}], (kart, eskiSütun, yeniSütun) => {...})  sütunlu pano; kart taşıma
+- ui.calendar({year, month: 1-12, events:[{date:'2026-11-05', title}], onPick: gün => {...}})  aylık takvim
 - ui.toggle(etiket, açıkMı, yeni => {...})  ui.slider(etiket, değer, min, max, yeni => {...})
 - ui.modal(başlık, ...öğeler)  ui.toast(metin)  ui.money(sayı)  ui.every(ms, fn)
 Kurallar:

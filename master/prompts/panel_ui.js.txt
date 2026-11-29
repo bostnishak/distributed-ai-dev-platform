@@ -168,6 +168,19 @@
         column.cards.map(card => h('div', { class: 'card' }, h('strong', null, card.title), card.text ? h('p', null, card.text) : null, card.badge ? ui.badge(card.badge) : null,
           h('div', { class: 'acts' }, i > 0 ? ui.button('←', () => onMove(card, i, i - 1), 'small ghost') : null, i < columns.length - 1 ? ui.button('→', () => onMove(card, i, i + 1), 'small') : null))))));
     },
+    calendar({ year, month, events, onPick } = {}) {
+      const today = new Date();
+      year = Number(year) || today.getFullYear();
+      month = Number(month) || today.getMonth() + 1;  // 1-12
+      const lead = (new Date(year, month - 1, 1).getDay() + 6) % 7;  // weeks start on Monday
+      const days = new Date(year, month, 0).getDate();
+      const dayOf = e => (String(e.date ?? '').includes('-') ? new Date(e.date).getMonth() + 1 === month && new Date(e.date).getDate() : Number(e.day ?? e.gun ?? e.date));
+      return h('div', { class: 'calendar' }, h('h3', null, new Date(year, month - 1, 1).toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' })),
+        h('div', { class: 'cal-grid' }, ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'].map(name => h('b', null, name)),
+          Array.from({ length: lead }, () => h('span')),
+          Array.from({ length: days }, (_, i) => h('button', { type: 'button', class: 'day', onClick: () => (onPick ? onPick(i + 1) : ui.toast(`${i + 1} ${month}: ${[].concat(events ?? []).filter(e => dayOf(e) === i + 1).map(e => e.title).join(', ') || 'kayıt yok'}`)) },
+            h('span', null, i + 1), [].concat(events ?? []).filter(e => dayOf(e) === i + 1).slice(0, 3).map(e => h('i', null, e.title))))));
+    },
     toast(text) {
       const note = h('div', { class: 'toast' }, text);
       document.body.append(note);

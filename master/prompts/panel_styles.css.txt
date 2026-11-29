@@ -72,3 +72,8 @@ body.phone{display:flex;align-items:center;justify-content:center;padding:8px}
 .board{display:flex;gap:10px;overflow-x:auto;align-items:flex-start}
 .column{flex:1 0 200px;display:flex;flex-direction:column;gap:8px;background:rgba(128,128,128,.08);border-radius:14px;padding:10px}
 .column h3{margin:0;font-size:14px}
+.calendar h3{margin:0 0 8px;text-transform:capitalize}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal-grid b{text-align:center;font-size:12px;opacity:.7}
+.day{min-height:64px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;cursor:pointer;font:inherit;overflow:hidden}
+.day i{font-style:normal;font-size:10px;background:var(--main);color:var(--on-main);border-radius:4px;padding:0 4px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

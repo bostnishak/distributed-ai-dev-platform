@@ -136,6 +136,7 @@ _WIDGETS = (  # words of a screen's description -> the ready widget that draws i
     (r"koltuk", "Koltuk haritasını ui.seats(satır, sütun, {taken, selected, onPick}) ile çiz; kendi koltuk düğmelerini yazma."),
     (r"pano|sütun(?:lu|lar)|sürükle", "Sütunları ui.board(sütunlar, taşımaİşlevi) ile çiz."),
     (r"durum adım|aşama|sipariş takib|adım çubu", "Aşamaları ui.steps(adlar, etkinSıra) ile göster."),
+    (r"takvim", "Takvimi ui.calendar({year, month, events:[{date, title}]}) ile çiz; ay değiştirme düğmeleri ui.local.ay değerini değiştirsin."),
     (r"kaydırıcı", "Kaydırıcı: ui.slider(etiket, değer, min, max, yeni => {...}); kartın extra alanına koyabilirsin."),
     (r"anahtar|aç/kapa", "Aç/kapat: ui.toggle(etiket, açıkMı, yeni => {...}); düğme yerine bunu kullan."),
     (r"kart|ızgara|karo|albüm|ürün|film|cihaz|poster|menü|restoran|egzersiz", "Kartları ui.grid(3 ya da 4, ...dizi.map(x => ui.tile({title, text, badge, art: x.simge || true, actions}))) ile çiz."),
