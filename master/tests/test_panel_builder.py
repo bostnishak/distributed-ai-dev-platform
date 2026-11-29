@@ -268,3 +268,11 @@ def test_a_semicolon_in_an_object_and_a_misspelled_name_are_repaired():
     code = "const hisse = bul(p.id);\nif (hisce) { toplam += hisce.fiyat; }\n"
     assert panel_mend.misspelled(code, "hata: hisce is not defined") == "const hisse = bul(p.id);\nif (hisse) { toplam += hisse.fiyat; }\n"
     assert panel_mend.misspelled(code, "hata: zzzz is not defined") is None and panel_mend.misspelled(code, "temiz") is None
+
+
+def test_the_data_request_names_every_screen_and_today():
+    from datetime import UTC, datetime
+
+    spec = panel_builder.parse(_prompt(_SET["projects"][0]))
+    ask = panel_builder._data_ask(spec)
+    assert datetime.now(UTC).date().isoformat() in ask and all(f"'{name}'" in ask for name, _ in spec.screens)

@@ -165,7 +165,7 @@
       actions = acts(actions);
       extra = [].concat(extra ?? []);
       return h('div', { class: 'card tile', onClick },
-        art ? h('div', { class: 'art' }, art === true ? String(title || '').slice(0, 1) : art) : null,
+        art ? h('div', { class: 'art' }, art === true ? Array.from(String(title || ''))[0] : art) : null,
         h('h4', null, title), text ? h('p', null, text) : null, badge ? ui.badge(badge) : null, ...extra,
         actions.length ? h('div', { class: 'acts' }, actions.map(a => h('button', { type: 'button', class: 'btn small ' + (a.kind || ''), onClick: e => { e.stopPropagation(); a.onClick(); } }, a.label))) : null);
     },

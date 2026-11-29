@@ -154,7 +154,9 @@ def _data_ask(spec: Spec) -> str:
     records = max([10, *(expected(text).get("satir", 0) for _name, text in spec.screens)])
     charted = any(expected(text).get("grafik") for _name, text in spec.screens)
     history = " Değeri zamanla izlenen her ana kayda (hisse, ürün, cihaz gibi) gecmis alanı ekle: 12 sayılık dizi, ör. gecmis: [101, 103, 102, ...]." if charted else ""
-    return (f"Uygulama: {spec.title}\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
+    lists = ", ".join(f"'{name}'" for name, _ in spec.screens)
+    today = datetime.now(UTC).date().isoformat()
+    return (f"Uygulama: {spec.title}\nBugün: {today} (tarihleri bu ayın günlerinden ver).\nHer ekranın gösterdiği şeyler için ayrı bir dizi olmalı; şu ekranların hiçbiri verisiz kalmasın: {lists}.\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
             f"Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10, ana listede {records} kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma. İnternet resmi bağlantısı koyma; görsel gereken kayda emoji alanı (simge) ekle.{history}"
             " Adlar birbirinden farklı olsun, tür/kategori alanlarında en az 4 ayrı değer kullan. Grafik gereken her konu için en az 7 noktalık bir zaman dizisi ekle (ör. haftalik: [{gun: 'Pzt', deger: 12}, ...]).")
 
