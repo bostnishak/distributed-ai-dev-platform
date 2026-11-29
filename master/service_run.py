@@ -27,24 +27,34 @@ class Language:
     build: str  # shell command run once; its failure is a compile error
     start: str
     notes: str  # what the model is told about this language
-    project: str = ""  # a fixed project file the platform writes beside the source, if the language needs one
+    plumbing: tuple[tuple[str, str], ...] = ()  # (file, prompt file): fixed files the platform writes beside the source
 
+
+_HANDLER = "Yalnız iş kurallarını yaz; HTTP sunucusu, yol ayrıştırma, kilit ve JSON çevirme HAZIR (değiştirme). parts: yolun parçaları, ör. /payments/ab12/capture -> [payments, ab12, capture]; id bir metindir (UUID), rakam olduğunu varsayma. headers küçük harfli adlarla gelir (idempotency-key, x-signature). Her işlevi bir kez tanımla. "
 
 LANGUAGES = {
-    "python": Language("python", "python:3.12-slim", "app.py", "python -m py_compile app.py", "python app.py",
-                       "Yalnız standart kütüphane: http.server.ThreadingHTTPServer, json, hmac, hashlib, threading, uuid, os."),
-    "node": Language("node", "node:20-slim", "server.js", "node --check server.js", "node server.js",
-                     "Yalnız yerleşik modüller: http, crypto. CommonJS (require). package.json ya da npm paketi yok."),
-    "go": Language("go", "golang:1.23-alpine", "main.go", "GOCACHE=/tmp/c GOFLAGS=-mod=mod go build -o /tmp/app main.go", "/tmp/app",  # noqa: S108, RUF100  # a path inside the throw-away container
-                   "Yalnız standart kütüphane (net/http, encoding/json, crypto/hmac, sync). package main. Kullanılmayan import ve değişken derlemeyi durdurur."),
-    "java": Language("java", "eclipse-temurin:21-jdk-alpine", "Main.java", "javac -d /tmp/classes Main.java", "java -cp /tmp/classes Main",  # noqa: S108, RUF100  # a path inside the throw-away container
-                     "Tek dosya, public class Main. Yalnız JDK: com.sun.net.httpserver.HttpServer, javax.crypto.Mac. JSON kütüphanesi yok: küçük bir ayrıştırıcıyı kendin yaz."),
+    "python": Language("python", "python:3.12-slim", "handler.py", "python -m py_compile server.py handler.py", "python server.py",
+                       _HANDLER + "İmza: def handle(method: str, parts: list[str], headers: dict, raw: bytes) -> tuple[int, dict]. Modül düzeyinde veri tut. Yalnız standart kütüphane.",
+                       plumbing=(("server.py", "service_server_python.py.txt"),)),
+    "node": Language("node", "node:20-slim", "handler.js", "node --check server.js && node --check handler.js", "node server.js",
+                     _HANDLER + "İmza: module.exports = function handle(method, parts, headers, raw) { ... return [status, nesne]; } raw bir Buffer. Yalnız yerleşik modüller (crypto), CommonJS.",
+                     plumbing=(("server.js", "service_server_node.js.txt"),)),
+    "go": Language("go", "golang:1.23-alpine", "handler.go", "GOCACHE=/tmp/c go build -o /tmp/app server.go handler.go", "/tmp/app",  # noqa: S108, RUF100  # inside the container
+                   _HANDLER + "package main. İmza: func handle(method string, parts []string, headers map[string]string, raw []byte) (int, any). main yazma. "
+                   "Yalnız standart kütüphane; kullanılmayan import ve değişken derlemeyi durdurur.",
+                   plumbing=(("server.go", "service_server_go.go.txt"),)),
+    "java": Language("java", "eclipse-temurin:21-jdk-alpine", "Handler.java", "javac -d /tmp/classes Main.java Json.java Handler.java", "java -cp /tmp/classes Main",  # noqa: S108, RUF100  # inside the container
+                     _HANDLER + "public class Handler { static Result handle(String method, String[] parts, java.util.Map<String,String> headers, byte[] raw) throws Exception }. "
+                     "record Result(int status, Object body) HAZIR. JSON için hazır Json.parse(String) (Map/List/String/Long/Double/Boolean; bozuksa IllegalArgumentException) ve cevapta Map döndür. "
+                     "Tam sayı Long olarak gelir. main yazma, Json ve Result tanımlama.",
+                     plumbing=(("Main.java", "service_server_java.java.txt"), ("Json.java", "service_json_java.java.txt"))),
     "rust": Language("rust", "rust:1-alpine", "main.rs", "rustc --edition 2021 -O -o /tmp/app main.rs", "/tmp/app",  # noqa: S108, RUF100  # inside the container
                      "Yalnız standart kütüphane: std::net::TcpListener ile HTTP/1.1'i kendin ayrıştır, her bağlantıya bir iş parçacığı. Cargo ve crate yok; "
                      "JSON ayrıştırıcıyı ve gerekiyorsa SHA-256/HMAC'i kendin yaz."),
     "csharp": Language("csharp", "mcr.microsoft.com/dotnet/sdk:8.0-alpine", "Program.cs",
                        "dotnet build -nologo -v q -o /tmp/out", "dotnet /tmp/out/app.dll",  # noqa: S108, RUF100  # inside the container
-                       "ASP.NET Core minimal API (var app = WebApplication.Create(); app.MapGet...). NuGet paketi yok. app.Run(\"http://0.0.0.0:\" + port).", "app.csproj"),
+                       "ASP.NET Core minimal API (var app = WebApplication.Create(); app.MapGet...). NuGet paketi yok. app.Run(\"http://0.0.0.0:\" + port).",
+                       plumbing=(("app.csproj", "service_csproj.txt"),)),
 }
 _ALIASES = (("csharp", r"c#|c ?sharp|\.net\b|asp\.net"), ("rust", r"\brust\b"), ("go", r"\bgo(?:lang)?\b"), ("java", r"\bjava\b(?!script)"), ("node", r"node(?:\.?js)?\b|javascript|express"), ("python", r"python|fastapi|flask|django"))
 

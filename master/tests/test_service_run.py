@@ -14,7 +14,8 @@ _REFERENCE = Path(__file__).parent / "fixtures" / "payment_reference.py"
 
 
 def _workspace(tmp_path, code: str) -> Path:
-    (tmp_path / "app.py").write_text(code, encoding="utf-8")
+    (tmp_path / "handler.py").write_text(code, encoding="utf-8")
+    (tmp_path / "server.py").write_text(load_prompt("service_server_python.py.txt"), encoding="utf-8")
     (tmp_path / "test_api.py").write_text(load_prompt("service_payment_test.py.txt"), encoding="utf-8")
     return tmp_path
 
@@ -34,7 +35,7 @@ def test_a_correct_service_passes_every_check(tmp_path):
 
 def test_a_double_charging_service_is_caught(tmp_path):
     language = _need_docker()
-    wrong = _REFERENCE.read_text(encoding="utf-8").replace("        if key in keys:\n", "        if False:\n")
+    wrong = _REFERENCE.read_text(encoding="utf-8").replace("    if key in keys:\n", "    if False:\n")
     ok, report = service_run.verify(_workspace(tmp_path, wrong), language)
     assert not ok and "FAIL ayni Idempotency-Key" in report and service_run.score(report) > 15
 

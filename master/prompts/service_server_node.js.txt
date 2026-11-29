@@ -1,0 +1,21 @@
+// HTTP plumbing (fixed): reads the request, calls handle from handler.js, writes JSON.
+const http = require("http");
+const handle = require("./handler");
+
+http.createServer((request, response) => {
+  const chunks = [];
+  request.on("data", (c) => chunks.push(c));
+  request.on("end", () => {
+    const parts = request.url.split("?")[0].split("/").filter(Boolean);
+    let status, body;
+    try {
+      [status, body] = handle(request.method, parts, request.headers, Buffer.concat(chunks));
+    } catch (error) {
+      console.log(error.stack);
+      [status, body] = [500, { error: "internal error" }];
+    }
+    const data = JSON.stringify(body);
+    response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) });
+    response.end(data);
+  });
+}).listen(Number(process.env.PORT || 8080), "0.0.0.0");

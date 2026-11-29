@@ -7,6 +7,7 @@ Docker, and compile errors and failed checks go back to it until they pass or th
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import logging
@@ -98,17 +99,33 @@ def _code(raw: str) -> str:
     return (max(blocks, key=len) if blocks else raw.strip().strip("`")).strip() + "\n"
 
 
+def _redefined(code: str) -> str:
+    """Python silently keeps only the last of two methods or functions with one name: say so."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return ""
+    for node in ast.walk(tree):
+        names = [child.name for child in getattr(node, "body", []) or [] if isinstance(child, (ast.FunctionDef, ast.ClassDef))] if isinstance(node, (ast.Module, ast.ClassDef)) else []
+        if twice := sorted({n for n in names if names.count(n) > 1}):
+            return f"\nUYARI: {', '.join(twice)} birden çok kez tanımlanmış; yalnız sonuncusu geçerli oluyor. Tek tanımda birleştir."
+    return ""
+
+
 def _ask(prompt: str, contract: Contract, language: service_run.Language, previous: str, report: str) -> str:
     base = f"İstek: {prompt}\n\nDil: {language.key}. Dosya adı: {language.source}. Dil notları: {language.notes}\n\n{contract.text}\n"
     if not report:
         return base
+    if not previous:  # stuck on the same result: a fresh start beats patching the same code again
+        failed = "\n".join(line for line in report.split("\n") if line.startswith(("FAIL", "DERLEME", "BAŞLATMA")))[:1500]
+        return f"{base}\nÖnceki denemeler şu kontrollerde kaldı:\n{failed}\nBu kez baştan, sade ve dikkatli yaz."
     return f"{base}\nÖnceki kod:\n```\n{previous[:9000]}\n```\nÇalıştırınca çıkan sonuç:\n{report[-2500:]}\n\nHataları gider; geçen davranışları bozma. Dosyanın tamamını yeniden yaz."
 
 
 def _write_test(ws_dir: Path, contract: Contract, language: service_run.Language) -> None:
     (ws_dir / "test_api.py").write_text(contract.test, encoding="utf-8")
-    if language.project:
-        (ws_dir / language.project).write_text(load_prompt("service_csproj.txt"), encoding="utf-8")
+    for name, template in language.plumbing:
+        (ws_dir / name).write_text(load_prompt(template), encoding="utf-8")
     if contract.resources:
         (ws_dir / "resources.json").write_text(contract.resources, encoding="utf-8")
 
@@ -121,17 +138,21 @@ async def write_service(ws_dir: Path, prompt: str, contract: Contract, language:
     source = ws_dir / language.source
     best_code, best_report, best_score = "", "yazılamadı", -2
     code, report = "", ""
+    scores: list[int] = []
     for attempt in range(1, _ATTEMPTS + 1):
         if attempt > 1 and deadline and time.monotonic() + _ATTEMPT_S > deadline:
             break
         yield {"type": "status", "message": f"Servis yazılıyor, deneme {attempt}/{_ATTEMPTS} ({language.key})..."}
-        code = _code(await generate(_ask(prompt, contract, language, best_code or code, best_report if attempt > 1 else "")))
+        stuck = len(scores) > 1 and scores[-1] == scores[-2]
+        previous = "" if stuck else best_code or code
+        code = _code(await generate(_ask(prompt, contract, language, previous, best_report + _redefined(previous) if attempt > 1 else "")))
         if not emoji_policy.wanted(prompt):
             code = emoji_policy.clean(code)
         source.write_text(code, encoding="utf-8")
         yield {"type": "status", "message": "Derlenip internete kapalı ortamda çalıştırılıyor ve test ediliyor..."}
         passed, report = await asyncio.to_thread(service_run.verify, ws_dir, language)
         score = service_run.score(report)
+        scores.append(score)
         shown = re.search(r"SONUC (\d+/\d+)", report)
         yield {"type": "status", "message": f"Test sonucu: {shown.group(1) if shown else report.splitlines()[0]}"}
         _log.warning("servis denemesi %s: %s", attempt, shown.group(1) if shown else report[:300])

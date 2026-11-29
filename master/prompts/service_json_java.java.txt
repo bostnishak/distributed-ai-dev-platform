@@ -1,0 +1,120 @@
+// A small JSON reader and writer (fixed). parse gives Map, List, String, Long, Double, Boolean or null.
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public class Json {
+    private final String s;
+    private int at;
+
+    private Json(String s) { this.s = s; }
+
+    /** Throws IllegalArgumentException for anything that is not valid JSON. */
+    public static Object parse(String text) {
+        Json reader = new Json(text);
+        Object value = reader.value();
+        reader.space();
+        if (reader.at != reader.s.length()) throw new IllegalArgumentException("extra text");
+        return value;
+    }
+
+    private void space() { while (at < s.length() && Character.isWhitespace(s.charAt(at))) at++; }
+
+    private char peek() {
+        space();
+        if (at >= s.length()) throw new IllegalArgumentException("unexpected end");
+        return s.charAt(at);
+    }
+
+    private void expect(char c) {
+        if (peek() != c) throw new IllegalArgumentException("expected " + c);
+        at++;
+    }
+
+    private Object value() {
+        char c = peek();
+        if (c == '{') {
+            at++;
+            var map = new LinkedHashMap<String, Object>();
+            if (peek() == '}') { at++; return map; }
+            while (true) {
+                String key = string();
+                expect(':');
+                map.put(key, value());
+                if (peek() == ',') { at++; continue; }
+                expect('}');
+                return map;
+            }
+        }
+        if (c == '[') {
+            at++;
+            var list = new ArrayList<Object>();
+            if (peek() == ']') { at++; return list; }
+            while (true) {
+                list.add(value());
+                if (peek() == ',') { at++; continue; }
+                expect(']');
+                return list;
+            }
+        }
+        if (c == '"') return string();
+        for (var word : new String[] {"true", "false", "null"}) {
+            if (s.startsWith(word, at)) {
+                at += word.length();
+                return word.equals("null") ? null : (Object) Boolean.parseBoolean(word);
+            }
+        }
+        int start = at;
+        while (at < s.length() && "+-.eE0123456789".indexOf(s.charAt(at)) >= 0) at++;
+        String number = s.substring(start, at);
+        if (number.isEmpty()) throw new IllegalArgumentException("bad value");
+        if (number.contains(".") || number.contains("e") || number.contains("E")) return Double.parseDouble(number);
+        return Long.parseLong(number);
+    }
+
+    private String string() {
+        expect('"');
+        var out = new StringBuilder();
+        while (at < s.length()) {
+            char c = s.charAt(at++);
+            if (c == '"') return out.toString();
+            if (c != '\\') { out.append(c); continue; }
+            char e = s.charAt(at++);
+            switch (e) {
+                case 'n' -> out.append('\n');
+                case 't' -> out.append('\t');
+                case 'r' -> out.append('\r');
+                case 'b' -> out.append('\b');
+                case 'f' -> out.append('\f');
+                case 'u' -> { out.append((char) Integer.parseInt(s.substring(at, at + 4), 16)); at += 4; }
+                default -> out.append(e);
+            }
+        }
+        throw new IllegalArgumentException("unterminated string");
+    }
+
+    public static String write(Object value) {
+        if (value == null) return "null";
+        if (value instanceof Number || value instanceof Boolean) return value.toString();
+        if (value instanceof Map<?, ?> map) {
+            var parts = new ArrayList<String>();
+            map.forEach((k, v) -> parts.add(write(String.valueOf(k)) + ":" + write(v)));
+            return "{" + String.join(",", parts) + "}";
+        }
+        if (value instanceof Iterable<?> items) {
+            List<String> parts = new ArrayList<>();
+            items.forEach(v -> parts.add(write(v)));
+            return "[" + String.join(",", parts) + "]";
+        }
+        var out = new StringBuilder("\"");
+        for (char c : value.toString().toCharArray()) {
+            if (c == '"' || c == '\\') out.append('\\').append(c);
+            else if (c < 32) out.append(String.format("\\u%04x", (int) c));
+            else out.append(c);
+        }
+        return out.append('"').toString();
+    }
+}
+
+record Result(int status, Object body) {}

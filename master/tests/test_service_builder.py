@@ -46,5 +46,23 @@ def test_a_failing_attempt_is_sent_back_with_the_report_and_the_best_one_stays(t
         return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
 
     events = asyncio.run(run())
-    assert events[-1]["passed"] and (tmp_path / "app.py").read_text(encoding="utf-8") == "uc\n"
+    assert events[-1]["passed"] and (tmp_path / "handler.py").read_text(encoding="utf-8") == "uc\n" and (tmp_path / "server.py").is_file()
     assert "SONUC 10/20" in asked[1] and "bir" in asked[2] and "SONUC 10/20" in asked[2]  # the best attempt is what gets repaired
+
+
+def test_two_methods_with_one_name_are_named_and_a_stuck_score_starts_over(tmp_path, monkeypatch):
+    """The failure the live run found: do_POST three times, and the same 16/24 for four attempts."""
+    assert "do_POST" in service_builder._redefined("class H:\n    def do_POST(self): pass\n    def do_POST(self): pass\n")
+    assert service_builder._redefined("def a(): pass\ndef b(): pass\n") == "" and service_builder._redefined("def (") == ""
+    monkeypatch.setattr(service_run, "verify", lambda *_a: (False, "FAIL x\nSONUC 16/24"))
+    asked = []
+
+    async def generate(ask):
+        asked.append(ask)
+        return "```py\nkod = 1\n```"
+
+    async def run():
+        return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
+
+    asyncio.run(run())
+    assert "Önceki kod" in asked[1] and "baştan" in asked[2] and "kod = 1" not in asked[2]
