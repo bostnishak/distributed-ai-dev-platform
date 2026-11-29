@@ -14,9 +14,8 @@ import time
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import sync_playwright
-
 from live_panels import ROOT, port
+from playwright.sync_api import sync_playwright
 
 TURNS = (
     "kuaför için bir site istiyorum",
