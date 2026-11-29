@@ -13,6 +13,7 @@ ui araçları (hepsi bir DOM öğesi döndürür; root.append(...) ile ekle):
 - ui.input({placeholder}, metin => {...})   (yazarken ui.refresh() çağırma, imleç kaybolur)
 - ui.select([seçenekler], seçili, değer => {...})   ui.confirm(soru, () => {...})
 Bu listede OLMAYAN hiçbir ui işlevi yoktur.
+- ui.gallery(dizi, x => ui.tile({...}), 4)  aramalı kart ızgarası (arama kendi içinde çalışır)
 - ui.tile({title, text, badge, art: true ya da emoji, actions:[{label, onClick:()=>{...}}], extra:[öğe]})  kapaklı kart (albüm, ürün, film, cihaz); ui.grid(4, ...kartlar) içine koy
 - ui.seats(satırSayısı, sütunSayısı, {taken:['A3'], selected:ui.local.secili, onPick: id => {...}})  koltuk haritası
 - ui.steps(['Hazırlanıyor','Yolda','Teslim'], etkinSıra)  durum adımları

@@ -242,3 +242,11 @@ def test_actions_written_in_other_spellings_still_work(tmp_path, monkeypatch):
               " ui.table({columns: [{key: 'ad', label: 'Ad'}], rows: ui.state.items, actions: [{name: 'Sil', action: () => ui.toast('silindi')}]}))); });")
     _app(tmp_path, monkeypatch, [screen])
     assert panel_check.screen(tmp_path, 0) == []
+
+
+def test_the_gallery_brings_its_own_search_and_records_can_be_charted(tmp_path, monkeypatch):
+    _need_browser()
+    screen = ("App.screen(0, (root, ui) => { root.append(ui.card('Galeri, yeterince uzun bir açıklama metni burada', ui.gallery(ui.state.items, x => ui.tile({title: x.ad}), 2)),"
+              " ui.chart('doughnut', ['x'], ui.state.items)); });")
+    _app(tmp_path, monkeypatch, [screen])
+    assert panel_check.screen(tmp_path, 0, {"arama": 1, "kart": 3}) == []

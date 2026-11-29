@@ -139,7 +139,7 @@ _WIDGETS = (  # words of a screen's description -> the ready widget that draws i
     (r"takvim", "Takvimi ui.calendar({year, month, events:[{date, title}]}) ile çiz; ay değiştirme düğmeleri ui.local.ay değerini değiştirsin."),
     (r"kaydırıcı", "Kaydırıcı: ui.slider(etiket, değer, min, max, yeni => {...}); kartın extra alanına koyabilirsin."),
     (r"anahtar|aç/kapa", "Aç/kapat: ui.toggle(etiket, açıkMı, yeni => {...}); düğme yerine bunu kullan."),
-    (r"kart|ızgara|karo|albüm|ürün|film|cihaz|poster|menü|restoran|egzersiz", "Kartları ui.grid(3 ya da 4, ...dizi.map(x => ui.tile({title, text, badge, art: x.simge || true, actions}))) ile çiz."),
+    (r"kart|ızgara|karo|albüm|ürün|film|cihaz|poster|menü|restoran|egzersiz", "Kartları ui.gallery(dizi, x => ui.tile({title, text, badge, art: x.simge || true, actions}), 4) ile çiz; arama kutusu galerinin içindedir, kendi aramanı yazma."),
 )
 
 

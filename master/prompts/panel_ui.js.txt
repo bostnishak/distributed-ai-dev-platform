@@ -120,6 +120,11 @@
       if (labels && !Array.isArray(labels)) { height = typeof datasets === 'number' ? datasets : height; datasets = labels.datasets; labels = labels.labels; }
       if (Array.isArray(datasets) && typeof datasets[0] === 'number') datasets = [{ label: '', data: datasets }];
       datasets = (Array.isArray(datasets) ? datasets : [datasets]).filter(Boolean);
+      if (datasets.length && datasets.every(d => typeof d === 'object' && d.data === undefined)) {
+        const number = Object.keys(datasets[0]).find(k => k !== 'id' && typeof datasets[0][k] === 'number');
+        const name = Object.keys(datasets[0]).find(k => typeof datasets[0][k] === 'string');
+        if (number) { labels = datasets.map((d, i) => (name ? d[name] : labels?.[i] ?? i + 1)); datasets = [{ label: '', data: datasets.map(d => d[number]) }]; }
+      }
       if (datasets.length > 2 && datasets.every(d => [].concat(d.data ?? []).length === 1)) {
         labels = datasets.map((d, i) => d.label || labels?.[i] || i + 1);
         datasets = [{ label: '', data: datasets.map(d => [].concat(d.data)[0]) }];
@@ -194,6 +199,13 @@
           Array.from({ length: lead }, () => h('span')),
           Array.from({ length: days }, (_, i) => h('button', { type: 'button', class: 'day', onClick: () => (onPick ? onPick(i + 1) : ui.toast(`${i + 1} ${month}: ${[].concat(events ?? []).filter(e => dayOf(e) === i + 1).map(e => e.title).join(', ') || 'kayıt yok'}`)) },
             h('span', null, i + 1), [].concat(events ?? []).filter(e => dayOf(e) === i + 1).slice(0, 3).map(e => h('i', null, e.title))))));
+    },
+    gallery(items, tile, columns = 4) {
+      const view = views[`${current}:${tableNo++}`] ||= { query: '' };
+      const grid = ui.grid(columns);
+      const fill = () => grid.replaceChildren(...[].concat(items ?? []).filter(x => !view.query || Object.values(x).join(' ').toLocaleLowerCase('tr').includes(view.query)).map(tile).filter(Boolean));
+      fill();
+      return h('div', null, h('input', { type: 'search', placeholder: 'Ara...', value: view.query, onInput: e => { view.query = e.target.value.toLocaleLowerCase('tr'); fill(); } }), grid);
     },
     toast(text) {
       const note = h('div', { class: 'toast' }, text);
