@@ -48,9 +48,9 @@ def data(ws_dir: Path) -> list[str]:
     return _isolated(ws_dir, -1)
 
 
-def _isolated(ws_dir: Path, index: int) -> list[str]:
+def _isolated(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
     try:
-        done = subprocess.run([sys.executable, "-X", "utf8", __file__, str(ws_dir), str(index)],  # noqa: S603, RUF100  # own interpreter, own file
+        done = subprocess.run([sys.executable, "-X", "utf8", __file__, str(ws_dir), str(index), json.dumps(wanted or {})],  # noqa: S603, RUF100  # own interpreter, own file
                               capture_output=True, text=True, encoding="utf-8", timeout=_LIMIT_S, check=True)
         return list(json.loads(done.stdout.strip().splitlines()[-1]))
     except subprocess.TimeoutExpired:
@@ -84,11 +84,27 @@ def _dead(page: Any) -> list[str]:
     return dead
 
 
-def screen(ws_dir: Path, index: int) -> list[str]:
-    return _isolated(ws_dir, index)
+def screen(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
+    return _isolated(ws_dir, index, wanted)
 
 
-def _inspect(ws_dir: Path, index: int) -> list[str]:
+_COUNT = """() => { const s = document.querySelector('section:not([hidden])'); return {
+  tablo: s.querySelectorAll('table').length, satir: Math.max(0, ...[...s.querySelectorAll('tbody')].map(b => b.rows.length)),
+  grafik: s.querySelectorAll('canvas, svg').length, form: s.querySelectorAll('form, input:not([type=search]), select').length,
+  arama: s.querySelectorAll('input[type=search], input[placeholder*="Ara"]').length, dugme: s.querySelectorAll('button').length,
+  kaydirici: s.querySelectorAll('input[type=range]').length, anahtar: s.querySelectorAll('input[type=checkbox]').length,
+  ilerleme: s.querySelectorAll('.progress, progress').length, kart: s.querySelectorAll('.card, .stat, .tile').length } }"""
+_NAMES = {"tablo": "tablo (ui.table)", "satir": "tablo satırı", "grafik": "grafik (ui.chart)", "form": "form alanı (ui.form)", "arama": "arama kutusu",
+          "dugme": "düğme", "kaydirici": "kaydırıcı (ui.slider)", "anahtar": "aç/kapat anahtarı (ui.toggle)", "ilerleme": "ilerleme çubuğu (ui.progress)", "kart": "kart"}
+
+
+def missing(found: dict[str, int], wanted: dict[str, int]) -> list[str]:
+    """What the specification asks for and the screen does not show."""
+    short = [f"{_NAMES.get(key, key)}: en az {number} olmalı, {found.get(key, 0)} var" for key, number in wanted.items() if found.get(key, 0) < number]
+    return [f"istenen öğeler eksik -> {'; '.join(short)}"] if short else []
+
+
+def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
     if index < 0:
         return _visit(ws_dir, lambda _page, _errors: [])
 
@@ -96,7 +112,7 @@ def _inspect(ws_dir: Path, index: int) -> list[str]:
         page.locator("nav button").nth(index).click()
         page.wait_for_timeout(600)
         text = page.locator("section:not([hidden])").inner_text()
-        found = []
+        found = missing(page.evaluate(_COUNT), wanted or {})
         if len(text.strip()) < _MIN_TEXT and not page.locator("section:not([hidden]) canvas").count():
             found.append("ekran neredeyse boş")
         if "[object " in text or "undefined" in text or "NaN" in text:
@@ -110,4 +126,4 @@ def _inspect(ws_dir: Path, index: int) -> list[str]:
 
 
 if __name__ == "__main__":
-    sys.stdout.write(json.dumps(_inspect(Path(sys.argv[1]), int(sys.argv[2])), ensure_ascii=False) + chr(10))
+    sys.stdout.write(json.dumps(_inspect(Path(sys.argv[1]), int(sys.argv[2]), json.loads(sys.argv[3])), ensure_ascii=False) + chr(10))

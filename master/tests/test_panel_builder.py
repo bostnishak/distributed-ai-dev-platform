@@ -66,7 +66,7 @@ def test_a_failing_screen_is_written_again_with_the_browsers_complaint(tmp_path,
     spec = _app(tmp_path, monkeypatch, [])
     answers = iter(["```js\n// grafik buraya gelecek\n```", f"```js\n{_GOOD}\n```"])
     asked = []
-    monkeypatch.setattr(panel_builder.panel_check, "screen", lambda _ws, _i: [])
+    monkeypatch.setattr(panel_builder.panel_check, "screen", lambda *_a: [])
 
     async def generate(ask: str) -> str:
         asked.append(ask)
@@ -83,7 +83,7 @@ def test_the_events_are_the_ones_the_chat_stream_can_show(tmp_path, monkeypatch)
 
     monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "ws")
     monkeypatch.setattr(panel_builder.asset_vault, "localize", lambda _ws: None)
-    monkeypatch.setattr(panel_builder.panel_check, "screen", lambda _ws, _i: [])
+    monkeypatch.setattr(panel_builder.panel_check, "screen", lambda *_a: [])
     monkeypatch.setattr(panel_builder.panel_check, "data", lambda _ws: [])
 
     async def unchanged(_ws, done):
@@ -115,3 +115,13 @@ def test_a_screen_with_its_own_timer_does_not_freeze_and_a_busy_loop_is_reported
     (tmp_path / "js" / "screen0.js").write_text("App.screen(0, () => { for (;;) {} });", encoding="utf-8")
     monkeypatch.setattr(panel_check, "_LIMIT_S", 12)
     assert panel_check.screen(tmp_path, 0) in ([panel_check._FROZEN], [])
+
+
+def test_what_the_specification_asks_for_is_counted_on_the_screen(tmp_path, monkeypatch):
+    wanted = panel_builder.expected("15 hisselik tablo, arama, izleme düğmesi ve çizgi grafik")
+    assert wanted == {"satir": 15, "grafik": 1, "arama": 1, "dugme": 1}
+    assert panel_builder.expected("8x12 koltuk haritası") == {"dugme": 96}
+    pytest.importorskip("playwright")
+    _app(tmp_path, monkeypatch, [_GOOD])
+    problems = panel_check.screen(tmp_path, 0, wanted)
+    assert not problems or ("tablo satırı: en az 15 olmalı, 2 var" in problems[0] and "arama" not in problems[0])

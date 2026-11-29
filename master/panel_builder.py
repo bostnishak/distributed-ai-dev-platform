@@ -100,6 +100,30 @@ def code_of(raw: str) -> str:
     return (max(blocks, key=len) if blocks else raw.strip().strip("`")).strip() + "\n"
 
 
+_FEATURES = (  # words of a screen's description -> what must be visible on it
+    (r"tablo|liste(?:si)?\b", {"satir": 5}), (r"grafi[kğ]", {"grafik": 1}), (r"form", {"form": 2}), (r"arama", {"arama": 1}),
+    (r"kaydırıcı", {"kaydirici": 1}), (r"anahtar", {"anahtar": 1}), (r"ilerleme|hedef çubuk", {"ilerleme": 1}), (r"düğme", {"dugme": 1}),
+    (r"kart|karo|ızgara|harita", {"kart": 3}),
+)
+
+
+def expected(description: str) -> dict[str, int]:
+    """The visible things a screen's description asks for, with the smallest acceptable number."""
+    low = description.replace("I", "ı").replace("İ", "i").lower()
+    wanted: dict[str, int] = {}
+    for pattern, needs in _FEATURES:
+        if re.search(pattern, low):
+            wanted.update(needs)
+    if rows := re.search(r"(\d+)\s*(?:satırlık|hisselik)", low):
+        wanted["satir"] = int(rows.group(1))
+    if charts := re.search(r"(\d+)\s*grafik", low):
+        wanted["grafik"] = int(charts.group(1))
+    if seats := re.search(r"(\d+)\s*x\s*(\d+)\s*koltuk", low):
+        wanted["dugme"] = int(seats.group(1)) * int(seats.group(2))
+        wanted.pop("kart", None)
+    return wanted
+
+
 def _data_ask(spec: Spec) -> str:
     wanted = "\n".join(f"- {name}: {text}" for name, text in spec.screens)
     return (f"Uygulama: {spec.title}\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
@@ -111,7 +135,14 @@ def _screen_ask(spec: Spec, index: int, data: str) -> str:
     return (f"Uygulama: {spec.title}\nYazacağın ekran: \"{name}\" (sıra {index})\nBu ekranda olması gerekenlerin HEPSİ: {text or name}\n\n"
             f"Kullanılacak veri (ui.state bunun kopyasıdır):\n{data[:6000]}\n\n"
             f"Biçim tam olarak:\nApp.screen({index}, (root, ui) => {{\n  const db = ui.state;\n  root.append(...);\n}});\n"
+            f"Tarayıcıda sayılacak asgari öğeler: {expected(text)}\n"
             "İstenen her öğeyi gerçekten yap; yorumla geçiştirme. Veride olmayan bir alan gerekiyorsa ekranın içinde varsayılanını oluştur.")
+
+
+def _weight(problems: list[str]) -> tuple[int, int]:
+    """A screen that cannot be drawn is worse than any number of missing parts."""
+    broken = sum(1 for p in problems if "ekran " in p or "dondu" in p or "is not" in p or "Cannot" in p)
+    return broken, sum(p.count(";") + 1 for p in problems)
 
 
 async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any, last: Any = None) -> list[str]:
@@ -123,8 +154,8 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generat
         code = code_of(await write(ask))
         path.write_text(code, encoding="utf-8")
         problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
-        problems += await asyncio.to_thread(panel_check.screen, ws_dir, index)
-        if not best or len(problems) < len(best_problems):
+        problems += await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
+        if not best or _weight(problems) < _weight(best_problems):
             best, best_problems = code, problems
         if not problems:
             break
