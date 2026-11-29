@@ -1,5 +1,6 @@
 ÖDEME SERVİSİ SÖZLEŞMESİ (hepsi zorunlu; testler bunu birebir dener)
 Bütün gövdeler ve cevaplar JSON. Veri bellekte tutulur. Sıra: önce yol ve yöntem seçilir, sonra gövde okunur (webhook imzası ham baytlar üzerinden).
+Bazı isteklerin gövdesi BOŞTUR (capture): boş gövde hata değildir; gövdeyi yalnız gerektiren uçta oku.
 - GET /health -> 200 {"status":"ok"}
 - POST /payments  başlık: Idempotency-Key (zorunlu, yoksa 400). Gövde: {"amount": kuruş cinsinden POZİTİF TAM SAYI, "currency": "TRY"|"USD"|"EUR", "card_token": metin}
   * amount 0, negatif, metin ya da ondalıklı -> 400. Bilinmeyen para birimi -> 400. Bozuk JSON -> 400.

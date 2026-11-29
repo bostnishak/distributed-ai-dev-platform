@@ -27,6 +27,7 @@ from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
 _ATTEMPTS = 5
+_MAX_ATTEMPTS = 9  # while the score keeps rising there is reason to go on
 _ATTEMPT_S = 100
 _PAYMENT_RE = re.compile(r"ödeme|odeme|payment|tahsilat|checkout|sanal pos", re.IGNORECASE)
 _BACKEND_RE = re.compile(r"back[\s-]?end|\bap[iı](?:\b|['\u2019]?(?:s[iı]|ler))|\bservis\w*|\bsunucu\w*|mikroservis|microservice|altyapı\w*|altyapi\w*|\brest\b|\bendpoint")
@@ -147,10 +148,12 @@ async def write_service(ws_dir: Path, prompt: str, contract: Contract, language:
     best_code, best_report, best_score = "", "yazılamadı", -2
     code, report = "", ""
     scores: list[int] = []
-    for attempt in range(1, _ATTEMPTS + 1):
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        if attempt > _ATTEMPTS and not (len(scores) > 2 and max(scores[-2:]) > max(scores[:-2])):
+            break
         if attempt > 1 and deadline and time.monotonic() + _ATTEMPT_S > deadline:
             break
-        yield {"type": "status", "message": f"Servis yazılıyor, deneme {attempt}/{_ATTEMPTS} ({language.key})..."}
+        yield {"type": "status", "message": f"Servis yazılıyor, deneme {attempt} ({language.key})..."}
         stuck = len(scores) > 1 and scores[-1] == scores[-2]
         previous = "" if stuck else best_code or code
         code = _code(await generate(_ask(prompt, contract, language, previous, best_report + _redefined(previous) if attempt > 1 else "")))

@@ -86,3 +86,21 @@ def test_the_routing_is_shown_and_a_handler_with_its_own_server_is_refused(tmp_p
         return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
 
     assert asyncio.run(run())[-1]["passed"] and len(ran) == 1
+
+
+def test_more_attempts_are_given_only_while_the_score_rises(tmp_path, monkeypatch):
+    async def generate(_ask_text):
+        return "```py\nkod\n```"
+
+    def run_with(reports):
+        calls = iter(reports)
+        monkeypatch.setattr(service_run, "verify", lambda *_a: (False, f"FAIL x\nSONUC {next(calls)}/24"))
+
+        async def run():
+            return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
+
+        asyncio.run(run())
+        return 20 - len(list(calls))
+
+    assert run_with([5, 5, 5, 5, 5] + [5] * 15) == 5
+    assert run_with([5, 6, 10, 14, 17, 20, 22, 23, 23] + [23] * 11) == 9
