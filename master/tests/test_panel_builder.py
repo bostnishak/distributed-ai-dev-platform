@@ -199,3 +199,14 @@ def test_valid_and_hopeless_code_is_left_as_it_is():
 
     assert panel_mend.mend("const a = (1);\n") == "const a = (1);\n"
     assert panel_mend.mend("const = ;\n") == "const = ;\n"
+
+
+def test_an_empty_board_is_reported(tmp_path, monkeypatch):
+    pytest.importorskip("playwright")
+    empty = ("App.screen(0, (root, ui) => { root.append(ui.card('Boş pano ve boş grafik, yeterince uzun bir açıklama'), ui.board([{title: 'A', cards: []}], () => {}),"
+             " ui.chart('doughnut', ['a', 'b'], [{label: 'x', data: [0, 0]}])); });")
+    _app(tmp_path, monkeypatch, [empty])
+    problems = " ".join(panel_check.screen(tmp_path, 0))
+    if not problems:
+        pytest.skip("tarayıcı yok")
+    assert "panoda hiç kart yok" in problems  # the test page has no chart library, so the empty chart is checked in live runs

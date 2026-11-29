@@ -212,7 +212,8 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generat
         write = last if last and attempt == _ATTEMPTS - 1 else generate
         code = await asyncio.to_thread(panel_mend.mend, code_of(await write(ask)))
         path.write_text(code, encoding="utf-8")
-        problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
+        stub = _STUB_RE.search(code)
+        problems = [f"yer tutucu bırakılmış, bu kısmı gerçekten yaz: {stub.group().strip()[:80]}"] if stub else []
         problems += await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
         if place := _syntax_line(path) or _error_line(path, problems):
             problems = [*problems, place]

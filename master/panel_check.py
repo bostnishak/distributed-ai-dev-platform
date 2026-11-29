@@ -121,6 +121,10 @@ _LOOK = r"""() => { const s = document.querySelector('section:not([hidden])'); c
   if ([...s.querySelectorAll('form')].some(f => !f.querySelector('input, select, textarea'))) found.push('formda hiç alan yok: ui.form([{name, label}], düğme, işlev) biçiminde ver');
   for (const c of s.querySelectorAll('canvas')) { const chart = window.Chart && window.Chart.getChart(c);
     if (chart && ['line', 'bar'].includes(chart.config.type) && (chart.data.labels || []).length < 4) found.push('grafikte 4\'ten az nokta var: en az 7 noktalık bir dizi kullan, veride yoksa ekranda oluştur'); }
+  const board = s.querySelector('.board');
+  if (board && !board.querySelector('.column .card')) found.push('panoda hiç kart yok: sütun süzgeci veriyle uyuşmuyor; varsayılan süzgeç "Tümü" olmalı, alan adı ve değerleri veriden al');
+  for (const c of s.querySelectorAll('canvas')) { const chart = window.Chart && window.Chart.getChart(c);
+    if (chart && !chart.data.datasets.some(d => [].concat(d.data ?? []).some(v => Number(v && typeof v === 'object' ? v.y : v) > 0))) found.push('grafik boş: data dizisine veriden hesaplanan sayılar ver'); }
   return [...new Set(found)]; }"""
 
 
