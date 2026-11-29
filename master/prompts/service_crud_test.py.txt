@@ -1,0 +1,77 @@
+"""Black-box checks of a REST service, built from the resources listed in resources.json. Only HTTP is used.
+
+Run: python test_api.py http://localhost:8080
+"""
+
+import json
+import pathlib
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
+RESOURCES = json.loads(pathlib.Path(__file__).with_name("resources.json").read_text(encoding="utf-8"))
+SAMPLES = {"string": "deneme", "integer": 7, "number": 12.5, "boolean": True}
+results = []
+
+
+def call(method, path, body=None, raw=None):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            text, status = answer.read().decode(), answer.status
+    except urllib.error.HTTPError as error:
+        text, status = error.read().decode(), error.code
+    except OSError as error:
+        return 0, {"error": str(error)}
+    try:
+        return status, json.loads(text or "{}")
+    except ValueError:
+        return status, {"text": text[:200]}
+
+
+def check(name, condition, seen=""):
+    results.append((name, bool(condition), str(seen)[:200]))
+
+
+for _ in range(60):
+    if call("GET", "/health")[0] == 200:
+        break
+    time.sleep(0.5)
+status, body = call("GET", "/health")
+check("GET /health 200", status == 200, (status, body))
+
+for resource in RESOURCES:
+    base = "/" + resource["name"]
+    record = {field: SAMPLES[kind] for field, kind in resource["fields"].items()}
+    first = next(iter(resource["fields"]))
+    status, made = call("POST", base, record)
+    rid = made.get("id")
+    check(f"POST {base} 201 ve id doner", status == 201 and rid is not None and all(made.get(k) == v for k, v in record.items()), (status, made))
+    status, body = call("POST", base, {k: v for k, v in record.items() if k != first})
+    check(f"POST {base}: '{first}' eksikse 400", status == 400, (status, body))
+    numeric = next((k for k, kind in resource["fields"].items() if kind in ("integer", "number")), None)
+    if numeric:
+        status, body = call("POST", base, {**record, numeric: "sayi-degil"})
+        check(f"POST {base}: '{numeric}' sayi degilse 400", status == 400, (status, body))
+    status, body = call("POST", base, raw=b"{bozuk")
+    check(f"POST {base}: bozuk JSON 400", status == 400, (status, body))
+    status, body = call("GET", base)
+    check(f"GET {base} liste doner", status == 200 and any(item.get("id") == rid for item in body.get("items", [])), (status, str(body)[:150]))
+    status, body = call("GET", f"{base}/{rid}")
+    check(f"GET {base}/{{id}} kaydi doner", status == 200 and body.get("id") == rid, (status, body))
+    changed = {**record, first: SAMPLES[resource["fields"][first]] if resource["fields"][first] != "string" else "guncel"}
+    status, body = call("PUT", f"{base}/{rid}", changed)
+    check(f"PUT {base}/{{id}} gunceller", status == 200 and body.get(first) == changed[first], (status, body))
+    status, body = call("DELETE", f"{base}/{rid}")
+    check(f"DELETE {base}/{{id}} 200 ya da 204", status in (200, 204), (status, body))
+    status, body = call("GET", f"{base}/{rid}")
+    check(f"silinen kayit 404", status == 404, (status, body))
+
+for name, ok, seen in results:
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"  -> {seen}"))
+passed = sum(ok for _, ok, _ in results)
+print(f"SONUC {passed}/{len(results)}")
+sys.exit(0 if passed == len(results) else 1)
