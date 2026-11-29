@@ -193,6 +193,13 @@ def _syntax_line(path: Path) -> str:
     return "Sözdizimi hatasının yeri:\n" + "\n".join(lines[1:3]) if done.returncode and len(lines) > 2 else ""
 
 
+def _error_line(path: Path, problems: list[str]) -> str:
+    """The code line a runtime error points at ("[satır N]" is added by the shell)."""
+    found = re.search(r"\[satır (\d+)\]", " ".join(problems))
+    lines = path.read_text(encoding="utf-8").split("\n")
+    return f"Hata veren satır: {lines[int(found.group(1)) - 1].strip()[:200]}" if found and 0 < int(found.group(1)) <= len(lines) else ""
+
+
 async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any, last: Any = None) -> list[str]:
     """Writes screen `index`, trying again with the browser's complaints; returns what is still wrong."""
     path = ws_dir / "js" / f"screen{index}.js"
@@ -204,7 +211,7 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generat
         path.write_text(code, encoding="utf-8")
         problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
         problems += await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
-        if place := _syntax_line(path):
+        if place := _syntax_line(path) or _error_line(path, problems):
             problems = [*problems, place]
         _log.warning("ekran %s deneme %s: %s", index, attempt + 1, "; ".join(problems)[:400] or "temiz")
         if not best or _weight(problems) < _weight(best_problems):

@@ -108,6 +108,10 @@
       if (labels && !Array.isArray(labels)) { height = typeof datasets === 'number' ? datasets : height; datasets = labels.datasets; labels = labels.labels; }
       if (Array.isArray(datasets) && typeof datasets[0] === 'number') datasets = [{ label: '', data: datasets }];
       datasets = (Array.isArray(datasets) ? datasets : [datasets]).filter(Boolean);
+      if (datasets.length > 2 && datasets.every(d => [].concat(d.data ?? []).length === 1)) {
+        labels = datasets.map((d, i) => d.label || labels?.[i] || i + 1);
+        datasets = [{ label: '', data: datasets.map(d => [].concat(d.data)[0]) }];
+      }
       labels = Array.isArray(labels) ? labels : (datasets[0]?.data || []).map((_, i) => i + 1);
       const canvas = h('canvas');
       const box = h('div', { class: 'chart', style: `height:${height}px` }, canvas);
@@ -193,7 +197,8 @@
       try {
         if (screens[i]) screens[i](section, ui);
       } catch (error) {
-        console.error(`ekran ${i}: ${error.message}`);
+        const at = /screen\d+\.js:(\d+)/.exec(error.stack || '');
+        console.error(`ekran ${i}: ${error.message}${at ? ` [satır ${at[1]}]` : ''}`);
         section.append(h('p', { class: 'error' }, 'Bu ekran çizilemedi: ' + error.message));
       }
     });

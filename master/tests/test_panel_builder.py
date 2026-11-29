@@ -162,3 +162,12 @@ def test_a_screen_that_stays_broken_is_replaced_by_a_working_table(tmp_path, mon
     assert "yalnız veri tablosu" in left[0]
     assert "ui.table" in (tmp_path / "js" / "screen0.js").read_text(encoding="utf-8")
     monkeypatch.undo()
+
+
+def test_a_runtime_error_is_reported_with_the_line_that_caused_it(tmp_path, monkeypatch):
+    pytest.importorskip("playwright")
+    _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => {\n  const x = ui.state.yok.adi;\n});"])
+    problems = panel_check.screen(tmp_path, 0)
+    if not problems:
+        pytest.skip("tarayıcı yok")
+    assert "ui.state.yok.adi" in panel_builder._error_line(tmp_path / "js" / "screen0.js", problems)
