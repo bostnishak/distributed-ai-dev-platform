@@ -40,6 +40,14 @@
   // a card has no place inside a table cell: only its value is shown there
   const cell = value => typeof value === 'boolean' ? (value ? '✓' : '—') : value instanceof Element && value.classList.contains('stat') ? value.querySelector('strong').textContent : value;
 
+  // {label, onClick} is also written as {text, onclick}, {name, action} or as a ready button element
+  const acts = list => [].concat(list ?? []).filter(Boolean).map(a => {
+    if (a instanceof Element) return { label: a.textContent, onClick: () => a.click() };
+    const run = a.onClick || a.onclick || a.action || a.handler || a.onPress;
+    const label = a.label ?? a.text ?? a.name ?? a.title ?? 'Seç';
+    return { ...a, label, onClick: typeof run === 'function' ? run : () => ui.toast(typeof label === 'function' ? '' : label) };
+  });
+
   const ui = {
     h,
     state: {},
@@ -63,9 +71,10 @@
     badge(text, kind) { if (typeof text === 'boolean') text = text ? '✓' : '—'; return text === '' || text == null ? '' : h('span', { class: 'badge ' + (kind || '') }, text); },
     button(label, onClick, kind) { return h('button', { type: 'button', class: 'btn ' + (kind || ''), onClick }, label); },
     tabs(labels, active, onPick) {
-      return h('div', { class: 'tabs' }, [...new Set(labels ?? [])].map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
+      return h('div', { class: 'tabs' }, [...new Set(labels ?? [])].map(l => (l && typeof l === 'object' ? l.label ?? l.ad ?? l.name : l)).map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
     },
     table({ columns, rows, actions, search = true }) {
+      actions = actions ? acts(actions) : actions;
       rows = rows ?? [];
       columns = columns ?? Object.keys(rows[0] || {}).map(key => ({ key, label: key }));
       if (rows && !Array.isArray(rows)) rows = Object.values(rows);
@@ -148,7 +157,7 @@
       return close;
     },
     tile({ title, text, badge, art, actions, extra, onClick } = {}) {
-      actions = [].concat(actions ?? []);
+      actions = acts(actions);
       extra = [].concat(extra ?? []);
       return h('div', { class: 'card tile', onClick },
         art ? h('div', { class: 'art' }, art === true ? String(title || '').slice(0, 1) : art) : null,

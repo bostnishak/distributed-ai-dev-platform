@@ -233,3 +233,12 @@ def test_a_value_given_as_a_tag_name_is_shown_as_text(tmp_path, monkeypatch):
 
 def test_history_arrays_are_asked_for_when_a_chart_is_wanted():
     assert "gecmis" in panel_builder._data_ask(panel_builder.parse(_prompt(_SET["projects"][0])))
+
+
+def test_actions_written_in_other_spellings_still_work(tmp_path, monkeypatch):
+    _need_browser()
+    screen = ("App.screen(0, (root, ui) => { root.append(ui.card('Farklı yazılmış düğmeler, yeterince uzun bir açıklama metni', ui.grid(2,"
+              " ui.tile({title: 'a', actions: [{text: 'Ekle', onclick: () => ui.toast('eklendi')}]}), ui.tile({title: 'b', actions: [{label: 'Bak'}]})),"
+              " ui.table({columns: [{key: 'ad', label: 'Ad'}], rows: ui.state.items, actions: [{name: 'Sil', action: () => ui.toast('silindi')}]}))); });")
+    _app(tmp_path, monkeypatch, [screen])
+    assert panel_check.screen(tmp_path, 0) == []
