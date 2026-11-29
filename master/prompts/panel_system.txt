@@ -15,5 +15,27 @@ ui araçları (hepsi bir DOM öğesi döndürür; root.append(...) ile ekle):
 Bu listede OLMAYAN hiçbir ui işlevi yoktur.
 - ui.toggle(etiket, açıkMı, yeni => {...})  ui.slider(etiket, değer, min, max, yeni => {...})
 - ui.modal(başlık, ...öğeler)  ui.toast(metin)  ui.money(sayı)  ui.every(ms, fn)
+Kurallar:
+- setInterval kullanma; ui.every kullan. Ekran çizilirken ui.refresh çağırma ve veriye kayıt ekleme.
+- Tablo "format" işlevi metin ya da ui.badge döndürür; ui.stat yalnız bilgi kartı içindir.
+- Verideki alan adlarını aynen kullan. Veride olmayan alanı önce oluştur: db.favoriler = db.favoriler || [];
+Örnek (başka bir uygulamadan; yapıyı al, içeriği kopyalama):
+```javascript
+App.screen(0, (root, ui) => {
+  const db = ui.state;
+  db.sepet = db.sepet || [];
+  const filtre = ui.local.filtre || 'Tümü';
+  const liste = db.urunler.filter(u => filtre === 'Tümü' || u.tur === filtre);
+  root.append(
+    ui.row(ui.stat('Ürün', db.urunler.length, '+%4'), ui.stat('Sepet', db.sepet.length)),
+    ui.tabs(['Tümü', 'Gıda', 'Temizlik'], filtre, t => { ui.local.filtre = t; ui.refresh(); }),
+    ui.card('Ürünler', ui.table({ columns: [{ key: 'ad', label: 'Ad' }, { key: 'fiyat', label: 'Fiyat', format: v => ui.money(v) }], rows: liste,
+      actions: [{ label: 'Sepete ekle', onClick: u => { db.sepet.push(u); ui.save(); ui.refresh(); ui.toast(u.ad + ' eklendi'); } }] })),
+    ui.card('Yeni ürün', ui.form([{ name: 'ad', label: 'Ad' }, { name: 'fiyat', label: 'Fiyat', type: 'number' }], 'Ekle',
+      v => { if (v.fiyat <= 0) return 'Fiyat pozitif olmalı'; db.urunler.push({ id: Date.now(), tur: 'Gıda', ...v }); })),
+    ui.card('Fiyatlar', ui.chart('bar', liste.map(u => u.ad), [{ label: 'Fiyat', data: liste.map(u => u.fiyat) }]))
+  );
+});
+```
 Durum: ui.state kalıcı veridir (örnek verinin kopyası). ui.local yalnız görünüm seçimleri içindir (süzgeç, sekme).
 Bir düğme ui.state ya da ui.local değiştirdiyse ardından ui.save() ve ui.refresh() çağır. Her düğme görünür bir sonuç vermeli.

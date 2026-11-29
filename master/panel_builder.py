@@ -26,8 +26,9 @@ _log = logging.getLogger(__name__)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
 _STUB_RE = re.compile(r"buraya|burada olacak|eklenecek|\bTODO\b|//\s*(?:diğer|\.\.\.)|/\*\s*\.\.\.", re.IGNORECASE)
 _ATTEMPTS = 3
-# a screen needs more than the fast 7B gives; pick_coder_model falls back when this one is not installed
-MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen2.5-coder:14b")
+# the 7B writes (about 6 minutes a project on 8 GB); the 14B, 7x slower there, only gets the last repair of a screen
+MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen2.5-coder:7b")
+REPAIR_MODEL = os.environ.get("PANEL_REPAIR_MODEL", "qwen2.5-coder:14b")
 _DEFAULT_COLORS = ("#f8fafc", "#ffffff", "#4f46e5", "#06b6d4", "#f59e0b")
 
 
@@ -113,12 +114,13 @@ def _screen_ask(spec: Spec, index: int, data: str) -> str:
             "İstenen her öğeyi gerçekten yap; yorumla geçiştirme. Veride olmayan bir alan gerekiyorsa ekranın içinde varsayılanını oluştur.")
 
 
-async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any) -> list[str]:
+async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any, last: Any = None) -> list[str]:
     """Writes screen `index`, trying again with the browser's complaints; returns what is still wrong."""
     path = ws_dir / "js" / f"screen{index}.js"
     ask, best, best_problems = _screen_ask(spec, index, data), "", ["yazılamadı"]
-    for _attempt in range(_ATTEMPTS):
-        code = code_of(await generate(ask))
+    for attempt in range(_ATTEMPTS):
+        write = last if last and attempt == _ATTEMPTS - 1 else generate
+        code = code_of(await write(ask))
         path.write_text(code, encoding="utf-8")
         problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
         problems += await asyncio.to_thread(panel_check.screen, ws_dir, index)
@@ -181,12 +183,15 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     async def generate(ask: str) -> str:
         return await wb._ollama_generate(model, system, ask, num_predict=4096, temperature=0.2)
 
+    async def repair(ask: str) -> str:
+        return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=4096, temperature=0.2)
+
     yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
     data = await _write_data(ws_dir, spec, generate)
     warnings: list[str] = []
     for index, (name, _text) in enumerate(spec.screens):
         yield {"type": "status", "message": f"Ekran {index + 1}/{len(spec.screens)} yazılıyor ve tarayıcıda deneniyor: {name}"}
-        left = await _write_screen(spec, ws_dir, index, data, generate)
+        left = await _write_screen(spec, ws_dir, index, data, generate, repair)
         if left:
             warnings.append(f"Teslim durumu: \"{name}\" ekranında giderilemeyen sorun: {'; '.join(left)[:300]}")
     wb.create_snapshot(ws_dir, "İlk oluşturma")

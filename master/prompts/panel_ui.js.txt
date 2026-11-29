@@ -3,6 +3,7 @@
   const KEY = 'app:' + document.title;
   const screens = [];
   const timers = [];
+  const charts = [];  // destroyed on every redraw, otherwise a ticking screen fills the memory
   let current = 0;
   const views = {};  // search text and sort order of each table survive a redraw
   let tableNo = 0;
@@ -51,6 +52,7 @@
       return h('div', { class: 'tabs' }, labels.map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
     },
     table({ columns, rows, actions, search = true }) {
+      if (rows && !Array.isArray(rows)) rows = Object.values(rows);
       const view = views[`${current}:${tableNo++}`] ||= { sort: null, ascending: true, query: '' };
       const body = h('tbody');
       const fill = () => {
@@ -89,14 +91,19 @@
     alert(text) { ui.toast(text); },
     confirm(text, onYes) { const close = ui.modal(text, ui.button('Onayla', () => { close(); onYes(); })); },
     chart(type, labels, datasets, height = 240) {
+      // forgiving about the shapes models often pass: {labels, datasets}, a plain number list, or one dataset object
+      if (labels && !Array.isArray(labels)) { height = typeof datasets === 'number' ? datasets : height; datasets = labels.datasets; labels = labels.labels; }
+      if (Array.isArray(datasets) && typeof datasets[0] === 'number') datasets = [{ label: '', data: datasets }];
+      datasets = (Array.isArray(datasets) ? datasets : [datasets]).filter(Boolean);
+      labels = Array.isArray(labels) ? labels : (datasets[0]?.data || []).map((_, i) => i + 1);
       const canvas = h('canvas');
       const box = h('div', { class: 'chart', style: `height:${height}px` }, canvas);
       const colors = ['--main', '--accent', '--extra', '--muted'].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
       const round = type === 'pie' || type === 'doughnut';
       requestAnimationFrame(() => {
         if (!window.Chart || !canvas.isConnected) return;
-        new window.Chart(canvas, { type, data: { labels, datasets: datasets.map((d, i) => ({ borderColor: round ? colors : colors[i % 4], backgroundColor: round ? colors : colors[i % 4], tension: 0.3, ...d })) },
-          options: { maintainAspectRatio: false, animation: false, plugins: { legend: { labels: { color: getComputedStyle(document.body).color } } } } });
+        charts.push(new window.Chart(canvas, { type, data: { labels, datasets: datasets.map((d, i) => ({ borderColor: round ? colors : colors[i % 4], backgroundColor: round ? colors : colors[i % 4], tension: 0.3, ...d })) },
+          options: { maintainAspectRatio: false, animation: false, plugins: { legend: { labels: { color: getComputedStyle(document.body).color } } } } }));
       });
       return box;
     },
@@ -135,6 +142,7 @@
     current = index;
     tableNo = 0;
     timers.splice(0).forEach(clearInterval);
+    charts.splice(0).forEach(c => c.destroy());
     document.querySelectorAll('nav button').forEach((b, i) => b.classList.toggle('active', i === index));
     document.querySelectorAll('main > section').forEach((section, i) => {
       section.hidden = i !== index;
