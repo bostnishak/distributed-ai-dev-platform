@@ -178,3 +178,24 @@ def test_code_is_written_without_repetition_penalties():
     from gateway.client_helpers import DECODING_PROFILES
 
     assert DECODING_PROFILES["code"]["repeat_penalty"] == 1.0 and DECODING_PROFILES["code"]["presence_penalty"] == 0.0
+
+
+@pytest.mark.parametrize("broken", [
+    "App.screen(0, (root, ui) => {\n  const a = ui.grid(2, [1, 2].map(k => ui.tile({ title: '(' }))]);\n  root.append(a);\n});\n",  # ] without [
+    "App.screen(0, (root, ui) => {\n  const a = ui.card('x', ui.row(ui.badge(`${1})`));\n  root.append(a);\n});\n",  # one ) short
+    "App.screen(0, (root, ui) => {\n  root.append(ui.badge('a')));\n});\n",  # one ) too many
+])
+def test_unbalanced_brackets_are_mended(broken):
+    import panel_mend
+
+    if panel_mend.parses("1;") is None:
+        pytest.skip("node yok")
+    assert not panel_mend.parses(broken)
+    assert panel_mend.parses(panel_mend.mend(broken))
+
+
+def test_valid_and_hopeless_code_is_left_as_it_is():
+    import panel_mend
+
+    assert panel_mend.mend("const a = (1);\n") == "const a = (1);\n"
+    assert panel_mend.mend("const = ;\n") == "const = ;\n"

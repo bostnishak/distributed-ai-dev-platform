@@ -37,7 +37,7 @@
   }
 
   // a card has no place inside a table cell: only its value is shown there
-  const cell = value => value instanceof Element && value.classList.contains('stat') ? value.querySelector('strong').textContent : value;
+  const cell = value => typeof value === 'boolean' ? (value ? '✓' : '—') : value instanceof Element && value.classList.contains('stat') ? value.querySelector('strong').textContent : value;
 
   const ui = {
     h,

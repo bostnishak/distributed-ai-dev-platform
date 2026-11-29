@@ -22,6 +22,7 @@ from typing import Any
 import asset_vault
 import done_gate
 import panel_check
+import panel_mend
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
@@ -132,6 +133,8 @@ _WIDGETS = (  # words of a screen's description -> the ready widget that draws i
     (r"koltuk", "Koltuk haritasını ui.seats(satır, sütun, {taken, selected, onPick}) ile çiz; kendi koltuk düğmelerini yazma."),
     (r"pano|sütun(?:lu|lar)|sürükle", "Sütunları ui.board(sütunlar, taşımaİşlevi) ile çiz."),
     (r"durum adım|aşama|sipariş takib|adım çubu", "Aşamaları ui.steps(adlar, etkinSıra) ile göster."),
+    (r"kaydırıcı", "Kaydırıcı: ui.slider(etiket, değer, min, max, yeni => {...}); kartın extra alanına koyabilirsin."),
+    (r"anahtar|aç/kapa", "Aç/kapat: ui.toggle(etiket, açıkMı, yeni => {...}); düğme yerine bunu kullan."),
     (r"kart|ızgara|karo|albüm|ürün|film|cihaz|poster|menü|restoran|egzersiz", "Kartları ui.grid(3 ya da 4, ...dizi.map(x => ui.tile({title, text, badge, art: x.simge || true, actions}))) ile çiz."),
 )
 
@@ -207,7 +210,7 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generat
     ask, best, best_problems = _screen_ask(spec, index, data, schema), "", [panel_check.ERROR + "yazılamadı"]
     for attempt in range(_ATTEMPTS):
         write = last if last and attempt == _ATTEMPTS - 1 else generate
-        code = code_of(await write(ask))
+        code = await asyncio.to_thread(panel_mend.mend, code_of(await write(ask)))
         path.write_text(code, encoding="utf-8")
         problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
         problems += await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
