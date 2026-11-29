@@ -171,3 +171,10 @@ def test_a_runtime_error_is_reported_with_the_line_that_caused_it(tmp_path, monk
     if not problems:
         pytest.skip("tarayıcı yok")
     assert "ui.state.yok.adi" in panel_builder._error_line(tmp_path / "js" / "screen0.js", problems)
+
+
+def test_code_is_written_without_repetition_penalties():
+    """The failure the live run found: penalties made the model drop closing brackets."""
+    from gateway.client_helpers import DECODING_PROFILES
+
+    assert DECODING_PROFILES["code"]["repeat_penalty"] == 1.0 and DECODING_PROFILES["code"]["presence_penalty"] == 0.0

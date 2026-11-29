@@ -284,7 +284,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
         return await wb._ollama_generate(model, system, ask, num_predict=6000, temperature=0.2)
 
     async def repair(ask: str) -> str:
-        return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=6000, temperature=0.35)
+        return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=6000, temperature=0.3)
 
     yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
     data = await _write_data(ws_dir, spec, generate, repair)
