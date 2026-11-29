@@ -74,3 +74,32 @@ def test_a_failing_screen_is_written_again_with_the_browsers_complaint(tmp_path,
 
     assert asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, _DATA, generate)) == []
     assert "yer tutucu" in asked[1] and (tmp_path / "js" / "screen0.js").read_text(encoding="utf-8").startswith("App.screen(0")
+
+
+def test_the_events_are_the_ones_the_chat_stream_can_show(tmp_path, monkeypatch):
+    """The failure the live run found: the plan event lacked a field the chat formatter reads."""
+    import assistant_stream_fastpaths as fp
+    import config
+
+    monkeypatch.setattr(config, "WORKSPACES_DIR", tmp_path / "ws")
+    monkeypatch.setattr(panel_builder.asset_vault, "localize", lambda _ws: None)
+    monkeypatch.setattr(panel_builder.panel_check, "screen", lambda _ws, _i: [])
+    monkeypatch.setattr(panel_builder.panel_check, "data", lambda _ws: [])
+
+    async def unchanged(_ws, done):
+        return done
+
+    async def written(*_a, **_k):
+        return _GOOD
+
+    monkeypatch.setattr(panel_builder.done_gate, "apply", unchanged)
+    import workspace_builder as wb
+
+    monkeypatch.setattr(wb, "_ollama_generate", written)
+
+    async def run():
+        return [event async for event in panel_builder.stream_generate(_prompt(_SET["projects"][0]), "m")]
+
+    events = asyncio.run(run())
+    shown = [fp._format_project_evt(event) for event in events]
+    assert events[-1]["type"] == "done" and any(shown)

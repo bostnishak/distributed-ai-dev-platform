@@ -170,7 +170,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     if spec is None:
         return
     ws_dir, meta = _workspace(spec, model)
-    files = [{"path": p, "description": d} for p, d in (("index.html", "kabuk"), ("css/styles.css", "tema"), ("js/ui.js", "araçlar"), ("js/data.js", "örnek veri"),
+    files = [{"path": p, "purpose": d} for p, d in (("index.html", "kabuk"), ("css/styles.css", "tema"), ("js/ui.js", "araçlar"), ("js/data.js", "örnek veri"),
                                                        *((f"js/screen{i}.js", name) for i, (name, _) in enumerate(spec.screens)))]
     yield {"type": "plan", "workspace": meta, "files": files}
     system = load_prompt("panel_system.txt")
