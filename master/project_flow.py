@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ import doc_drift
 import docs_vault
 import done_gate
 import edit_guard
+import emoji_policy
 import failure_rules
 import glass_box
 import json_repair
@@ -43,6 +45,7 @@ from prompt_loader import load_prompt
 from workspace_batches import wants_single_html
 from workspace_checks import extract_file
 
+_log = logging.getLogger(__name__)
 _CODE_EXTS = (".js", ".html", ".py", ".css")
 _MAX_CODE_CHARS = 16000
 _EMPTY: dict[str, Any] = {"topic": "", "purpose": "", "features": [], "ui": [], "edge_cases": [], "source": ""}
@@ -276,7 +279,10 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
         events = _planned(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     else:
         events = _researched(prompt, project_type, model_override)
+    emojis = emoji_policy.wanted(prompt)
     async for evt in events:
+        if evt["type"] == "done" and not emojis and emoji_policy.clean_workspace(wb.safe_workspace_dir(evt["workspace"]["id"])):
+            _log.info("üretilen dosyalardan emoji temizlendi")
         yield evt
 
 

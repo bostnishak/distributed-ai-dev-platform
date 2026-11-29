@@ -26,6 +26,7 @@ import code_verify
 import config
 import data_lab
 import db
+import emoji_policy
 import reasoning_mode
 import untrusted
 from access_control import require_local_or_admin
@@ -455,7 +456,7 @@ async def _chat_stream_impl(
             "research_sources": research_sources, "model": model, "task_type": task_type,
             "user_id": user_id, "prompt": prompt, "has_file": has_file, "is_prompt_conv": is_prompt_conv,
         },
-        _strip_emojis,
+        str if emoji_policy.wanted(prompt) else _strip_emojis,  # emojis only when asked for
     )
 
 

@@ -48,7 +48,34 @@
     return { ...a, label, onClick: typeof run === 'function' ? run : () => ui.toast(typeof label === 'function' ? '' : label) };
   });
 
+  // line icons (24x24, drawn with the current colour): records name one in their "simge" field
+  const ICONS = {
+    ev: 'M3 11l9-8 9 8M5 9v11h14V9M10 20v-6h4v6', kisi: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
+    sepet: 'M3 4h2l2 12h11l2-8H6M9 20h.01M17 20h.01', arama: 'M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5',
+    yildiz: 'M12 3l3 6 6 1-4.5 4.5 1 6.5-5.5-3-5.5 3 1-6.5L3 10l6-1z', kalp: 'M12 20l-8-8a5 5 0 017-7l1 1 1-1a5 5 0 017 7z',
+    oynat: 'M7 4l13 8-13 8z', onay: 'M4 12l5 5L20 6', takvim: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5', saat: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l4 2',
+    zil: 'M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4', kilit: 'M6 11h12v10H6zM9 11V7a3 3 0 016 0v4', kamera: 'M3 8h4l2-3h6l2 3h4v11H3zM12 16a3 3 0 100-6 3 3 0 000 6z',
+    enerji: 'M13 2L5 14h6l-1 8 8-12h-6z', kutu: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', arac: 'M2 6h12v11H2zM14 10h4l4 4v3h-8M6 20a2 2 0 100-4 2 2 0 000 4zM17 20a2 2 0 100-4 2 2 0 000 4z',
+    grafik: 'M4 20V4M4 20h16M8 16v-5M13 16V8M18 16v-9', muzik: 'M9 18V5l11-2v13M9 18a3 3 0 11-3-3 3 3 0 013 3zM20 16a3 3 0 11-3-3 3 3 0 013 3z',
+    film: 'M3 4h18v16H3zM8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5', ucak: 'M2 14l20-9-6 17-4-7zM12 15l10-10', kitap: 'M4 5a3 3 0 013-2h13v16H7a3 3 0 00-3 2zM4 5v16',
+    yaprak: 'M5 19c0-10 7-14 15-14 0 10-5 15-12 15M5 19l7-7', damla: 'M12 3s7 8 7 12a7 7 0 01-14 0c0-4 7-12 7-12z', agirlik: 'M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12',
+    kart: 'M3 6h18v13H3zM3 10h18M7 15h4', telefon: 'M7 2h10v20H7zM11 18h2', konum: 'M12 22s7-7 7-13a7 7 0 10-14 0c0 6 7 13 7 13zM12 11a2 2 0 100-4 2 2 0 000 4z',
+    ayar: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 9a2 2 0 100-4 2 2 0 000 4zM10 19a2 2 0 100-4 2 2 0 000 4z', yemek: 'M6 3v8a2 2 0 002 2v8M10 3v8a2 2 0 01-2 2M17 3c-2 2-3 5-3 8h3v10',
+    belge: 'M6 2h9l4 4v16H6zM14 2v5h5M9 12h7M9 16h7', hayvan: 'M12 13c3 0 5 3 5 5s-2 2-5 1c-3 1-5 1-5-1s2-5 5-5zM6 11h.01M9 7h.01M15 7h.01M18 11h.01',
+  };
+  function icon(name, size = 22) {
+    const path = ICONS[String(name || '').toLocaleLowerCase('tr')];
+    if (!path) return null;
+    const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [key, value] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'icon' })) node.setAttribute(key, value);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    line.setAttribute('d', path);
+    node.append(line);
+    return node;
+  }
+
   const ui = {
+    icon,
     h,
     state: {},
     local: {},
@@ -165,7 +192,7 @@
       actions = acts(actions);
       extra = [].concat(extra ?? []);
       return h('div', { class: 'card tile', onClick },
-        art ? h('div', { class: 'art' }, art === true ? Array.from(String(title || ''))[0] : art) : null,
+        art ? h('div', { class: 'art' }, icon(art, 40) || (art === true || String(art).length > 3 ? Array.from(String(title || ''))[0] : art)) : null,
         h('h4', null, title), text ? h('p', null, text) : null, badge ? ui.badge(badge) : null, ...extra,
         actions.length ? h('div', { class: 'acts' }, actions.map(a => h('button', { type: 'button', class: 'btn small ' + (a.kind || ''), onClick: e => { e.stopPropagation(); a.onClick(); } }, a.label))) : null);
     },

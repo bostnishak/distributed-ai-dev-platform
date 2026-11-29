@@ -21,6 +21,7 @@ from typing import Any
 
 import asset_vault
 import done_gate
+import emoji_policy
 import panel_check
 import panel_mend
 from prompt_loader import load_prompt
@@ -29,6 +30,8 @@ _log = logging.getLogger(__name__)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
 _STUB_RE = re.compile(r"(?://|/\*)[^\n]*(?:buraya|burada olacak|eklenecek|TODO|diğer|\.\.\.)|=>\s*\{\s*(?:/\*[^*]*\*/\s*|//[^\n]*\s*)?\}", re.IGNORECASE)
 _ATTEMPTS = 4
+_ICON_NAMES = ("ev, kisi, sepet, arama, yildiz, kalp, oynat, onay, takvim, saat, zil, kilit, kamera, enerji, kutu, arac, grafik, muzik, film, ucak, "
+               "kitap, yaprak, damla, agirlik, kart, telefon, konum, ayar, yemek, belge, hayvan")
 # measured on an 8 GB card: qwen3.5:9b stays fully on the GPU, writes a screen in about 40 s and fills far more of it
 # than qwen2.5-coder:7b did; the 14B spills to the CPU and made one project take 46 minutes
 MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen3.5:9b")
@@ -100,6 +103,12 @@ def page(spec: Spec) -> str:
             '<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>\n<script src="js/ui.js"></script>\n<script src="js/data.js"></script>\n' + scripts + "</body>\n</html>\n")
 
 
+def _finished(raw: str, spec: Spec) -> str:
+    """The code block of an answer, without emojis unless the user asked for them."""
+    code = code_of(raw)
+    return code if emoji_policy.wanted(spec.request) else emoji_policy.clean(code)
+
+
 def code_of(raw: str) -> str:
     blocks = re.findall(r"```(?:javascript|js)?\s*\n(.*?)```", raw, re.DOTALL)
     return (max(blocks, key=len) if blocks else raw.strip().strip("`")).strip() + "\n"
@@ -152,12 +161,14 @@ def widget_hints(description: str) -> str:
 def _data_ask(spec: Spec) -> str:
     wanted = "\n".join(f"- {name}: {text}" for name, text in spec.screens)
     records = max([10, *(expected(text).get("satir", 0) for _name, text in spec.screens)])
+    pictures = ("Görsel gereken kayda emoji alanı (simge) ekle." if emoji_policy.wanted(spec.request)
+                else f"Emoji KULLANMA. Görsel gereken kayda simge alanı ekle; değeri şu adlardan biri olsun: {_ICON_NAMES}.")
     charted = any(expected(text).get("grafik") for _name, text in spec.screens)
     history = " Değeri zamanla izlenen her ana kayda (hisse, ürün, cihaz gibi) gecmis alanı ekle: 12 sayılık dizi, ör. gecmis: [101, 103, 102, ...]." if charted else ""
     lists = ", ".join(f"'{name}'" for name, _ in spec.screens)
     today = datetime.now(UTC).date().isoformat()
     return (f"Uygulama: {spec.title}\nBugün: {today} (tarihleri bu ayın günlerinden ver).\nHer ekranın gösterdiği şeyler için ayrı bir dizi olmalı; şu ekranların hiçbiri verisiz kalmasın: {lists}.\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
-            f"Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10, ana listede {records} kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma. İnternet resmi bağlantısı koyma; görsel gereken kayda emoji alanı (simge) ekle.{history}"
+            f"Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10, ana listede {records} kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma. İnternet resmi bağlantısı koyma; {pictures}{history}"
             " Adlar birbirinden farklı olsun, tür/kategori alanlarında en az 4 ayrı değer kullan. Grafik gereken her konu için en az 7 noktalık bir zaman dizisi ekle (ör. haftalik: [{gun: 'Pzt', deger: 12}, ...]).")
 
 
@@ -220,7 +231,7 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, generate: Any, las
     ask, best, best_problems = _screen_ask(spec, index, data, schema), "", [panel_check.ERROR + "yazılamadı"]
     for attempt in range(_ATTEMPTS):
         write = last if last and attempt == _ATTEMPTS - 1 else generate
-        code = await asyncio.to_thread(panel_mend.mend, code_of(await write(ask)))
+        code = await asyncio.to_thread(panel_mend.mend, _finished(await write(ask), spec))
         path.write_text(code, encoding="utf-8")
         stub = _STUB_RE.search(code)
         problems = [f"yer tutucu bırakılmış, bu kısmı gerçekten yaz: {stub.group().strip()[:80]}"] if stub else []
@@ -255,7 +266,7 @@ async def _write_data(ws_dir: Path, spec: Spec, generate: Any, last: Any = None)
     path = ws_dir / "js" / "data.js"
     ask, best = _data_ask(spec), ""
     for attempt in range(_ATTEMPTS):
-        data = code_of(await (last if last and attempt else generate)(ask))
+        data = _finished(await (last if last and attempt else generate)(ask), spec)
         path.write_text(data, encoding="utf-8")
         problems = await asyncio.to_thread(panel_check.data, ws_dir)
         if not problems:

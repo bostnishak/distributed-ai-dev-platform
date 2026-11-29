@@ -276,3 +276,23 @@ def test_the_data_request_names_every_screen_and_today():
     spec = panel_builder.parse(_prompt(_SET["projects"][0]))
     ask = panel_builder._data_ask(spec)
     assert datetime.now(UTC).date().isoformat() in ask and all(f"'{name}'" in ask for name, _ in spec.screens)
+
+
+def test_emojis_are_removed_unless_the_user_asks_for_them(tmp_path):
+    import emoji_policy
+
+    party, paw = chr(0x1F389), chr(0x1F415)
+    assert emoji_policy.clean(f"Kaydedildi {party}{chr(0x2705)} {chr(0x2192)} {chr(0x2605)}") == f"Kaydedildi {chr(0x2713)} {chr(0x2192)} {chr(0x2605)}"
+    assert emoji_policy.wanted("her kartta emoji istiyorum") and not emoji_policy.wanted("emoji kullanma") and not emoji_policy.wanted("sade bir site")
+    (tmp_path / "a.js").write_text(f"const x = '{paw} Bono';", encoding="utf-8")
+    assert emoji_policy.clean_workspace(tmp_path) == 1 and (tmp_path / "a.js").read_text(encoding="utf-8") == "const x = ' Bono';"
+    plain = panel_builder.parse(_prompt(_SET["projects"][0]))
+    assert "Emoji KULLANMA" in panel_builder._data_ask(plain)
+    asked = panel_builder.parse(_prompt(_SET["projects"][0]) + " Emoji istiyorum.")
+    assert "emoji alanı" in panel_builder._data_ask(asked) and party in panel_builder._finished(party, asked)
+
+
+def test_line_icons_are_drawn_for_named_pictures(tmp_path, monkeypatch):
+    _need_browser()
+    _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => { root.append(ui.card('Çizgi simgeli kart, yeterince uzun bir açıklama metni burada', ui.tile({title: 'Ev', art: 'ev'}), ui.icon('sepet'))); });"])
+    assert panel_check.screen(tmp_path, 0) == []

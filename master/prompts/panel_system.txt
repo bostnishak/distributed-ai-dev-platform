@@ -14,7 +14,7 @@ ui araçları (hepsi bir DOM öğesi döndürür; root.append(...) ile ekle):
 - ui.select([seçenekler], seçili, değer => {...})   ui.confirm(soru, () => {...})
 Bu listede OLMAYAN hiçbir ui işlevi yoktur.
 - ui.gallery(dizi, x => ui.tile({...}), 4)  aramalı kart ızgarası (arama kendi içinde çalışır)
-- ui.tile({title, text, badge, art: true ya da emoji, actions:[{label, onClick:()=>{...}}], extra:[öğe]})  kapaklı kart (albüm, ürün, film, cihaz); ui.grid(4, ...kartlar) içine koy
+- ui.tile({title, text, badge, art: true ya da simge adı (ör. x.simge), actions:[{label, onClick:()=>{...}}], extra:[öğe]})  kapaklı kart (albüm, ürün, film, cihaz); ui.grid(4, ...kartlar) içine koy
 - ui.seats(satırSayısı, sütunSayısı, {taken:['A3'], selected:ui.local.secili, onPick: id => {...}})  koltuk haritası
 - ui.steps(['Hazırlanıyor','Yolda','Teslim'], etkinSıra)  durum adımları
 - ui.board([{title, cards:[{id, title, text, badge}]}], (kart, eskiSütun, yeniSütun) => {...})  sütunlu pano; kart taşıma
@@ -22,6 +22,7 @@ Bu listede OLMAYAN hiçbir ui işlevi yoktur.
 - ui.toggle(etiket, açıkMı, yeni => {...})  ui.slider(etiket, değer, min, max, yeni => {...})
 - ui.modal(başlık, ...öğeler)  ui.toast(metin)  ui.money(sayı)  ui.every(ms, fn)
 Kurallar:
+- Emoji KULLANMA. Simge gerekiyorsa ui.icon(ad) ya da ✓ ✕ → ★ • gibi semboller kullan.
 - HTML dizesi yazma ('<input ...>' gibi); öğe gerekiyorsa ui araçlarını ya da ui.h kullan. Tablodaki seçim kutusu: format: (v, satır) => ui.toggle('', v, yeni => { satır.secili = yeni; })
 - Süzgeç ve seçimlerin varsayılanı 'Tümü' olsun; ekran ilk açıldığında bütün kayıtlar görünmeli.
 - Yazım düzeni ZORUNLU: her bölümü önce ayrı bir const olarak kur (const ozet = ui.row(...); const liste = ui.card(...);), en sonda yalnız root.append(ozet, liste); yaz.
