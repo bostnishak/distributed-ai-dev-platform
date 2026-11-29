@@ -26,7 +26,12 @@ _WISH_RE = re.compile(r"istiyorum|isterim|istiyoruz|lazım|gerekiyor|\byap\w*|ha
 _OTHER_RE = re.compile(
     r"tek (?:sayfa|dosya|html)|hesap makinesi|yapılacak|\btodo\b|sayaç|kronometre|\boyun\w*|\blanding\b|açılış sayfası|portfolyo|\bcv\b|özgeçmiş"
     r"|\bpython\b|\bscript\b|\bbot\b|\bcli\b|\bapi\b|\bexe\b|masaüstü|\.(?:py|js|html|css)\b"
-    r"|nedir|nasıl|hakkında|\bödev|sunum|rapor yaz|e-?posta|\bmail\b|düzelt|değiştir|güncelle|\bekle\b|sitem(?:de|e|i)?\b|\?",
+    r"|nedir|nasıl|hakkında|\bödev|sunum|rapor yaz|e-?posta|\bmail\b|düzelt|değiştir|güncelle|\bekle\b|sitem(?:de|e|i)?\b|yapılır mı|mümkün mü|ne kadar",
+)
+# "15 dk'm var", "20 dakika içinde hazır olsun"; a feature such as "30 dakikalık randevu" is not a deadline
+_BUDGET_RE = re.compile(
+    r"(\d{1,3}|yarım|bir)\s*(dk|dakika\w*|saat\w*)(?:\s*['\u2019]?\s*[ıiu]?m)?\s+(?:\w+\s+)?"
+    r"(?:var\b|vaktim|zamanım|sürem|kaldı|içine sığ|içinde (?:hazır|bitir|bitsin|yap|teslim|olsun))",
 )
 _DEFAULT_SCREENS = (
     ("Ana Sayfa", "3 gösterge kartı, çizgi grafik ve son kayıtlar tablosu."),
@@ -47,6 +52,16 @@ def wants_pages(prompt: str) -> bool:
         return False
     # "kuaför randevu sitesi" needs no verb: the product named on its own is the wish
     return bool(_WISH_RE.search(low)) or (1 < len(words) <= 6 and bool(re.search(r"(?:sitesi|uygulaması|sistemi|paneli|portalı)$", low)))
+
+
+def budget_seconds(prompt: str) -> int:
+    """The time the user says they have, 0 when they set none."""
+    found = _BUDGET_RE.search(_low(prompt))
+    if not found:
+        return 0
+    amount, unit = found.group(1), found.group(2)
+    minutes = {"yarım": 30, "bir": 60}[amount] if amount in ("yarım", "bir") and unit.startswith("saat") else (int(amount) * (60 if unit.startswith("saat") else 1) if amount.isdigit() else 0)
+    return minutes * 60
 
 
 def _clean(text: Any, limit: int) -> str:
@@ -88,4 +103,6 @@ async def expand(prompt: str, info: dict[str, Any], generate: Any) -> str:
         if len(_screens(data)) >= 3:
             break
         _log.warning("sayfa planı kullanılamadı (deneme %s)", attempt + 1)
+    if 0 < budget_seconds(prompt) < 8 * 60:  # very short on time: fewer pages, each of them finished
+        data = {**data, "screens": _screens(data)[:3]}
     return compose(prompt, data)

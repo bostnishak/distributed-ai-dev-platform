@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -77,3 +78,20 @@ def test_the_plan_becomes_a_specification_the_builder_can_read():
         return "anlamadım"
 
     assert len(panel_builder.parse(asyncio.run(panel_plan.expand("kitap sitesi istiyorum", {}, nothing))).screens) == 3
+
+
+@pytest.mark.parametrize(("said", "minutes"), [
+    ("15 dk ım var bana ona göre bir klinik sitesi oluştur panelleri olsun", 15), ("15 dk'm var klinik sitesi yap", 15), ("20 dakikam var", 20),
+    ("klinik sitesi 10 dakika içinde hazır olsun", 10), ("yarım saatim var, stok sistemi kur", 30), ("1 saat vaktim var", 60),
+    ("30 dakikalık randevu verilen klinik sitesi yap", 0), ("son 15 dakika içindeki siparişleri gösteren panel yap", 0), ("klinik sitesi yap", 0),
+])
+def test_the_time_the_user_has_is_read_from_the_request(said, minutes):
+    assert panel_plan.budget_seconds(said) == minutes * 60
+
+
+def test_a_deadline_is_shared_between_the_screens_and_polite_questions_are_wishes():
+    assert panel_plan.wants_pages("bana bir e-ticaret sitesi yapar mısın?") and not panel_plan.wants_pages("e-ticaret sitesi yapmak ne kadar sürer")
+    spec = panel_builder.parse("15 dk'm var. Klinik adlı uygulama.\nEkranlar: A1, B2, C3, D4.")
+    assert spec.deadline and 600 < spec.deadline - time.monotonic() <= 720
+    assert 100 < panel_builder.time_for(spec, 0, spec.deadline - 480) <= 120 and panel_builder.time_for(spec, 3, spec.deadline - 90) == 90
+    assert panel_builder.parse("Klinik.\nEkranlar: A1, B2, C3.").deadline == 0.0

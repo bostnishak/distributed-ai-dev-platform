@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ import done_gate
 import emoji_policy
 import panel_check
 import panel_mend
+import panel_plan
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
@@ -47,6 +49,7 @@ class Spec:
     colors: tuple[str, ...]
     phone: bool
     request: str
+    deadline: float = 0.0  # time.monotonic() by which the app must be handed over; 0 for no limit
 
 
 def _screen_names(prompt: str) -> list[str]:
@@ -71,7 +74,10 @@ def parse(prompt: str) -> Spec | None:
     given = [c.lower() for c in _COLOR_RE.findall(prompt)]
     colors = tuple((given + list(_DEFAULT_COLORS[len(given):]))[:5])
     title = re.split(r"\s+adlı\b|[\n.:]", prompt.strip(), maxsplit=1)[0].strip()[:60] or "Uygulama"
-    return Spec(title, screens, colors, bool(re.search(r"telefon ekranı|mobil (?:uygulama|ekran)", prompt, re.IGNORECASE)), prompt)
+    phone = bool(re.search(r"telefon ekranı|mobil (?:uygulama|ekran)", prompt, re.IGNORECASE))
+    seconds = panel_plan.budget_seconds(prompt)
+    # a fifth is kept back for planning, the delivery checks and a model that is slow to load
+    return Spec(title, screens, colors, phone, prompt, time.monotonic() + seconds * 0.8 if seconds else 0.0)
 
 
 def _luminance(color: str) -> float:
@@ -223,13 +229,25 @@ def _error_line(path: Path, problems: list[str]) -> str:
     return f"Hata veren satır: {lines[int(found.group(1)) - 1].strip()[:200]}" if found and 0 < int(found.group(1)) <= len(lines) else ""
 
 
+_ATTEMPT_S = 75  # one write and its browser check on the 8 GB card
+
+
+def time_for(spec: Spec, index: int, now: float) -> float:
+    """Seconds screen `index` may take: what is left, shared between the screens still to be written."""
+    return float("inf") if not spec.deadline else (spec.deadline - now) / max(1, len(spec.screens) - index)
+
+
 async def _write_screen(spec: Spec, ws_dir: Path, index: int, generate: Any, last: Any = None) -> list[str]:
     """Writes screen `index`, trying again with the browser's complaints; returns what is still wrong."""
     path = ws_dir / "js" / f"screen{index}.js"
     data = (ws_dir / "js" / "data.js").read_text(encoding="utf-8")
     schema = await asyncio.to_thread(panel_check.schema, ws_dir)
     ask, best, best_problems = _screen_ask(spec, index, data, schema), "", [panel_check.ERROR + "yazılamadı"]
+    started = time.monotonic()
+    share = time_for(spec, index, started)
     for attempt in range(_ATTEMPTS):
+        if (attempt and time.monotonic() - started + _ATTEMPT_S > share) or (spec.deadline and not attempt and spec.deadline - started < _ATTEMPT_S / 2):
+            break  # no time for another try: keep the best, or the data table below
         write = last if last and attempt == _ATTEMPTS - 1 else generate
         code = await asyncio.to_thread(panel_mend.mend, _finished(await write(ask), spec))
         path.write_text(code, encoding="utf-8")
@@ -269,7 +287,7 @@ async def _write_data(ws_dir: Path, spec: Spec, generate: Any, last: Any = None)
         data = _finished(await (last if last and attempt else generate)(ask), spec)
         path.write_text(data, encoding="utf-8")
         problems = await asyncio.to_thread(panel_check.data, ws_dir)
-        if not problems:
+        if not problems or (spec.deadline and attempt and spec.deadline - time.monotonic() < len(spec.screens) * _ATTEMPT_S):
             return data
         if all("kayıt" in p for p in problems) and len(data) > len(best):
             best = data  # it runs, it is only too small
@@ -312,6 +330,9 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
                                                        *((f"js/screen{i}.js", name) for i, (name, _) in enumerate(spec.screens)))]
     yield {"type": "plan", "workspace": meta, "files": files}
     system = load_prompt("panel_system.txt")
+    if spec.deadline:
+        minutes = panel_plan.budget_seconds(spec.request) // 60
+        yield {"type": "status", "message": f"Süre sınırı: {minutes} dakika. Bütün sayfalar yazılacak; düzeltmeye yalnız zaman kaldıkça devam edilecek."}
 
     async def generate(ask: str) -> str:
         return await wb._ollama_generate(model, system, ask, num_predict=6000, temperature=0.2)
@@ -327,6 +348,8 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
         left = await _write_screen(spec, ws_dir, index, generate, repair)
         if left:
             warnings.append(f"Teslim durumu: \"{name}\" ekranında giderilemeyen sorun: {'; '.join(left)[:300]}")
+    if spec.deadline and warnings:
+        warnings.append("Süre sınırı nedeniyle düzeltme turları kısaltıldı; eksikleri 'devam et' ya da sayfayı adıyla yazarak düzelttirebilirsin.")
     wb.create_snapshot(ws_dir, "İlk oluşturma")
     meta["versions"] = wb.list_snapshots(ws_dir)
     meta["updated_at"] = datetime.now(UTC).isoformat()
