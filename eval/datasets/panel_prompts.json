@@ -1,25 +1,245 @@
 {
-  "common": "Teknik: index.html, css/styles.css ve js/app.js dosyaları. Sunucu yok. Veriler js içinde gerçekçi Türkçe örnek veri olsun, yapılan değişiklikler localStorage'da kalsın. Menü bir <nav> öğesi içinde düğmelerden oluşsun; tıklayınca sayfa yenilenmeden yalnız o ekran görünsün. Renkleri aynen kullan. Her düğme gerçekten bir şey yapsın ve sonucu ekranda görünsün; boş ya da yer tutucu ekran olmasın.",
-  "projects": [
-    {"key": "borsa", "title": "Anlık Borsa Terminali", "colors": ["#0b0e11", "#161a1e", "#f0b90b", "#0ecb81", "#f6465d"], "pages": ["Piyasa", "Grafik", "Portföy", "Emirler"], "chart": true, "table": true,
-     "body": "Koyu, sık yerleşimli bir borsa ekranı. Üstte kayan fiyat şeridi. Piyasa: 15 hisselik tablo (kod, fiyat, değişim yüzdesi, hacim), fiyatlar her saniye değişsin, yükselen yeşil düşen kırmızı; arama, yükselen/düşen süzgeci, izleme listesine yıldız düğmesi. Grafik: hisse seçimi, 1G/1H/1A düğmeleriyle çizgi grafik, canlı emir defteri (alış ve satış). Portföy: toplam değer ve kâr/zarar kartları, dağılım halka grafiği, pozisyon tablosu. Emirler: al/sat formu, bakiye yetmezse ret, emir geçmişi tablosu ve iptal düğmesi."},
-    {"key": "banka", "title": "Mobil Bankacılık", "colors": ["#eef2ff", "#ffffff", "#4338ca", "#10b981", "#111827"], "pages": ["Ana Sayfa", "Transfer", "Kartlar", "Analiz"], "chart": true, "table": false,
-     "body": "Sayfanın ortasında 390x780 boyutunda bir telefon ekranı (yuvarlak köşeli çerçeve, üstte saat ve pil), altta sekme menüsü. Ana Sayfa: toplam bakiye, bakiyeyi gizle/göster düğmesi, 3 hesap kartı, hızlı işlem düğmeleri, son 10 hareket listesi. Transfer: alıcı seçme, tutar, açıklama, gönder düğmesi (bakiye yetmezse ret), onay penceresi. Kartlar: 2 kredi kartı görseli, dondur/aç düğmesi, limit kaydırıcısı. Analiz: harcama halka grafiği, aylık çubuk grafiği, kategori ilerleme çubukları."},
-    {"key": "yemek", "title": "Mobil Yemek Siparişi", "colors": ["#fff7ed", "#ffffff", "#ea580c", "#16a34a", "#431407"], "pages": ["Menü", "Sepet", "Siparişlerim", "Profil"], "chart": false, "table": false,
-     "body": "Sayfanın ortasında 390x780 telefon ekranı, altta sekme menüsü ve sepet sayacı rozeti. Menü: arama, kategori düğmeleri, 12 ürün kartı (emoji görsel, fiyat, puan, sepete ekle, favori kalbi). Sepet: adet artır/azalt, sil, indirim kodu (INDIRIM10 yüzde 10), toplam, siparişi tamamla. Siparişlerim: durum adımları (hazırlanıyor, yolda, teslim) zamanla ilerlesin, tekrar sipariş ver düğmesi. Profil: adres ekleme ve silme, bildirim anahtarı, koyu tema."},
-    {"key": "muzik", "title": "Müzik Çalar", "colors": ["#121212", "#1f1f1f", "#1db954", "#8b5cf6", "#ffffff"], "pages": ["Keşfet", "Listelerim", "Çalan", "İstatistik"], "chart": true, "table": true,
-     "body": "Solda menü, altta sabit çalar çubuğu (önceki, oynat/duraklat, sonraki, karıştır, tekrar, ses kaydırıcısı, ilerleme çubuğu zamanla aksın). Keşfet: renkli albüm kartları ızgarası, arama, tür düğmeleri. Listelerim: çalma listesi oluştur, şarkı ekle ve çıkar, şarkı tablosu. Çalan: büyük dönen plak, sıradakiler listesi, beğen düğmesi. İstatistik: en çok dinlenen tür grafiği ve haftalık dinleme grafiği."},
-    {"key": "akilliev", "title": "Akıllı Ev Kontrol Paneli", "colors": ["#0f172a", "#1e293b", "#22d3ee", "#facc15", "#f1f5f9"], "pages": ["Odalar", "Güvenlik", "Enerji", "Otomasyon"], "chart": true, "table": true,
-     "body": "Büyük karolardan oluşan dokunmatik panel. Odalar: oda düğmeleri, her odada ışık, klima, perde karoları (aç/kapat anahtarı, parlaklık ve sıcaklık kaydırıcısı), tümünü kapat. Güvenlik: alarm kur/kapat (4 haneli kod 1234), 4 kamera karosu, kapı kilidi düğmeleri, olay günlüğü tablosu. Enerji: anlık tüketim göstergesi, saatlik çizgi grafiği, cihaz tablosu. Otomasyon: kural ekle (saat, cihaz, eylem), kural aç/kapat ve sil, sahne düğmeleri (Sinema, Uyku)."},
-    {"key": "sinema", "title": "Sinema Bilet Sistemi", "colors": ["#18080f", "#2a0f1b", "#e11d48", "#fbbf24", "#fdf2f8"], "pages": ["Vizyon", "Koltuk Seçimi", "Biletlerim", "Yönetim"], "chart": true, "table": true,
-     "body": "Vizyon: 8 film afiş kartı (renk geçişli), tür süzgeci, seans saati düğmeleri. Koltuk Seçimi: perde ve 8x12 koltuk haritası, dolu koltuk seçilemesin, seçilenler renklensin, bilet türü (tam/öğrenci), toplam tutar, satın al. Biletlerim: bilet kartları, iptal düğmesi (koltuk tekrar boşalsın). Yönetim: film ekleme formu, doluluk çubuk grafiği, satış tablosu."},
-    {"key": "kanban", "title": "Çevik Proje Panosu", "colors": ["#f4f5f7", "#ffffff", "#0052cc", "#ff5630", "#172b4d"], "pages": ["Pano", "Takvim", "Ekip", "Raporlar"], "chart": true, "table": true,
-     "body": "Üstte menü. Pano: Bekleyen, Yapılıyor, İncelemede, Bitti sütunları, kartlarda öncelik etiketi ve kişi avatarı, sürükle-bırak ve ok düğmeleriyle taşıma, kart ekleme penceresi, kişi ve öncelik süzgeci, kart silme. Takvim: aylık ızgara, önceki/sonraki ay düğmeleri, güne tıklayınca görev ekleme. Ekip: kişi kartları, kişi ekleme, iş yükü çubuğu, görev tablosu. Raporlar: durum halka grafiği ve burndown çizgi grafiği."},
-    {"key": "eticaret", "title": "E-Ticaret Yönetim Merkezi", "colors": ["#f8fafc", "#ffffff", "#7c3aed", "#06b6d4", "#0f172a"], "pages": ["Gösterge", "Ürünler", "Siparişler", "Müşteriler"], "chart": true, "table": true,
-     "body": "Kalabalık yönetim ekranı. Gösterge: 6 bilgi kartı, 3 grafik, son siparişler tablosu, stok uyarıları. Ürünler: tablo ve ızgara görünümü düğmesi, arama, sıralama, sayfalama, ekle/düzenle penceresi, toplu seçip silme. Siparişler: durum sekmeleri, durum değiştirme, ayrıntı çekmecesi, CSV indir. Müşteriler: tablo, arama, ayrıntı penceresi, not ekleme."},
-    {"key": "ucus", "title": "Havalimanı Uçuş Panosu", "colors": ["#001233", "#002855", "#ffd60a", "#38b000", "#e5e5e5"], "pages": ["Kalkışlar", "Varışlar", "Check-in", "Kapılar"], "chart": true, "table": true,
-     "body": "Üstte canlı saat. Kalkışlar ve Varışlar: 14 satırlık uçuş tablosu (kod, şehir, saat, kapı, durum rozeti), arama, durum süzgeci, durumlar zamanla değişsin, takip et düğmesi. Check-in: uçuş kodu ve soyad formu, 6x20 koltuk haritası, biniş kartı oluşturma. Kapılar: kapı karoları (boş/dolu), kapı atama formu, doluluk grafiği."},
-    {"key": "fitness", "title": "Mobil Fitness Takip", "colors": ["#052e16", "#14532d", "#a3e635", "#fb923c", "#f0fdf4"], "pages": ["Bugün", "Antrenman", "Beslenme", "İlerleme"], "chart": true, "table": false,
-     "body": "Sayfanın ortasında 390x780 telefon ekranı, altta sekme menüsü. Bugün: adım, kalori, su halkaları, su ekle düğmesi, hedef çubukları. Antrenman: hareket listesi, set tamamla düğmeleri, geri sayım zamanlayıcısı (başlat, duraklat, sıfırla). Beslenme: öğün ekleme formu, kalori toplamı, öğün silme. İlerleme: kilo çizgi grafiği, haftalık antrenman çubuk grafiği, kilo girişi."}
-  ]
+ "common": "Teknik: index.html, css/styles.css ve js/app.js dosyaları. Sunucu yok. Veriler js içinde gerçekçi Türkçe örnek veri olsun, yapılan değişiklikler localStorage'da kalsın. Menü bir <nav> öğesi içinde düğmelerden oluşsun; tıklayınca sayfa yenilenmeden yalnız o ekran görünsün. Renkleri aynen kullan. Her düğme gerçekten bir şey yapsın ve sonucu ekranda görünsün; boş ya da yer tutucu ekran olmasın.",
+ "projects": [
+  {
+   "key": "borsa",
+   "title": "Anlık Borsa Terminali",
+   "colors": [
+    "#0b0e11",
+    "#161a1e",
+    "#f0b90b",
+    "#0ecb81",
+    "#f6465d"
+   ],
+   "pages": [
+    "Piyasa",
+    "Grafik",
+    "Portföy",
+    "Emirler"
+   ],
+   "chart": true,
+   "table": true,
+   "body": "Koyu, sık yerleşimli bir borsa ekranı. Üstte kayan fiyat şeridi. Piyasa: 15 hisselik tablo (kod, fiyat, değişim yüzdesi, hacim), fiyatlar her saniye değişsin, yükselen yeşil düşen kırmızı; arama, yükselen/düşen süzgeci, izleme listesine yıldız düğmesi. Grafik: hisse seçimi, 1G/1H/1A düğmeleriyle çizgi grafik, canlı emir defteri (alış ve satış). Portföy: toplam değer ve kâr/zarar kartları, dağılım halka grafiği, pozisyon tablosu. Emirler: al/sat formu, bakiye yetmezse ret, emir geçmişi tablosu ve iptal düğmesi."
+  },
+  {
+   "key": "banka",
+   "title": "Mobil Bankacılık",
+   "colors": [
+    "#eef2ff",
+    "#ffffff",
+    "#4338ca",
+    "#10b981",
+    "#111827"
+   ],
+   "pages": [
+    "Ana Sayfa",
+    "Transfer",
+    "Kartlar",
+    "Analiz"
+   ],
+   "chart": true,
+   "table": false,
+   "body": "Sayfanın ortasında 390x780 boyutunda bir telefon ekranı (yuvarlak köşeli çerçeve, üstte saat ve pil), altta sekme menüsü. Ana Sayfa: toplam bakiye, bakiyeyi gizle/göster düğmesi, 3 hesap kartı, hızlı işlem düğmeleri, son 10 hareket listesi. Transfer: alıcı seçme, tutar, açıklama, gönder düğmesi (bakiye yetmezse ret), onay penceresi. Kartlar: 2 kredi kartı görseli, dondur/aç düğmesi, limit kaydırıcısı. Analiz: harcama halka grafiği, aylık çubuk grafiği, kategori ilerleme çubukları."
+  },
+  {
+   "key": "yemek",
+   "title": "Mobil Yemek Siparişi",
+   "colors": [
+    "#fff7ed",
+    "#ffffff",
+    "#ea580c",
+    "#16a34a",
+    "#431407"
+   ],
+   "pages": [
+    "Menü",
+    "Sepet",
+    "Siparişlerim",
+    "Profil"
+   ],
+   "chart": false,
+   "table": false,
+   "body": "Sayfanın ortasında 390x780 telefon ekranı, altta sekme menüsü ve sepet sayacı rozeti. Menü: arama, kategori düğmeleri, 12 ürün kartı (emoji görsel, fiyat, puan, sepete ekle, favori kalbi). Sepet: adet artır/azalt, sil, indirim kodu (INDIRIM10 yüzde 10), toplam, siparişi tamamla. Siparişlerim: durum adımları (hazırlanıyor, yolda, teslim) zamanla ilerlesin, tekrar sipariş ver düğmesi. Profil: adres ekleme ve silme, bildirim anahtarı, koyu tema."
+  },
+  {
+   "key": "muzik",
+   "title": "Müzik Çalar",
+   "colors": [
+    "#121212",
+    "#1f1f1f",
+    "#1db954",
+    "#8b5cf6",
+    "#ffffff"
+   ],
+   "pages": [
+    "Keşfet",
+    "Listelerim",
+    "Çalan",
+    "İstatistik"
+   ],
+   "chart": true,
+   "table": true,
+   "body": "Solda menü, altta sabit çalar çubuğu (önceki, oynat/duraklat, sonraki, karıştır, tekrar, ses kaydırıcısı, ilerleme çubuğu zamanla aksın). Keşfet: renkli albüm kartları ızgarası, arama, tür düğmeleri. Listelerim: çalma listesi oluştur, şarkı ekle ve çıkar, şarkı tablosu. Çalan: büyük dönen plak, sıradakiler listesi, beğen düğmesi. İstatistik: en çok dinlenen tür grafiği ve haftalık dinleme grafiği."
+  },
+  {
+   "key": "akilliev",
+   "title": "Akıllı Ev Kontrol Paneli",
+   "colors": [
+    "#0f172a",
+    "#1e293b",
+    "#22d3ee",
+    "#facc15",
+    "#f1f5f9"
+   ],
+   "pages": [
+    "Odalar",
+    "Güvenlik",
+    "Enerji",
+    "Otomasyon"
+   ],
+   "chart": true,
+   "table": true,
+   "body": "Büyük karolardan oluşan dokunmatik panel. Odalar: oda düğmeleri, her odada ışık, klima, perde karoları (aç/kapat anahtarı, parlaklık ve sıcaklık kaydırıcısı), tümünü kapat. Güvenlik: alarm kur/kapat (4 haneli kod 1234), 4 kamera karosu, kapı kilidi düğmeleri, olay günlüğü tablosu. Enerji: anlık tüketim göstergesi, saatlik çizgi grafiği, cihaz tablosu. Otomasyon: kural ekle (saat, cihaz, eylem), kural aç/kapat ve sil, sahne düğmeleri (Sinema, Uyku)."
+  },
+  {
+   "key": "sinema",
+   "title": "Sinema Bilet Sistemi",
+   "colors": [
+    "#18080f",
+    "#2a0f1b",
+    "#e11d48",
+    "#fbbf24",
+    "#fdf2f8"
+   ],
+   "pages": [
+    "Vizyon",
+    "Koltuk Seçimi",
+    "Biletlerim",
+    "Yönetim"
+   ],
+   "chart": true,
+   "table": true,
+   "body": "Vizyon: 8 film afiş kartı (renk geçişli), tür süzgeci, seans saati düğmeleri. Koltuk Seçimi: perde ve 8x12 koltuk haritası, dolu koltuk seçilemesin, seçilenler renklensin, bilet türü (tam/öğrenci), toplam tutar, satın al. Biletlerim: bilet kartları, iptal düğmesi (koltuk tekrar boşalsın). Yönetim: film ekleme formu, doluluk çubuk grafiği, satış tablosu."
+  },
+  {
+   "key": "kanban",
+   "title": "Çevik Proje Panosu",
+   "colors": [
+    "#f4f5f7",
+    "#ffffff",
+    "#0052cc",
+    "#ff5630",
+    "#172b4d"
+   ],
+   "pages": [
+    "Pano",
+    "Takvim",
+    "Ekip",
+    "Raporlar"
+   ],
+   "chart": true,
+   "table": true,
+   "body": "Üstte menü. Pano: Bekleyen, Yapılıyor, İncelemede, Bitti sütunları, kartlarda öncelik etiketi ve kişi avatarı, sürükle-bırak ve ok düğmeleriyle taşıma, kart ekleme penceresi, kişi ve öncelik süzgeci, kart silme. Takvim: aylık ızgara, önceki/sonraki ay düğmeleri, güne tıklayınca görev ekleme. Ekip: kişi kartları, kişi ekleme, iş yükü çubuğu, görev tablosu. Raporlar: durum halka grafiği ve burndown çizgi grafiği."
+  },
+  {
+   "key": "eticaret",
+   "title": "E-Ticaret Yönetim Merkezi",
+   "colors": [
+    "#f8fafc",
+    "#ffffff",
+    "#7c3aed",
+    "#06b6d4",
+    "#0f172a"
+   ],
+   "pages": [
+    "Gösterge",
+    "Ürünler",
+    "Siparişler",
+    "Müşteriler"
+   ],
+   "chart": true,
+   "table": true,
+   "body": "Kalabalık yönetim ekranı. Gösterge: 6 bilgi kartı, 3 grafik, son siparişler tablosu, stok uyarıları. Ürünler: tablo ve ızgara görünümü düğmesi, arama, sıralama, sayfalama, ekle/düzenle penceresi, toplu seçip silme. Siparişler: durum sekmeleri, durum değiştirme, ayrıntı çekmecesi, CSV indir. Müşteriler: tablo, arama, ayrıntı penceresi, not ekleme."
+  },
+  {
+   "key": "ucus",
+   "title": "Havalimanı Uçuş Panosu",
+   "colors": [
+    "#001233",
+    "#002855",
+    "#ffd60a",
+    "#38b000",
+    "#e5e5e5"
+   ],
+   "pages": [
+    "Kalkışlar",
+    "Varışlar",
+    "Check-in",
+    "Kapılar"
+   ],
+   "chart": true,
+   "table": true,
+   "body": "Üstte canlı saat. Kalkışlar ve Varışlar: 14 satırlık uçuş tablosu (kod, şehir, saat, kapı, durum rozeti), arama, durum süzgeci, durumlar zamanla değişsin, takip et düğmesi. Check-in: uçuş kodu ve soyad formu, 6x20 koltuk haritası, biniş kartı oluşturma. Kapılar: kapı karoları (boş/dolu), kapı atama formu, doluluk grafiği."
+  },
+  {
+   "key": "fitness",
+   "title": "Mobil Fitness Takip",
+   "colors": [
+    "#052e16",
+    "#14532d",
+    "#a3e635",
+    "#fb923c",
+    "#f0fdf4"
+   ],
+   "pages": [
+    "Bugün",
+    "Antrenman",
+    "Beslenme",
+    "İlerleme"
+   ],
+   "chart": true,
+   "table": false,
+   "body": "Sayfanın ortasında 390x780 telefon ekranı, altta sekme menüsü. Bugün: adım, kalori, su halkaları, su ekle düğmesi, hedef çubukları. Antrenman: hareket listesi, set tamamla düğmeleri, geri sayım zamanlayıcısı (başlat, duraklat, sıfırla). Beslenme: öğün ekleme formu, kalori toplamı, öğün silme. İlerleme: kilo çizgi grafiği, haftalık antrenman çubuk grafiği, kilo girişi."
+  },
+  {
+   "key": "klinik",
+   "title": "Veteriner Klinik Yönetimi",
+   "colors": [
+    "#f0fdfa",
+    "#ffffff",
+    "#0f766e",
+    "#f97316",
+    "#7c3aed"
+   ],
+   "pages": [
+    "Hastalar",
+    "Randevular",
+    "Stok",
+    "Raporlar"
+   ],
+   "chart": "bar",
+   "table": "hastalar",
+   "body": "1. Hastalar: 12 hayvanın kart ızgarası (ad, tür, sahip), arama ve yeni hasta formu. 2. Randevular: aylık takvim, günün randevu tablosu, randevu ekleme formu ve iptal düğmesi. 3. Stok: ilaç tablosu, azalan stok için ilerleme çubukları, sipariş ver düğmesi. 4. Raporlar: gelir çizgi grafiği, tür dağılımı halka grafiği ve 3 gösterge kartı."
+  },
+  {
+   "key": "kutuphane",
+   "title": "Okul Kütüphanesi",
+   "colors": [
+    "#1c1917",
+    "#292524",
+    "#d97706",
+    "#84cc16",
+    "#fafaf9"
+   ],
+   "pages": [
+    "Katalog",
+    "Ödünç",
+    "Üyeler",
+    "İstatistik"
+   ],
+   "chart": "bar",
+   "table": "kitaplar",
+   "body": "1. Katalog: 15 kitaplık tablo (ad, yazar, tür, raf, durum), arama, tür sekmeleri ve ödünç ver düğmesi. 2. Ödünç: ödünç verilen kitaplar tablosu, iade al düğmesi, gecikme rozetleri ve yeni ödünç formu. 3. Üyeler: üye kartları, üye ekleme formu ve üye silme düğmesi. 4. İstatistik: aylık ödünç sütun grafiği, tür halka grafiği ve en çok okunanlar tablosu."
+  }
+ ]
 }
