@@ -54,6 +54,7 @@
     row(...children) { return h('div', { class: 'row' }, ...children); },
     grid(columns, ...children) { return h('div', { class: 'grid', style: `--cols:${columns}` }, ...children); },
     stat(label, value, delta) {
+      if (typeof value === 'number') value = value.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
       const down = String(delta || '').trim().startsWith('-');
       return h('div', { class: 'card stat' }, h('span', null, label), h('strong', null, value), delta ? h('em', { class: down ? 'down' : 'up' }, delta) : null);
     },
@@ -120,12 +121,13 @@
       requestAnimationFrame(() => {
         if (!window.Chart || !canvas.isConnected) return;
         charts.push(new window.Chart(canvas, { type, data: { labels, datasets: datasets.map((d, i) => ({ borderColor: round ? colors : colors[i % 4], backgroundColor: round ? colors : colors[i % 4], tension: 0.3, ...d })) },
-          options: { maintainAspectRatio: false, animation: false, plugins: { legend: { labels: { color: getComputedStyle(document.body).color } } } } }));
+          options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: round || datasets.some(d => d.label), labels: { color: getComputedStyle(document.body).color } } } } }));
       });
       box.update = () => ui.refresh();  // models call chart.update(); a redraw is what they mean
       return box;
     },
-    progress(label, percent) {
+    progress(label, percent, target) {
+      if (target > 0) percent = (Number(percent) / target) * 100;  // given as value and goal
       const value = Math.max(0, Math.min(100, Number(percent) || 0));
       return h('div', { class: 'progress' }, h('span', null, `${label} · %${Math.round(value)}`), h('div', null, h('i', { style: `width:${value}%` })));
     },

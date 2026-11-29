@@ -4,7 +4,7 @@ Hazır kabuk (App, ui) sayfada zaten yüklü. HTML, CSS, menü ve gezinme yazma.
 ui araçları (hepsi bir DOM öğesi döndürür; root.append(...) ile ekle):
 - ui.h(etiket, {class, style, onClick}, ...çocuklar)
 - ui.row(...)  ui.grid(sütunSayısı, ...)  ui.card(başlık, ...)
-- ui.stat(etiket, değer, "+%4")  ui.badge(metin)  ui.progress(etiket, yüzde)
+- ui.stat(etiket, değer, "+%4")  ui.badge(metin)  ui.progress(etiket, yüzde) ya da ui.progress(etiket, değer, hedef)
 - ui.button(etiket, () => {...}, "ghost" | "danger" | "small")
 - ui.tabs([etiketler], seçiliEtiket, etiket => {...})
 - ui.table({columns:[{key,label,format:(değer,satır)=>...}], rows:dizi, actions:[{label, onClick:satır=>{...}}]})   arama ve sıralama içindedir
