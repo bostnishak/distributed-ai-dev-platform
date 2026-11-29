@@ -23,6 +23,7 @@
 
   function h(tag, attrs, ...children) {
     if (!/^[a-z][a-z0-9-]*$/i.test(String(tag))) { children = [tag, ...children]; tag = 'span'; }
+    if (String(tag).toLowerCase() === 'nav') tag = 'div';  // the menu is the shell's alone
     const node = document.createElement(tag);
     for (const [name, value] of Object.entries(attrs || {})) {
       if (name.startsWith('on') && typeof value === 'function') node.addEventListener(name.slice(2).toLowerCase(), value);
@@ -253,7 +254,7 @@
     tableNo = 0;
     timers.splice(0).forEach(clearInterval);
     charts.splice(0).forEach(c => c.destroy());
-    document.querySelectorAll('nav button').forEach((b, i) => b.classList.toggle('active', i === index));
+    document.querySelectorAll('header nav button').forEach((b, i) => b.classList.toggle('active', i === index));
     document.querySelectorAll('main > section').forEach((section, i) => {
       section.hidden = i !== index;
       if (i !== index) return;
@@ -280,7 +281,7 @@
     try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { console.warn(e); }
     ui.state = saved || JSON.parse(JSON.stringify(App.data));
     ui.state.local = ui.local;  // models write db.local as often as ui.local
-    document.querySelectorAll('nav button').forEach((b, i) => b.addEventListener('click', () => draw(i)));
+    document.querySelectorAll('header nav button').forEach((b, i) => b.addEventListener('click', () => draw(i)));
     document.getElementById('reset').addEventListener('click', () => { localStorage.removeItem(KEY); ui.state = JSON.parse(JSON.stringify(App.data)); ui.state.local = ui.local; draw(current); ui.toast('Veriler sıfırlandı'); });
     draw(0);
   });

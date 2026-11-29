@@ -144,7 +144,7 @@ def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> 
         return _visit(ws_dir, lambda page, _errors: short_lists(page.evaluate(_LISTS)))
 
     def act(page: Any, _errors: list[str]) -> list[str]:
-        page.locator("nav button").nth(index).click()
+        page.locator("header nav button").nth(index).click()
         page.wait_for_timeout(600)
         text = page.locator("section:not([hidden])").inner_text()
         counts = page.evaluate(_COUNT)

@@ -312,3 +312,19 @@ def test_an_empty_gallery_is_reported(tmp_path, monkeypatch):
     _need_browser()
     _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => { root.append(ui.card('Boş galeri, yeterince uzun bir açıklama metni burada', ui.gallery(ui.state.yok, x => ui.tile({title: x.ad})))); });"])
     assert any("ızgarası boş" in p for p in panel_check.screen(tmp_path, 0))
+
+
+def test_a_screens_own_menu_does_not_join_the_apps_menu(tmp_path, monkeypatch):
+    _need_browser()
+    own = ("App.screen(0, (root, ui) => { root.append(ui.card('Kendi menüsü olan ekran, yeterince uzun bir açıklama metni',"
+           " ui.h('nav', null, ui.button('Elektronik', () => ui.toast('x'))))); });")
+    _app(tmp_path, monkeypatch, [own])
+    assert panel_check.screen(tmp_path, 0) == []
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(channel="chrome")
+        page = browser.new_page()
+        page.goto((tmp_path / "index.html").as_uri())
+        assert page.locator("nav button").count() == len(panel_builder.parse(_prompt(_SET["projects"][0])).screens)
+        browser.close()
