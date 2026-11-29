@@ -133,6 +133,11 @@ def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
     return bool(named and PROJECT_ACTION_RE.search(cleaned))
 
 
+def is_app_spec(prompt: str) -> bool:
+    """A build request that names the files or the kind of web app it wants: its other words (grafik, tablo) are features."""
+    return is_project_build_request(prompt, None) and bool(re.search(r"index\.html|\.(?:js|css)\b|web (?:uygulama|sayfa|site)", prompt, re.IGNORECASE))
+
+
 def detect_project_type(prompt: str) -> tuple[str, bool]:
     """Return (project_type, wants_exe) for a project build prompt."""
     lower = prompt.lower()
