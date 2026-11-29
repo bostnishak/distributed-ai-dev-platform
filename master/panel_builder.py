@@ -25,10 +25,12 @@ from prompt_loader import load_prompt
 _log = logging.getLogger(__name__)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
 _STUB_RE = re.compile(r"buraya|burada olacak|eklenecek|\bTODO\b|//\s*(?:diğer|\.\.\.)|/\*\s*\.\.\.|=>\s*\{\s*(?:/\*[^*]*\*/\s*|//[^\n]*\s*)?\}", re.IGNORECASE)
-_ATTEMPTS = 3
-# the 7B writes (about 6 minutes a project on 8 GB); the 14B, 7x slower there, only gets the last repair of a screen
-MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen2.5-coder:7b")
-REPAIR_MODEL = os.environ.get("PANEL_REPAIR_MODEL", "qwen2.5-coder:14b")
+_ATTEMPTS = 4
+# measured on an 8 GB card: qwen3.5:9b stays fully on the GPU, writes a screen in about 40 s and fills far more of it
+# than qwen2.5-coder:7b did; the 14B spills to the CPU and made one project take 46 minutes
+MODEL = os.environ.get("PANEL_CODER_MODEL", "qwen3.5:9b")
+REPAIR_MODEL = os.environ.get("PANEL_REPAIR_MODEL", "qwen3.5:9b")
+_BROKEN = ("dondu", "kod metni", "neredeyse boş")
 _DEFAULT_COLORS = ("#f8fafc", "#ffffff", "#4f46e5", "#06b6d4", "#f59e0b")
 
 
@@ -119,48 +121,82 @@ def expected(description: str) -> dict[str, int]:
     if charts := re.search(r"(\d+)\s*grafik", low):
         wanted["grafik"] = int(charts.group(1))
     if seats := re.search(r"(\d+)\s*x\s*(\d+)\s*koltuk", low):
-        wanted["dugme"] = int(seats.group(1)) * int(seats.group(2))
+        wanted["koltuk"] = int(seats.group(1)) * int(seats.group(2))
         wanted.pop("kart", None)
     return wanted
+
+
+_WIDGETS = (  # words of a screen's description -> the ready widget that draws it
+    (r"koltuk", "Koltuk haritasını ui.seats(satır, sütun, {taken, selected, onPick}) ile çiz; kendi koltuk düğmelerini yazma."),
+    (r"pano|sütun(?:lu|lar)|sürükle", "Sütunları ui.board(sütunlar, taşımaİşlevi) ile çiz."),
+    (r"durum adım|aşama|sipariş takib|adım çubu", "Aşamaları ui.steps(adlar, etkinSıra) ile göster."),
+    (r"kart|ızgara|karo|albüm|ürün|film|cihaz|poster|menü|restoran|egzersiz", "Kartları ui.grid(3 ya da 4, ...dizi.map(x => ui.tile({title, text, badge, art: x.simge || true, actions}))) ile çiz."),
+)
+
+
+def widget_hints(description: str) -> str:
+    low = description.replace("I", "ı").replace("İ", "i").lower()
+    return "".join(f"\n{advice}" for pattern, advice in _WIDGETS if re.search(pattern, low))
 
 
 def _data_ask(spec: Spec) -> str:
     wanted = "\n".join(f"- {name}: {text}" for name, text in spec.screens)
     records = max([10, *(expected(text).get("satir", 0) for _name, text in spec.screens)])
     return (f"Uygulama: {spec.title}\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
-            f"Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10, ana listede {records} kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma.")
+            f"Türkçe ve gerçekçi olsun. Yalnız üst düzey diziler ve sayılar kullan, iç içe yapı kurma. Her dizide en az 10, ana listede {records} kaydın TAMAMINI tek tek yaz; \"...\" ya da \"diğer kayıtlar\" yorumu bırakma. Her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma. İnternet resmi bağlantısı koyma; görsel gereken kayda emoji alanı (simge) ekle."
+            " Adlar birbirinden farklı olsun, tür/kategori alanlarında en az 4 ayrı değer kullan. Grafik gereken her konu için en az 7 noktalık bir zaman dizisi ekle (ör. haftalik: [{gun: 'Pzt', deger: 12}, ...]).")
 
 
-def _screen_ask(spec: Spec, index: int, data: str) -> str:
+def _screen_ask(spec: Spec, index: int, data: str, schema: str = "") -> str:
     name, text = spec.screens[index]
     return (f"Uygulama: {spec.title}\nYazacağın ekran: \"{name}\" (sıra {index})\nBu ekranda olması gerekenlerin HEPSİ: {text or name}\n\n"
-            f"Kullanılacak veri (ui.state bunun kopyasıdır):\n{data[:6000]}\n\n"
+            f"Kullanılacak veri (ui.state bunun kopyasıdır):\n{schema or data[:6000]}\n"
+            "Yalnız bu adları ve alanları kullan; başka alan gerekiyorsa önce oluştur.\n\n"
             f"Biçim tam olarak:\nApp.screen({index}, (root, ui) => {{\n  const db = ui.state;\n  root.append(...);\n}});\n"
-            f"Tarayıcıda sayılacak asgari öğeler: {expected(text)}\n"
+            f"Tarayıcıda sayılacak asgari öğeler: {expected(text)}{widget_hints(text)}\n"
             "İstenen her öğeyi gerçekten yap; yorumla geçiştirme. Veride olmayan bir alan gerekiyorsa ekranın içinde varsayılanını oluştur.")
 
 
 def _weight(problems: list[str]) -> tuple[int, int]:
     """A screen that cannot be drawn is worse than any number of missing parts."""
-    broken = sum(1 for p in problems if "ekran " in p or "dondu" in p or "is not" in p or "Cannot" in p)
-    return broken, sum(p.count(";") + 1 for p in problems)
+    return sum(1 for p in problems if _is_broken(p)), sum(p.count(";") + 1 for p in problems)
+
+
+def _is_broken(problem: str) -> bool:
+    return problem.startswith(panel_check.ERROR) or any(mark in problem for mark in _BROKEN)
+
+
+_FALLBACK = """App.screen(__INDEX__, (root, ui) => {
+  const lists = Object.entries(ui.state).filter(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object').slice(0, 2);
+  for (const [name, rows] of lists) {
+    const keys = Object.keys(rows[0]).filter(k => k !== 'id' && typeof rows[0][k] !== 'object').slice(0, 5);
+    root.append(ui.card(name, ui.table({ columns: keys.map(k => ({ key: k, label: k })), rows,
+      actions: [{ label: 'Ayrıntı', onClick: r => ui.modal(String(r[keys[0]]), ...keys.map(k => ui.h('p', null, k + ': ' + r[k]))) }] })));
+  }
+});
+"""
 
 
 async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any, last: Any = None) -> list[str]:
     """Writes screen `index`, trying again with the browser's complaints; returns what is still wrong."""
     path = ws_dir / "js" / f"screen{index}.js"
-    ask, best, best_problems = _screen_ask(spec, index, data), "", ["yazılamadı"]
+    schema = await asyncio.to_thread(panel_check.schema, ws_dir)
+    ask, best, best_problems = _screen_ask(spec, index, data, schema), "", [panel_check.ERROR + "yazılamadı"]
     for attempt in range(_ATTEMPTS):
         write = last if last and attempt == _ATTEMPTS - 1 else generate
         code = code_of(await write(ask))
         path.write_text(code, encoding="utf-8")
         problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
         problems += await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
+        _log.warning("ekran %s deneme %s: %s", index, attempt + 1, "; ".join(problems)[:400] or "temiz")
         if not best or _weight(problems) < _weight(best_problems):
             best, best_problems = code, problems
         if not problems:
             break
-        ask = f"{_screen_ask(spec, index, data)}\n\nÖnceki denemen şöyle bitti:\n```js\n{code[:6000]}\n```\nTarayıcıda görülen sorunlar:\n- " + "\n- ".join(problems) + "\nSorunları gidererek ekranın tamamını yeniden yaz."
+        ask = f"{_screen_ask(spec, index, data, schema)}\n\nÖnceki denemen şöyle bitti:\n```js\n{code[:6000]}\n```\nTarayıcıda görülen sorunlar:\n- " + "\n- ".join(problems) + "\nSorunları gidererek ekranın tamamını yeniden yaz."
+    if any(_is_broken(p) for p in best_problems):  # never hand over a blank or crashing screen
+        best = _FALLBACK.replace("__INDEX__", str(index))
+        best_problems = [f"ekran yazılamadı, yerine yalnız veri tablosu kondu ({best_problems[0][:120]})"]
     path.write_text(best, encoding="utf-8")
     return best_problems
 
@@ -216,10 +252,10 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     system = load_prompt("panel_system.txt")
 
     async def generate(ask: str) -> str:
-        return await wb._ollama_generate(model, system, ask, num_predict=4096, temperature=0.2)
+        return await wb._ollama_generate(model, system, ask, num_predict=6000, temperature=0.2)
 
     async def repair(ask: str) -> str:
-        return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=4096, temperature=0.2)
+        return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=6000, temperature=0.35)
 
     yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
     data = await _write_data(ws_dir, spec, generate, repair)

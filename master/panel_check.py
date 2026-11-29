@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 _log = logging.getLogger(__name__)
+ERROR = "hata: "  # an error of the page itself: such a screen is broken, not merely incomplete
 _MIN_TEXT = 40
 _MAX_PRESSES = 14
 _LIMIT_S = 60  # a page stuck in a loop never answers: the check runs in its own process so it can be stopped
@@ -36,7 +37,7 @@ def _visit(ws_dir: Path, act: Any) -> list[str]:
                 page.goto((ws_dir / "index.html").resolve().as_uri())
                 page.wait_for_timeout(500)
                 found = act(page, errors)
-                return list(dict.fromkeys([*errors, *found]))[:6]
+                return list(dict.fromkeys([*(ERROR + e for e in errors), *found]))[:6]
             finally:
                 browser.close()
     except Error as exc:
@@ -52,7 +53,7 @@ def _isolated(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) ->
     try:
         done = subprocess.run([sys.executable, "-X", "utf8", __file__, str(ws_dir), str(index), json.dumps(wanted or {})],  # noqa: S603, RUF100  # own interpreter, own file
                               capture_output=True, text=True, encoding="utf-8", timeout=_LIMIT_S, check=True)
-        return list(json.loads(done.stdout.strip().splitlines()[-1]))
+        return list(json.loads(done.stdout.strip().split("\n")[-1]))
     except subprocess.TimeoutExpired:
         return [_FROZEN]
     except (subprocess.CalledProcessError, OSError, ValueError, IndexError) as exc:
@@ -93,13 +94,34 @@ _COUNT = """() => { const s = document.querySelector('section:not([hidden])'); r
   grafik: s.querySelectorAll('canvas, svg').length, form: s.querySelectorAll('form, input:not([type=search]), select').length,
   arama: s.querySelectorAll('input[type=search], input[placeholder*="Ara"]').length, dugme: s.querySelectorAll('button').length,
   kaydirici: s.querySelectorAll('input[type=range]').length, anahtar: s.querySelectorAll('input[type=checkbox]').length,
-  ilerleme: s.querySelectorAll('.progress, progress').length, kart: s.querySelectorAll('.card, .stat, .tile').length } }"""
+  ilerleme: s.querySelectorAll('.progress, progress').length, koltuk: s.querySelectorAll('.seat').length, kart: s.querySelectorAll('.card, .stat, .tile').length } }"""
 _NAMES = {"tablo": "tablo (ui.table)", "satir": "tablo satırı", "grafik": "grafik (ui.chart)", "form": "form alanı (ui.form)", "arama": "arama kutusu",
-          "dugme": "düğme", "kaydirici": "kaydırıcı (ui.slider)", "anahtar": "aç/kapat anahtarı (ui.toggle)", "ilerleme": "ilerleme çubuğu (ui.progress)", "kart": "kart"}
+          "dugme": "düğme", "kaydirici": "kaydırıcı (ui.slider)", "anahtar": "aç/kapat anahtarı (ui.toggle)", "ilerleme": "ilerleme çubuğu (ui.progress)", "kart": "kart", "koltuk": "koltuk (ui.seats)"}
 
 
 _LISTS = "() => Object.fromEntries(Object.entries(window.App.data).filter(([, v]) => Array.isArray(v) && typeof v[0] === 'object').map(([k, v]) => [k, v.length]))"
 _MIN_RECORDS = 8
+
+
+_SCHEMA = """() => Object.entries(window.App.data).map(([key, v]) => {
+  if (Array.isArray(v) && v.length && typeof v[0] === 'object') return `db.${key}: ${v.length} kayıt; alanlar: ${Object.keys(v[0]).join(', ')}; örnek: ${JSON.stringify(v[0]).slice(0, 200)}`;
+  return `db.${key} = ${JSON.stringify(v).slice(0, 160)}`;
+}).join(String.fromCharCode(10))"""
+
+
+def schema(ws_dir: Path) -> str:
+    """The data's real names and fields: given to the model so that it does not have to guess them."""
+    return "\n".join(_isolated(ws_dir, -2))
+
+
+_LOOK = r"""() => { const s = document.querySelector('section:not([hidden])'); const found = [];
+  if (/=>\s*\{|function\s*\(/.test(s.innerText)) found.push('ekrana kod metni basılıyor: root.append ya da ui araçlarına işlev verme, öğe ver');
+  const cells = [...s.querySelectorAll('tbody td:not(.actions)')].filter(c => !c.querySelector('*'));
+  if (cells.length > 6 && cells.filter(c => !c.textContent.trim()).length > cells.length / 3) found.push('tablo hücreleri boş: columns içindeki key adları veride yok');
+  if ([...s.querySelectorAll('form')].some(f => !f.querySelector('input, select, textarea'))) found.push('formda hiç alan yok: ui.form([{name, label}], düğme, işlev) biçiminde ver');
+  for (const c of s.querySelectorAll('canvas')) { const chart = window.Chart && window.Chart.getChart(c);
+    if (chart && ['line', 'bar'].includes(chart.config.type) && (chart.data.labels || []).length < 4) found.push('grafikte 4\'ten az nokta var: en az 7 noktalık bir dizi kullan, veride yoksa ekranda oluştur'); }
+  return [...new Set(found)]; }"""
 
 
 def short_lists(lengths: dict[str, int]) -> list[str]:
@@ -118,6 +140,8 @@ def missing(found: dict[str, int], wanted: dict[str, int]) -> list[str]:
 
 
 def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
+    if index == -2:
+        return _visit(ws_dir, lambda page, _errors: page.evaluate(_SCHEMA).split("\n"))
     if index < 0:
         return _visit(ws_dir, lambda page, _errors: short_lists(page.evaluate(_LISTS)))
 
@@ -128,13 +152,14 @@ def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> 
         found = missing(page.evaluate(_COUNT), wanted or {})
         if len(text.strip()) < _MIN_TEXT and not page.locator("section:not([hidden]) canvas").count():
             found.append("ekran neredeyse boş")
+        found += page.evaluate(_LOOK)
         if "[object " in text or "undefined" in text or "NaN" in text:
             found.append("ekranda 'undefined', 'NaN' ya da '[object ...]' yazıyor: veri alan adları yanlış")
         if dead := _dead(page):
             found.append(f"basınca hiçbir şey yapmayan düğmeler: {', '.join(dead[:5])}")
         return found
 
-    others = tuple(f"ekran {n}:" for n in range(12) if n != index)  # the first screen is drawn on load: its error is its own
+    others = tuple(f"{ERROR}ekran {n}:" for n in range(12) if n != index)  # the first screen is drawn on load: its error is its own
     return [p for p in _visit(ws_dir, act) if not p.startswith(others)]
 
 

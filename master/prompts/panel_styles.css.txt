@@ -52,3 +52,23 @@ body.phone{display:flex;align-items:center;justify-content:center;padding:8px}
 .phone main{overflow:auto}
 .phone .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .phone .row>*{flex-basis:140px}
+/* cards with a cover, seat map, order steps, board columns */
+.tile{display:flex;flex-direction:column;gap:6px}
+.tile h4{margin:0;font-size:14px}
+.tile p{margin:0;opacity:.75}
+.tile .badge{align-self:flex-start}
+.art{height:86px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:38px;color:#fff;background:linear-gradient(135deg,var(--main),var(--accent))}
+.acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto}
+.seats{display:flex;flex-direction:column;gap:6px;overflow:auto;align-items:center}
+.stage{width:80%;text-align:center;border-top:4px solid var(--main);padding:4px;letter-spacing:6px;opacity:.7}
+.seat-row{display:flex;gap:5px}
+.seat{width:38px;height:30px;flex:0 0 auto;border-radius:8px 8px 4px 4px;border:1px solid var(--accent);background:transparent;color:inherit;cursor:pointer;font-size:10px}
+.seat.selected{background:var(--main);border-color:var(--main);color:var(--on-main)}
+.seat.taken{background:var(--line);border-color:transparent;opacity:.45;cursor:default}
+.steps{display:flex;list-style:none;margin:0;padding:0;gap:4px}
+.steps li{flex:1;text-align:center;font-size:12px;border-top:5px solid var(--line);padding-top:5px}
+.steps li.done,.steps li.now{border-color:var(--main)}
+.steps li.now{font-weight:700;color:var(--main)}
+.board{display:flex;gap:10px;overflow-x:auto;align-items:flex-start}
+.column{flex:1 0 200px;display:flex;flex-direction:column;gap:8px;background:rgba(128,128,128,.08);border-radius:14px;padding:10px}
+.column h3{margin:0;font-size:14px}

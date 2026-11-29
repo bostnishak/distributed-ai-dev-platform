@@ -13,9 +13,16 @@ ui araçları (hepsi bir DOM öğesi döndürür; root.append(...) ile ekle):
 - ui.input({placeholder}, metin => {...})   (yazarken ui.refresh() çağırma, imleç kaybolur)
 - ui.select([seçenekler], seçili, değer => {...})   ui.confirm(soru, () => {...})
 Bu listede OLMAYAN hiçbir ui işlevi yoktur.
+- ui.tile({title, text, badge, art: true ya da emoji, actions:[{label, onClick:()=>{...}}], extra:[öğe]})  kapaklı kart (albüm, ürün, film, cihaz); ui.grid(4, ...kartlar) içine koy
+- ui.seats(satırSayısı, sütunSayısı, {taken:['A3'], selected:ui.local.secili, onPick: id => {...}})  koltuk haritası
+- ui.steps(['Hazırlanıyor','Yolda','Teslim'], etkinSıra)  durum adımları
+- ui.board([{title, cards:[{id, title, text, badge}]}], (kart, eskiSütun, yeniSütun) => {...})  sütunlu pano; kart taşıma
 - ui.toggle(etiket, açıkMı, yeni => {...})  ui.slider(etiket, değer, min, max, yeni => {...})
 - ui.modal(başlık, ...öğeler)  ui.toast(metin)  ui.money(sayı)  ui.every(ms, fn)
 Kurallar:
+- root.append ve ui araçlarına yalnız öğe ya da metin ver; işlev verme. Liste için dizi.map(...) sonucunu ...yayarak ver.
+- Kart ızgarası, albüm, ürün, cihaz, film: tablo değil ui.tile. Koltuk: ui.seats. Aşama gösterimi: ui.steps. Görev panosu: ui.board.
+- Grafikte en az 7 nokta olsun; veride dizi yoksa db.x = db.x || [...] ile oluştur. ui.money yalnız para içindir.
 - setInterval kullanma; ui.every kullan. Ekran çizilirken ui.refresh çağırma ve veriye kayıt ekleme.
 - Tablo "format" işlevi metin ya da ui.badge döndürür; ui.stat yalnız bilgi kartı içindir.
 - Verideki alan adlarını aynen kullan. Veride olmayan alanı önce oluştur: db.favoriler = db.favoriler || [];

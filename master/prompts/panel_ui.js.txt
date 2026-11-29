@@ -30,6 +30,7 @@
       else if (value !== false && value != null) node.setAttribute(name, value === true ? '' : value);
     }
     for (const child of children.flat(Infinity)) {
+      if (typeof child === 'function') { const made = child(); if (made instanceof Node) node.append(made); continue; }
       if (child != null && child !== false) node.append(child instanceof Node ? child : String(child));
     }
     return node;
@@ -59,7 +60,7 @@
     badge(text, kind) { return h('span', { class: 'badge ' + (kind || '') }, text); },
     button(label, onClick, kind) { return h('button', { type: 'button', class: 'btn ' + (kind || ''), onClick }, label); },
     tabs(labels, active, onPick) {
-      return h('div', { class: 'tabs' }, labels.map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
+      return h('div', { class: 'tabs' }, [...new Set(labels)].map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
     },
     table({ columns, rows, actions, search = true }) {
       if (rows && !Array.isArray(rows)) rows = Object.values(rows);
@@ -135,6 +136,27 @@
       document.body.append(cover);
       return close;
     },
+    tile({ title, text, badge, art, actions = [], extra = [], onClick }) {
+      return h('div', { class: 'card tile', onClick },
+        art ? h('div', { class: 'art' }, art === true ? String(title || '').slice(0, 1) : art) : null,
+        h('h4', null, title), text ? h('p', null, text) : null, badge ? ui.badge(badge) : null, ...[].concat(extra),
+        actions.length ? h('div', { class: 'acts' }, actions.map(a => h('button', { type: 'button', class: 'btn small ' + (a.kind || ''), onClick: e => { e.stopPropagation(); a.onClick(); } }, a.label))) : null);
+    },
+    seats(rows, columns, { taken = [], selected = [], onPick } = {}) {
+      return h('div', { class: 'seats' }, h('div', { class: 'stage' }, 'PERDE'), Array.from({ length: rows }, (_, r) => h('div', { class: 'seat-row' }, Array.from({ length: columns }, (_, c) => {
+        const id = String.fromCharCode(65 + r) + (c + 1);
+        const state = taken.includes(id) ? ' taken' : selected.includes(id) ? ' selected' : '';
+        return h('button', { type: 'button', class: 'seat' + state, disabled: state === ' taken', title: id, onClick: () => onPick && onPick(id) }, id);
+      }))));
+    },
+    steps(labels, active) {
+      return h('ol', { class: 'steps' }, labels.map((label, i) => h('li', { class: i < active ? 'done' : i === active ? 'now' : '' }, label)));
+    },
+    board(columns, onMove) {
+      return h('div', { class: 'board' }, columns.map((column, i) => h('div', { class: 'column' }, h('h3', null, `${column.title} (${column.cards.length})`),
+        column.cards.map(card => h('div', { class: 'card' }, h('strong', null, card.title), card.text ? h('p', null, card.text) : null, card.badge ? ui.badge(card.badge) : null,
+          h('div', { class: 'acts' }, i > 0 ? ui.button('←', () => onMove(card, i, i - 1), 'small ghost') : null, i < columns.length - 1 ? ui.button('→', () => onMove(card, i, i + 1), 'small') : null))))));
+    },
     toast(text) {
       const note = h('div', { class: 'toast' }, text);
       document.body.append(note);
@@ -159,6 +181,8 @@
       section.hidden = i !== index;
       if (i !== index) return;
       section.replaceChildren();
+      const append = Element.prototype.append;  // a function handed to root.append must not appear as text
+      section.append = (...nodes) => append.apply(section, nodes.flat(Infinity).map(n => (typeof n === 'function' ? n() : n)).filter(n => n != null && n !== false));
       try {
         if (screens[i]) screens[i](section, ui);
       } catch (error) {

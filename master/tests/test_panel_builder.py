@@ -120,7 +120,8 @@ def test_a_screen_with_its_own_timer_does_not_freeze_and_a_busy_loop_is_reported
 def test_what_the_specification_asks_for_is_counted_on_the_screen(tmp_path, monkeypatch):
     wanted = panel_builder.expected("15 hisselik tablo, arama, izleme düğmesi ve çizgi grafik")
     assert wanted == {"satir": 15, "grafik": 1, "arama": 1, "dugme": 1}
-    assert panel_builder.expected("8x12 koltuk haritası") == {"dugme": 96}
+    assert panel_builder.expected("8x12 koltuk haritası") == {"koltuk": 96}
+    assert "ui.seats" in panel_builder.widget_hints("8x12 koltuk haritası") and panel_builder.widget_hints("Gelir grafiği") == ""
     pytest.importorskip("playwright")
     _app(tmp_path, monkeypatch, [_GOOD])
     problems = panel_check.screen(tmp_path, 0, wanted)
@@ -136,3 +137,28 @@ def test_a_button_that_only_holds_a_comment_is_a_stub():
     assert panel_builder._STUB_RE.search("ui.button('Öde', () => { /* Ödeme işlemi */ })")
     assert panel_builder._STUB_RE.search("onClick: () => {}") and not panel_builder._STUB_RE.search("() => { db.a = 1; }")
     assert panel_check.short_lists({"hesaplar": 3, "hareketler": 12}) == []
+
+
+def test_the_new_widgets_draw_and_the_model_is_given_the_real_field_names(tmp_path, monkeypatch):
+    pytest.importorskip("playwright")
+    widgets = ("App.screen(0, (root, ui) => { root.append(ui.grid(2, ui.tile({title: 'Albüm', art: true, actions: [{label: 'Çal', onClick: () => ui.toast('çalıyor')}]}),"
+               " ui.tile({title: 'Diğer albüm', text: 'sanatçı adı burada'})), ui.seats(2, 3, {taken: ['A1'], onPick: id => ui.toast(id)}), ui.steps(['Hazır', 'Yolda'], 1),"
+               " ui.board([{title: 'Yapılacak', cards: [{title: 'Kart'}]}, {title: 'Bitti', cards: []}], () => ui.toast('taşındı')), () => ui.h('p', null, 'işlevden gelen')); });")
+    _app(tmp_path, monkeypatch, [widgets])
+    assert panel_check.screen(tmp_path, 0) == []
+    schema = panel_check.schema(tmp_path)
+    assert not schema or "db.items: 2 kayıt; alanlar: id, ad, tutar" in schema
+
+
+def test_a_screen_that_stays_broken_is_replaced_by_a_working_table(tmp_path, monkeypatch):
+    spec = _app(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(panel_builder.panel_check, "screen", lambda *_a: [panel_check.ERROR + "missing ) after argument list"])
+    monkeypatch.setattr(panel_builder.panel_check, "schema", lambda _ws: "")
+
+    async def broken(_ask: str) -> str:
+        return "```js\nApp.screen(0, ( => {\n```"
+
+    left = asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, _DATA, broken))
+    assert "yalnız veri tablosu" in left[0]
+    assert "ui.table" in (tmp_path / "js" / "screen0.js").read_text(encoding="utf-8")
+    monkeypatch.undo()
