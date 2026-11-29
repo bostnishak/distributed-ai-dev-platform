@@ -1,0 +1,198 @@
+"""Multi-screen apps, one screen at a time: a small model cannot hold a whole panel in one file.
+
+The shell (navigation, theme, phone frame, widgets) is fixed code from prompts/. The model writes only the sample data and
+the body of each screen; every screen is then opened in a real browser and repaired when it fails.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import html
+import logging
+import re
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import asset_vault
+import done_gate
+import panel_check
+from prompt_loader import load_prompt
+
+_log = logging.getLogger(__name__)
+_COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
+_STUB_RE = re.compile(r"buraya|burada olacak|eklenecek|\bTODO\b|//\s*(?:diğer|\.\.\.)|/\*\s*\.\.\.", re.IGNORECASE)
+_ATTEMPTS = 3
+_DEFAULT_COLORS = ("#f8fafc", "#ffffff", "#4f46e5", "#06b6d4", "#f59e0b")
+
+
+@dataclass(frozen=True)
+class Spec:
+    title: str
+    screens: tuple[tuple[str, str], ...]  # (name, what it holds)
+    colors: tuple[str, ...]
+    phone: bool
+    request: str
+
+
+def _screen_names(prompt: str) -> list[str]:
+    listed = re.search(r"(?:Ekranlar|Sayfalar)\s*:\s*([^\n.]+)", prompt)
+    if listed:
+        return [n.strip() for n in listed.group(1).split(",") if n.strip()]
+    return [n.strip() for n in re.findall(r"^\s*\d+[.)]\s*([^:\n]{2,30}):", prompt, re.MULTILINE)]
+
+
+def _described(prompt: str, names: list[str], name: str) -> str:
+    """The text that follows "Name:" up to the next screen's own heading."""
+    others = "|".join(re.escape(n) for n in names if n != name) or "(?!)"
+    found = re.search(rf"(?<![\w]){re.escape(name)}(?:\s+ve\s+[^\W\d]+)?\s*:\s*(.+?)(?=(?:\s|^)(?:\d+[.)]\s*)?(?:{others})\s*(?:ve\s+\w+\s*)?:|\Z)", prompt.split("Ekranlar:")[-1], re.DOTALL)
+    return found.group(1).strip() if found else ""
+
+
+def parse(prompt: str) -> Spec | None:
+    names = _screen_names(prompt)[:6]
+    if len(names) < 3:
+        return None
+    screens = tuple((name, _described(prompt, names, name)) for name in names)
+    given = [c.lower() for c in _COLOR_RE.findall(prompt)]
+    colors = tuple((given + list(_DEFAULT_COLORS[len(given):]))[:5])
+    title = re.split(r"\s+adlı\b|[\n.:]", prompt.strip(), maxsplit=1)[0].strip()[:60] or "Uygulama"
+    return Spec(title, screens, colors, bool(re.search(r"telefon ekranı|mobil (?:uygulama|ekran)", prompt, re.IGNORECASE)), prompt)
+
+
+def _luminance(color: str) -> float:
+    r, g, b = (int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _readable_on(color: str) -> str:
+    return "#111827" if _luminance(color) > 0.45 else "#ffffff"
+
+
+def styles(spec: Spec) -> str:
+    bg, card, main, accent, extra = spec.colors
+    wanted = extra if abs(_luminance(extra) - _luminance(bg)) > 0.55 else _readable_on(bg)  # a fifth colour that reads as text is the text colour
+    sheet = load_prompt("panel_styles.css.txt")
+    for mark, value in (("__BG__", bg), ("__CARD__", card), ("__MAIN__", main), ("__ACCENT__", accent), ("__EXTRA__", extra), ("__TEXT__", wanted), ("__ONMAIN__", _readable_on(main))):
+        sheet = sheet.replace(mark, value)
+    return sheet
+
+
+def page(spec: Spec) -> str:
+    title = html.escape(spec.title)
+    menu = "".join(f'<button type="button">{html.escape(name)}</button>' for name, _ in spec.screens)
+    sections = "".join(f"<section hidden aria-label=\"{html.escape(name)}\"></section>" for name, _ in spec.screens)
+    scripts = "".join(f'<script src="js/screen{i}.js"></script>\n' for i in range(len(spec.screens)))
+    return (f'<!doctype html>\n<html lang="tr">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>{title}</title>\n'
+            f'<link rel="stylesheet" href="css/styles.css">\n</head>\n<body class="{"phone" if spec.phone else "wide"}">\n<div class="app">\n<header><h1>{title}</h1><nav>{menu}</nav>'
+            f'<button type="button" id="reset" class="btn ghost small">Sıfırla</button></header>\n<main>{sections}</main>\n</div>\n'
+            '<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>\n<script src="js/ui.js"></script>\n<script src="js/data.js"></script>\n' + scripts + "</body>\n</html>\n")
+
+
+def code_of(raw: str) -> str:
+    blocks = re.findall(r"```(?:javascript|js)?\s*\n(.*?)```", raw, re.DOTALL)
+    return (max(blocks, key=len) if blocks else raw.strip().strip("`")).strip() + "\n"
+
+
+def _data_ask(spec: Spec) -> str:
+    wanted = "\n".join(f"- {name}: {text}" for name, text in spec.screens)
+    return (f"Uygulama: {spec.title}\nEkranlar:\n{wanted}\n\nBu uygulamanın bütün ekranlarının kullanacağı örnek veriyi yaz. Biçim tam olarak: App.data = {{ ... }};\n"
+            "Türkçe ve gerçekçi olsun; her listede en az 10 kayıt olsun; her kayıtta benzersiz id olsun. Yalnız veri yaz, fonksiyon yazma.")
+
+
+def _screen_ask(spec: Spec, index: int, data: str) -> str:
+    name, text = spec.screens[index]
+    return (f"Uygulama: {spec.title}\nYazacağın ekran: \"{name}\" (sıra {index})\nBu ekranda olması gerekenlerin HEPSİ: {text or name}\n\n"
+            f"Kullanılacak veri (ui.state bunun kopyasıdır):\n{data[:3500]}\n\n"
+            f"Biçim tam olarak:\nApp.screen({index}, (root, ui) => {{\n  const db = ui.state;\n  root.append(...);\n}});\n"
+            "İstenen her öğeyi gerçekten yap; yorumla geçiştirme. Veride olmayan bir alan gerekiyorsa ekranın içinde varsayılanını oluştur.")
+
+
+async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any) -> list[str]:
+    """Writes screen `index`, trying again with the browser's complaints; returns what is still wrong."""
+    path = ws_dir / "js" / f"screen{index}.js"
+    ask, best, best_problems = _screen_ask(spec, index, data), "", ["yazılamadı"]
+    for _attempt in range(_ATTEMPTS):
+        code = code_of(await generate(ask))
+        path.write_text(code, encoding="utf-8")
+        problems = [] if not _STUB_RE.search(code) else ["yer tutucu yorum bırakılmış"]
+        problems += await asyncio.to_thread(panel_check.screen, ws_dir, index)
+        if not best or len(problems) < len(best_problems):
+            best, best_problems = code, problems
+        if not problems:
+            break
+        ask = f"{_screen_ask(spec, index, data)}\n\nÖnceki denemen şöyle bitti:\n```js\n{code[:6000]}\n```\nTarayıcıda görülen sorunlar:\n- " + "\n- ".join(problems) + "\nSorunları gidererek ekranın tamamını yeniden yaz."
+    path.write_text(best, encoding="utf-8")
+    return best_problems
+
+
+async def _write_data(ws_dir: Path, spec: Spec, generate: Any) -> str:
+    path = ws_dir / "js" / "data.js"
+    ask = _data_ask(spec)
+    for _attempt in range(_ATTEMPTS):
+        data = code_of(await generate(ask))
+        path.write_text(data, encoding="utf-8")
+        problems = await asyncio.to_thread(panel_check.data, ws_dir)
+        if not problems:
+            return data
+        ask = f"{_data_ask(spec)}\n\nÖnceki deneme hata verdi: {problems[0]}. Daha kısa ve sözdizimi doğru yaz."
+    path.write_text("App.data = {};\n", encoding="utf-8")
+    return "App.data = {};"
+
+
+def _workspace(spec: Spec, model: str) -> tuple[Path, dict[str, Any]]:
+    import workspace_builder as wb
+
+    ws_id = wb.make_workspace_id(spec.title)
+    ws_dir = wb.safe_workspace_dir(ws_id)
+    for folder in ("css", "js"):
+        (ws_dir / folder).mkdir(parents=True, exist_ok=True)
+    now = datetime.now(UTC).isoformat()
+    meta = {"id": ws_id, "name": spec.title, "project_type": "web", "description": spec.request[:180], "entry_point": "index.html",
+            "requested_dirs": [], "model": model, "prompt": spec.request, "created_at": now, "updated_at": now}
+    wb.save_workspace_meta(ws_dir, meta)
+    (ws_dir / "index.html").write_text(page(spec), encoding="utf-8")
+    (ws_dir / "css" / "styles.css").write_text(styles(spec), encoding="utf-8")
+    (ws_dir / "js" / "ui.js").write_text(load_prompt("panel_ui.js.txt") + "\n", encoding="utf-8")
+    for index in range(len(spec.screens)):
+        (ws_dir / "js" / f"screen{index}.js").write_text("", encoding="utf-8")
+    (ws_dir / "js" / "data.js").write_text("App.data = {};\n", encoding="utf-8")
+    asset_vault.localize(ws_dir)
+    return ws_dir, meta
+
+
+async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, Any]]:
+    import workspace_builder as wb
+
+    spec = parse(prompt)
+    if spec is None:
+        return
+    ws_dir, meta = _workspace(spec, model)
+    files = [{"path": p, "description": d} for p, d in (("index.html", "kabuk"), ("css/styles.css", "tema"), ("js/ui.js", "araçlar"), ("js/data.js", "örnek veri"),
+                                                       *((f"js/screen{i}.js", name) for i, (name, _) in enumerate(spec.screens)))]
+    yield {"type": "plan", "workspace": meta, "files": files}
+    system = load_prompt("panel_system.txt")
+
+    async def generate(ask: str) -> str:
+        return await wb._ollama_generate(model, system, ask, num_predict=4096, temperature=0.2)
+
+    yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
+    data = await _write_data(ws_dir, spec, generate)
+    warnings: list[str] = []
+    for index, (name, _text) in enumerate(spec.screens):
+        yield {"type": "status", "message": f"Ekran {index + 1}/{len(spec.screens)} yazılıyor ve tarayıcıda deneniyor: {name}"}
+        left = await _write_screen(spec, ws_dir, index, data, generate)
+        if left:
+            warnings.append(f"Teslim durumu: \"{name}\" ekranında giderilemeyen sorun: {'; '.join(left)[:300]}")
+    wb.create_snapshot(ws_dir, "İlk oluşturma")
+    meta["versions"] = wb.list_snapshots(ws_dir)
+    meta["updated_at"] = datetime.now(UTC).isoformat()
+    wb.save_workspace_meta(ws_dir, meta)
+    done = {"type": "done", "workspace": meta, "tree": wb.build_file_tree(ws_dir), "warnings": warnings}
+    try:
+        done = await done_gate.apply(ws_dir, done)
+    except (OSError, RuntimeError, ValueError) as exc:
+        _log.warning("teslim kapısı çalışmadı: %s", exc)
+    yield done

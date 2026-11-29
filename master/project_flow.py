@@ -27,6 +27,7 @@ import failure_rules
 import glass_box
 import json_repair
 import ledger
+import panel_builder
 import plan_matrix
 import post_checks
 import preferences
@@ -270,6 +271,10 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
 
     prompt = security_scan.redact(prompt)  # before research, contract, notes and records
     model = await wb.pick_coder_model(model_override)
+    if panel_builder.parse(prompt):  # several named screens: built one screen at a time on a fixed shell
+        async for evt in panel_builder.stream_generate(prompt, model):
+            yield evt
+        return
     reasoner = await wb.pick_coder_model(REASONING_MODEL)
 
     def caller(which: str) -> Any:

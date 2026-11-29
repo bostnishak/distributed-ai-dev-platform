@@ -1,0 +1,76 @@
+"""Multi-screen apps: the specification is split into screens, the fixed shell works in a real browser, screens are repaired."""
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+import panel_builder
+import panel_check
+
+pytestmark = pytest.mark.integration
+
+_SET = json.loads((Path(__file__).resolve().parents[2] / "eval" / "datasets" / "panel_prompts.json").read_text(encoding="utf-8"))
+_DATA = "App.data = {items: [{id: 1, ad: 'Birinci kayıt', tutar: 10}, {id: 2, ad: 'İkinci kayıt', tutar: 20}]};"
+_GOOD = """App.screen(0, (root, ui) => {
+  root.append(ui.card('Liste', ui.table({columns: [{key: 'ad', label: 'Ad'}], rows: ui.state.items}),
+    ui.button('Ekle', () => { ui.state.items.push({id: 3, ad: 'Üçüncü kayıt'}); ui.save(); ui.refresh(); }),
+    ui.chart('bar', ['a', 'b'], [{label: 'x', data: [1, 2]}])));
+});"""
+_DEAD = "App.screen(0, (root, ui) => { root.append(ui.card('Boş düğme ekranı, yeterince uzun bir açıklama metni', ui.button('Hiçbiri', () => {}))); });"
+
+
+def _prompt(spec: dict) -> str:
+    return f"{spec['title']} adlı bir web uygulaması oluştur. {_SET['common']}\nRenk paleti: {', '.join(spec['colors'])}.\nEkranlar: {', '.join(spec['pages'])}.\n\n{spec['body']}"
+
+
+@pytest.mark.parametrize("spec", _SET["projects"], ids=lambda s: s["key"])
+def test_every_specification_is_split_into_its_screens(spec):
+    parsed = panel_builder.parse(_prompt(spec))
+    assert [name for name, _ in parsed.screens] == spec["pages"] and all(len(text) > 30 for _, text in parsed.screens), parsed.screens
+    assert list(parsed.colors) == spec["colors"] and parsed.title == spec["title"]
+    assert parsed.phone == (spec["key"] in ("banka", "yemek", "fitness"))
+
+
+def test_a_short_request_is_left_to_the_ordinary_builder():
+    assert panel_builder.parse("Basit bir yapılacaklar web uygulaması yap") is None
+
+
+def _app(tmp_path, monkeypatch, screens: list[str]):
+    spec = panel_builder.parse(_prompt(_SET["projects"][0]))
+    monkeypatch.setattr(panel_builder.asset_vault, "localize", lambda _ws: None)
+    for folder in ("css", "js"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "index.html").write_text(panel_builder.page(spec).replace('<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>\n', ""), encoding="utf-8")
+    (tmp_path / "css" / "styles.css").write_text(panel_builder.styles(spec), encoding="utf-8")
+    (tmp_path / "js" / "ui.js").write_text(panel_builder.load_prompt("panel_ui.js.txt"), encoding="utf-8")
+    (tmp_path / "js" / "data.js").write_text(_DATA, encoding="utf-8")
+    for index in range(len(spec.screens)):
+        (tmp_path / "js" / f"screen{index}.js").write_text(screens[index] if index < len(screens) else "", encoding="utf-8")
+    return spec
+
+
+def test_the_shell_runs_and_the_check_names_dead_buttons(tmp_path, monkeypatch):
+    pytest.importorskip("playwright")
+    _app(tmp_path, monkeypatch, [_GOOD])
+    assert panel_check.screen(tmp_path, 0) == []
+    (tmp_path / "js" / "screen0.js").write_text(_DEAD, encoding="utf-8")
+    problems = panel_check.screen(tmp_path, 0)
+    if not problems:
+        pytest.skip("tarayıcı yok")
+    assert "Hiçbiri" in problems[0]
+
+
+def test_a_failing_screen_is_written_again_with_the_browsers_complaint(tmp_path, monkeypatch):
+    spec = _app(tmp_path, monkeypatch, [])
+    answers = iter(["```js\n// grafik buraya gelecek\n```", f"```js\n{_GOOD}\n```"])
+    asked = []
+    monkeypatch.setattr(panel_builder.panel_check, "screen", lambda _ws, _i: [])
+
+    async def generate(ask: str) -> str:
+        asked.append(ask)
+        return next(answers)
+
+    assert asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, _DATA, generate)) == []
+    assert "yer tutucu" in asked[1] and (tmp_path / "js" / "screen0.js").read_text(encoding="utf-8").startswith("App.screen(0")

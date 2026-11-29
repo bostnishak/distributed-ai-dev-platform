@@ -1,0 +1,140 @@
+/* Shell of a multi-screen app: navigation, persisted state and the widgets every screen uses. */
+(() => {
+  const KEY = 'app:' + document.title;
+  const screens = [];
+  const timers = [];
+  let current = 0;
+
+  const App = {
+    data: {},
+    screen(index, render) { screens[index] = render; },
+  };
+  window.App = App;
+
+  function h(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs || {})) {
+      if (name.startsWith('on') && typeof value === 'function') node.addEventListener(name.slice(2).toLowerCase(), value);
+      else if (name === 'class') node.className = value;
+      else if (name === 'style') node.style.cssText = value;
+      else if (value !== false && value != null) node.setAttribute(name, value === true ? '' : value);
+    }
+    for (const child of children.flat(Infinity)) {
+      if (child != null && child !== false) node.append(child instanceof Node ? child : String(child));
+    }
+    return node;
+  }
+
+  const ui = {
+    h,
+    state: {},
+    local: {},
+    save() { try { localStorage.setItem(KEY, JSON.stringify(ui.state)); } catch (e) { console.warn(e); } },
+    refresh() { draw(current); },
+    every(ms, fn) { timers.push(setInterval(fn, ms)); },
+    money(n) { return Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' ₺'; },
+    card(title, ...children) { return h('div', { class: 'card' }, title ? h('h3', null, title) : null, ...children); },
+    row(...children) { return h('div', { class: 'row' }, ...children); },
+    grid(columns, ...children) { return h('div', { class: 'grid', style: `--cols:${columns}` }, ...children); },
+    stat(label, value, delta) {
+      const down = String(delta || '').trim().startsWith('-');
+      return h('div', { class: 'card stat' }, h('span', null, label), h('strong', null, value), delta ? h('em', { class: down ? 'down' : 'up' }, delta) : null);
+    },
+    badge(text, kind) { return h('span', { class: 'badge ' + (kind || '') }, text); },
+    button(label, onClick, kind) { return h('button', { type: 'button', class: 'btn ' + (kind || ''), onClick }, label); },
+    tabs(labels, active, onPick) {
+      return h('div', { class: 'tabs' }, labels.map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
+    },
+    table({ columns, rows, actions, search = true }) {
+      let sort = null, ascending = true, query = '';
+      const body = h('tbody');
+      const fill = () => {
+        let list = (rows || []).filter(r => !query || Object.values(r).join(' ').toLocaleLowerCase('tr').includes(query));
+        if (sort) list = [...list].sort((a, b) => (typeof a[sort] === 'number' ? a[sort] - b[sort] : String(a[sort]).localeCompare(String(b[sort]), 'tr')) * (ascending ? 1 : -1));
+        body.replaceChildren(...list.map(row => h('tr', null,
+          columns.map(c => h('td', null, c.format ? c.format(row[c.key], row) : row[c.key])),
+          actions ? h('td', { class: 'actions' }, actions.map(a => ui.button(typeof a.label === 'function' ? a.label(row) : a.label, () => a.onClick(row), 'small'))) : null)));
+        if (!list.length) body.append(h('tr', null, h('td', { colspan: columns.length + 1 }, 'Kayıt yok')));
+      };
+      const head = h('tr', null, columns.map(c => h('th', { onClick: () => { ascending = sort === c.key ? !ascending : true; sort = c.key; fill(); } }, c.label + ' ↕')), actions ? h('th', null, 'İşlem') : null);
+      fill();
+      return h('div', { class: 'table-wrap' },
+        search ? h('input', { type: 'search', placeholder: 'Ara...', onInput: e => { query = e.target.value.toLocaleLowerCase('tr'); fill(); } }) : null,
+        h('div', { class: 'scroll' }, h('table', null, h('thead', null, head), body)));
+    },
+    form(fields, submitLabel, onSubmit) {
+      const inputs = fields.map(f => f.options
+        ? h('select', { name: f.name }, f.options.map(o => h('option', { value: o }, o)))
+        : h('input', { name: f.name, type: f.type || 'text', placeholder: f.label, required: f.required !== false }));
+      const error = h('p', { class: 'error' });
+      return h('form', { class: 'form', onSubmit: e => {
+        e.preventDefault();
+        const values = Object.fromEntries(inputs.map((input, i) => [fields[i].name, fields[i].type === 'number' ? Number(input.value) : input.value]));
+        const problem = onSubmit(values);
+        if (typeof problem === 'string' && problem) { error.textContent = problem; ui.toast(problem); return; }
+        ui.save(); ui.refresh(); ui.toast('Kaydedildi');
+      } }, fields.map((f, i) => h('label', null, f.label, inputs[i])), h('button', { type: 'submit', class: 'btn' }, submitLabel), error);
+    },
+    chart(type, labels, datasets, height = 240) {
+      const canvas = h('canvas');
+      const box = h('div', { class: 'chart', style: `height:${height}px` }, canvas);
+      const colors = ['--main', '--accent', '--extra', '--muted'].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+      const round = type === 'pie' || type === 'doughnut';
+      requestAnimationFrame(() => {
+        if (!window.Chart || !canvas.isConnected) return;
+        new window.Chart(canvas, { type, data: { labels, datasets: datasets.map((d, i) => ({ borderColor: round ? colors : colors[i % 4], backgroundColor: round ? colors : colors[i % 4], tension: 0.3, ...d })) },
+          options: { maintainAspectRatio: false, animation: false, plugins: { legend: { labels: { color: getComputedStyle(document.body).color } } } } });
+      });
+      return box;
+    },
+    progress(label, percent) {
+      const value = Math.max(0, Math.min(100, Number(percent) || 0));
+      return h('div', { class: 'progress' }, h('span', null, `${label} · %${Math.round(value)}`), h('div', null, h('i', { style: `width:${value}%` })));
+    },
+    toggle(label, on, onChange) {
+      return h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: !!on, onChange: e => { onChange(e.target.checked); ui.save(); ui.refresh(); } }), h('span', null, label));
+    },
+    slider(label, value, min, max, onChange) {
+      const out = h('b', null, value);
+      return h('label', { class: 'slider' }, label, h('input', { type: 'range', min, max, value, onInput: e => { out.textContent = e.target.value; onChange(Number(e.target.value)); ui.save(); } }), out);
+    },
+    modal(title, ...children) {
+      const close = () => cover.remove();
+      const cover = h('div', { class: 'modal', onClick: e => { if (e.target === cover) close(); } }, h('div', { class: 'card' }, h('h3', null, title), ...children, ui.button('Kapat', close, 'ghost')));
+      document.body.append(cover);
+      return close;
+    },
+    toast(text) {
+      const note = h('div', { class: 'toast' }, text);
+      document.body.append(note);
+      setTimeout(() => note.remove(), 2500);
+    },
+  };
+  App.ui = ui;
+
+  function draw(index) {
+    current = index;
+    timers.splice(0).forEach(clearInterval);
+    document.querySelectorAll('nav button').forEach((b, i) => b.classList.toggle('active', i === index));
+    document.querySelectorAll('main > section').forEach((section, i) => {
+      section.hidden = i !== index;
+      if (i !== index) return;
+      section.replaceChildren();
+      try {
+        if (screens[i]) screens[i](section, ui);
+      } catch (error) {
+        console.error(`ekran ${i}: ${error.message}`);
+        section.append(h('p', { class: 'error' }, 'Bu ekran çizilemedi: ' + error.message));
+      }
+    });
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { console.warn(e); }
+    ui.state = saved || JSON.parse(JSON.stringify(App.data));
+    document.querySelectorAll('nav button').forEach((b, i) => b.addEventListener('click', () => draw(i)));
+    document.getElementById('reset').addEventListener('click', () => { localStorage.removeItem(KEY); ui.state = JSON.parse(JSON.stringify(App.data)); draw(current); ui.toast('Veriler sıfırlandı'); });
+    draw(0);
+  });
+})();
