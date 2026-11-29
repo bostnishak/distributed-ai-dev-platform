@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import UploadFile
 
+import panel_plan
 from workspace_batches import wants_single_html
 
 CNC_BALLOON_KEYWORDS = (
@@ -122,6 +123,8 @@ def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
         return False
     if re.search(r"nedir|ne demek|açıkla(?!ma)|acikla(?!ma)|farkı ne|farki ne|nasıl yapılır|nasil yapilir|nasıl oluşturulur|nasil olusturulur|how to ", lower):  # "açıklama" is a field name
         return False
+    if panel_plan.wants_pages(lower):  # "kuaför randevu sitesi": the pages are for us to plan
+        return True
     cleaned = _NON_CODE_PROJECT_RE.sub(" ", lower)
     named = PROJECT_NOUN_RE.search(cleaned) or wants_single_html(prompt) or _PAGE_NOUN_RE.search(cleaned)
     return bool(named and PROJECT_ACTION_RE.search(cleaned))
@@ -129,7 +132,7 @@ def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
 
 def is_app_spec(prompt: str) -> bool:
     """A build request that names the files or the kind of web app it wants: its other words (grafik, tablo) are features."""
-    return is_project_build_request(prompt, None) and bool(re.search(r"index\.html|\.(?:js|css)\b|web (?:uygulama|sayfa|site)", prompt, re.IGNORECASE))
+    return is_project_build_request(prompt, None) and (panel_plan.wants_pages(prompt) or bool(re.search(r"index\.html|\.(?:js|css)\b|web (?:uygulama|sayfa|site)", prompt, re.IGNORECASE)))
 
 
 def detect_project_type(prompt: str) -> tuple[str, bool]:

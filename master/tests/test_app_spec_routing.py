@@ -8,6 +8,8 @@ import pytest
 
 import assistant_cad_cnc as cad
 import assistant_stream_fastpaths as fp
+import panel_builder
+import panel_plan
 
 pytestmark = pytest.mark.unit
 
@@ -43,3 +45,35 @@ def test_a_library_name_is_not_a_file_to_write():
 def test_a_field_called_aciklama_is_not_a_question():
     assert cad.is_project_build_request("Gider takip web uygulaması yap: tutar ve açıklama alanı olsun", None)
     assert not cad.is_project_build_request("Web uygulaması yapma sürecini açıkla", None)
+
+
+_WISHES = ("bana eticaret ile ilgili örnek bir web sitesi hazırla", "sadece e ticaret sitesi istiyorum", "spor salonu için sistem istiyorum",
+           "kuaför randevu sitesi", "bir restoran uygulaması yap", "E-ticaret sitesi istiyorum, bana örnek bir şey hazırla")
+_NOT_WISHES = ("e ticaret sitesi nasıl yapılır", "Basit bir yapılacaklar web uygulaması yap", "hesap makinesi uygulaması yap", "web sitem yavaş, düzelt",
+               "güneş sistemi hakkında ödev hazırla", "python ile stok takip sistemi yap", "tek sayfa bir tanıtım sitesi yap", "merhaba nasılsın")
+
+
+@pytest.mark.parametrize("wish", _WISHES)
+def test_a_one_line_wish_for_a_site_is_built_with_planned_pages(wish):
+    assert panel_plan.wants_pages(wish) and cad.is_project_build_request(wish, None)
+
+
+@pytest.mark.parametrize("other", _NOT_WISHES)
+def test_other_messages_do_not_get_planned_pages(other):
+    assert not panel_plan.wants_pages(other)
+
+
+def test_the_plan_becomes_a_specification_the_builder_can_read():
+    async def answer(_system, _user):
+        return ('{"title": "Kitap Dünyası", "colors": ["#111111", "#222222", "#d97706", "#84cc16", "#fafaf9"], "screens": ['
+                '{"name": "Ana Sayfa", "content": "8 kartlık kart ızgarası: arama, sepete ekle düğmesi"},'
+                '{"name": "Sepet", "content": "tablo ve ödeme formu"}, {"name": "Raporlar", "content": "sütun grafik"}]}')
+
+    spec = panel_builder.parse(asyncio.run(panel_plan.expand("kitap sitesi istiyorum", {"features": ["sepet"]}, answer)))
+    assert spec.title == "Kitap Dünyası" and [name for name, _ in spec.screens] == ["Ana Sayfa", "Sepet", "Raporlar"]
+    assert "arama" in spec.screens[0][1] and spec.colors[2] == "#d97706" and "kitap sitesi istiyorum" in spec.request
+
+    async def nothing(_system, _user):
+        return "anlamadım"
+
+    assert len(panel_builder.parse(asyncio.run(panel_plan.expand("kitap sitesi istiyorum", {}, nothing))).screens) == 3

@@ -28,6 +28,7 @@ import glass_box
 import json_repair
 import ledger
 import panel_builder
+import panel_plan
 import plan_matrix
 import post_checks
 import preferences
@@ -271,10 +272,37 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
 
     if panel_builder.parse(prompt):
         events = panel_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif project_type in ("auto", "web") and panel_plan.wants_pages(prompt):
+        events = _planned(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     else:
         events = _researched(prompt, project_type, model_override)
     async for evt in events:
         yield evt
+
+
+async def _planned(prompt: str, model: str) -> AsyncIterator[dict[str, Any]]:
+    """A one-line wish: research the product, plan its pages, build them and say what was assumed."""
+    import workspace_builder as wb
+
+    async def think(system: str | None, user: str, tokens: int, temp: float) -> str:
+        return await wb._ollama_generate(model, system or "", user, num_predict=tokens, temperature=temp)
+
+    async def plan(system: str, user: str) -> str:
+        return await think(system, user, 1800, 0.3)
+
+    info = dict(_EMPTY)
+    async for evt in _research_events(prompt, think):
+        if evt["type"] == "info":
+            info = evt["info"]
+        else:
+            yield evt
+    yield {"type": "status", "message": "Sayfalar planlanıyor..."}
+    spec = await panel_plan.expand(prompt, info, plan)
+    screens = panel_builder.parse(spec).screens
+    yield {"type": "status", "message": "Planlanan sayfalar: " + " | ".join(f"{name} - {text}" for name, text in screens)}
+    assumed = f"Varsayım: istekte sayfalar yazılmadığı için şunları planladım: {', '.join(name for name, _ in screens)}. Farklı istersen sayfaları 'Ekranlar: ...' diye yaz."
+    async for evt in panel_builder.stream_generate(spec, model):
+        yield {**evt, "warnings": [assumed, *evt.get("warnings", [])]} if evt["type"] == "done" else evt
 
 
 async def _researched(prompt: str, project_type: str, model_override: str | None) -> AsyncIterator[dict[str, Any]]:

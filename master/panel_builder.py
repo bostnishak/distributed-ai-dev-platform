@@ -270,6 +270,7 @@ def _workspace(spec: Spec, model: str) -> tuple[Path, dict[str, Any]]:
     meta = {"id": ws_id, "name": spec.title, "project_type": "web", "description": spec.request[:180], "entry_point": "index.html",
             "requested_dirs": [], "model": model, "prompt": spec.request, "created_at": now, "updated_at": now}
     wb.save_workspace_meta(ws_dir, meta)
+    (ws_dir / "PLAN.md").write_text(f"# {spec.title}\n\n" + "".join(f"## {name}\n{text}\n\n" for name, text in spec.screens), encoding="utf-8")
     (ws_dir / "index.html").write_text(page(spec), encoding="utf-8")
     (ws_dir / "css" / "styles.css").write_text(styles(spec), encoding="utf-8")
     (ws_dir / "js" / "ui.js").write_text(load_prompt("panel_ui.js.txt") + "\n", encoding="utf-8")
