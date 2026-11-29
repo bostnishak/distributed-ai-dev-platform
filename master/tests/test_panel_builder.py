@@ -257,3 +257,14 @@ def test_a_main_table_that_opens_empty_counts_as_broken(tmp_path, monkeypatch):
     _app(tmp_path, monkeypatch, ["App.screen(0, (root, ui) => { root.append(ui.card('Boş açılan ana tablo, yeterince uzun bir açıklama metni', ui.table({columns: [{key: 'ad', label: 'Ad'}], rows: []}))); });"])
     problems = panel_check.screen(tmp_path, 0, {"satir": 5})
     assert "tablo boş açılıyor" in problems[0] and panel_builder._is_broken(problems[0])
+
+
+def test_a_semicolon_in_an_object_and_a_misspelled_name_are_repaired():
+    import panel_mend
+
+    broken = "const x = ui.h('span', { style: 'color: ' + renk; class: sinif }, 1);\n"
+    if panel_mend.parses("1;") is not None:
+        assert panel_mend.parses(panel_mend.mend(broken))
+    code = "const hisse = bul(p.id);\nif (hisce) { toplam += hisce.fiyat; }\n"
+    assert panel_mend.misspelled(code, "hata: hisce is not defined") == "const hisse = bul(p.id);\nif (hisse) { toplam += hisse.fiyat; }\n"
+    assert panel_mend.misspelled(code, "hata: zzzz is not defined") is None and panel_mend.misspelled(code, "temiz") is None

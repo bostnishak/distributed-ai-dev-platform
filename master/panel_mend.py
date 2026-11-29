@@ -6,6 +6,7 @@ order. Every candidate repair is accepted only when `node --check` accepts the w
 
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import shutil
@@ -69,7 +70,10 @@ def mend(code: str) -> str:
     """The code with its brackets balanced, or unchanged when that does not make it valid."""
     if parses(code) is not False:
         return code
-    queue, checks = [code], 0
+    commas = re.sub(r";(?=[ \t]*[A-Za-z_]\w*[ \t]*:[ \t'\"`\w])", ",", code)  # `{ style: a; class: b }`
+    if commas != code and parses(commas):
+        return commas
+    queue, checks = [commas], 0
     while queue and checks < _MAX_CHECKS:
         variant = queue.pop(0)
         for repaired in _variants(variant):
@@ -80,3 +84,17 @@ def mend(code: str) -> str:
                 break
             queue.append(repaired)
     return code
+
+
+_DECLARED = re.compile(r"\b(?:const|let|var|function)\s+([A-Za-z_]\w*)|\(?\s*([A-Za-z_]\w*)\s*\)?\s*=>|[(,]\s*([A-Za-z_]\w*)\s*(?=[,)][^()]*\)?\s*=>)")
+
+
+def misspelled(code: str, problems: str) -> str | None:
+    """The code with a misspelled name ("x is not defined") replaced by the declared name it resembles; None if none does."""
+    found = re.search(r"\b([A-Za-z_]\w{3,}) is not defined", problems)
+    if not found:
+        return None
+    wrong = found.group(1)
+    names = {name for groups in _DECLARED.findall(code) for name in groups if name and name != wrong}
+    close = difflib.get_close_matches(wrong, sorted(names), n=1, cutoff=0.75)
+    return re.sub(rf"(?<![.\w]){wrong}\b(?!\s*:)", close[0], code) if close else None

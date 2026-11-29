@@ -181,7 +181,9 @@ def main() -> int:
                     break
             except httpx.HTTPError:
                 continue
-        for spec in _SET["projects"]:
+        wish = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--istek=")), "")
+        projects = [{"key": wanted[0] if wanted else "istek", "wish": wish, "chart": False, "table": False, "colors": []}] if wish else _SET["projects"]
+        for spec in projects:
             key = spec["key"]
             if wanted and key not in wanted:
                 continue
@@ -190,7 +192,7 @@ def main() -> int:
             try:
                 if not check_only:
                     entry = {}
-                    entry["ws"], entry["said"] = build(base, prompt_for(spec))
+                    entry["ws"], entry["said"] = build(base, spec.get("wish") or prompt_for(spec))
                     entry["seconds"] = round(time.time() - started)
                 entry["chart"], entry["table"] = spec["chart"], spec["table"]
                 folder = out / "data" / "workspaces" / entry["ws"]

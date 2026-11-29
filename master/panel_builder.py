@@ -223,6 +223,13 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, generate: Any, las
         stub = _STUB_RE.search(code)
         problems = [f"yer tutucu bırakılmış, bu kısmı gerçekten yaz: {stub.group().strip()[:80]}"] if stub else []
         problems += await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
+        if renamed := panel_mend.misspelled(code, " ".join(problems)):
+            path.write_text(renamed, encoding="utf-8")
+            again = await asyncio.to_thread(panel_check.screen, ws_dir, index, expected(spec.screens[index][1]))
+            if _weight(again) < _weight(problems):
+                code, problems = renamed, again
+            else:
+                path.write_text(code, encoding="utf-8")
         if place := _syntax_line(path) or _error_line(path, problems):
             problems = [*problems, place]
         _log.warning("ekran %s deneme %s: %s", index, attempt + 1, "; ".join(problems)[:400] or "temiz")
