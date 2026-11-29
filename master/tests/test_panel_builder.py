@@ -210,3 +210,15 @@ def test_an_empty_board_is_reported(tmp_path, monkeypatch):
     if not problems:
         pytest.skip("tarayıcı yok")
     assert "panoda hiç kart yok" in problems  # the test page has no chart library, so the empty chart is checked in live runs
+
+
+def test_html_text_and_dead_columns_are_reported_and_chart_kinds_counted(tmp_path, monkeypatch):
+    assert panel_builder.expected("satış çizgi grafiği, kategori halka grafiği ve sütun grafiği")["grafik"] == 3
+    pytest.importorskip("playwright")
+    bad = ("App.screen(0, (root, ui) => { root.append(ui.card('Sipariş listesi, yeterince uzun bir açıklama', ui.table({columns: [{key: 'ad', label: 'Ad'}, {key: 'yok', label: 'Adres'},"
+           " {key: 'ad', label: 'Seç', format: () => '<input type=checkbox>'}], rows: [{ad: 'a'}, {ad: 'b'}, {ad: 'c'}]}))); });")
+    _app(tmp_path, monkeypatch, [bad])
+    problems = " ".join(panel_check.screen(tmp_path, 0))
+    if not problems:
+        pytest.skip("tarayıcı yok")
+    assert "HTML kodu" in problems and '"Adres" sütunu' in problems

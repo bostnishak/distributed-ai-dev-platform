@@ -121,6 +121,9 @@ def expected(description: str) -> dict[str, int]:
             wanted.update(needs)
     if rows := re.search(r"(\d+)\s*(?:satırlık|hisselik)", low):
         wanted["satir"] = int(rows.group(1))
+    kinds = sum(bool(re.search(word, low)) for word in (r"çizgi", r"halka|pasta", r"sütun grafi|çubuk grafi|, sütun (?:ve )?grafi"))
+    if "grafik" in low or "grafiğ" in low:
+        wanted["grafik"] = max(wanted.get("grafik", 1), kinds)
     if charts := re.search(r"(\d+)\s*grafik", low):
         wanted["grafik"] = int(charts.group(1))
     if seats := re.search(r"(\d+)\s*x\s*(\d+)\s*koltuk", low):

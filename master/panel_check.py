@@ -64,7 +64,9 @@ def _isolated(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) ->
 def _dead(page: Any) -> list[str]:
     from playwright.sync_api import Error
 
-    dead = []
+    dead: list[str] = []
+    downloads: list[object] = []
+    page.on("download", downloads.append)
     for index in range(_MAX_PRESSES):
         buttons = page.locator("section:not([hidden]) button:visible, .modal button:visible")
         if index >= buttons.count():
@@ -75,9 +77,10 @@ def _dead(page: Any) -> list[str]:
                 continue
             label = button.inner_text().strip()[:30]
             page.evaluate(_WATCH)
+            before = len(downloads)
             button.click(timeout=1200)
             page.wait_for_timeout(250)
-            if page.evaluate("() => { window.__o.disconnect(); return window.__n }") == 0:
+            if page.evaluate("() => { window.__o.disconnect(); return window.__n }") == 0 and len(downloads) == before:
                 dead.append(label)
             page.evaluate("() => document.querySelectorAll('.modal').forEach(m => m.remove())")
         except Error:
@@ -125,6 +128,11 @@ _LOOK = r"""() => { const s = document.querySelector('section:not([hidden])'); c
   if (board && !board.querySelector('.column .card')) found.push('panoda hiç kart yok: sütun süzgeci veriyle uyuşmuyor; varsayılan süzgeç "Tümü" olmalı, alan adı ve değerleri veriden al');
   for (const c of s.querySelectorAll('canvas')) { const chart = window.Chart && window.Chart.getChart(c);
     if (chart && !chart.data.datasets.some(d => [].concat(d.data ?? []).some(v => Number(v && typeof v === 'object' ? v.y : v) > 0))) found.push('grafik boş: data dizisine veriden hesaplanan sayılar ver'); }
+  if (/<(input|div|span|button|img|label|i|b)[\s/>]/i.test(s.innerText)) found.push('ekrana HTML kodu yazı olarak basılıyor: HTML dizesi döndürme; ui.toggle, ui.badge ya da ui.h kullan');
+  for (const table of s.querySelectorAll('table')) { const rows = [...table.querySelectorAll('tbody tr')]; if (rows.length < 3) continue;
+    [...table.querySelectorAll('thead th')].forEach((th, i) => { const cells = rows.map(r => r.cells[i]).filter(Boolean);
+      const name = th.textContent.replace('↕', '').trim();
+      if (name && cells.length === rows.length && cells.every(c => !c.querySelector('input,button,.progress') && /^(|0|0 ₺|₺0|—|-)$/.test(c.textContent.trim()))) found.push(`"${name}" sütunu her satırda boş ya da 0: bu sütunun key adı veride yok, alanı veriden al ya da hesapla`); }); }
   return [...new Set(found)]; }"""
 
 

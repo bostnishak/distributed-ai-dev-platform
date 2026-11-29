@@ -57,7 +57,7 @@
       const down = String(delta || '').trim().startsWith('-');
       return h('div', { class: 'card stat' }, h('span', null, label), h('strong', null, value), delta ? h('em', { class: down ? 'down' : 'up' }, delta) : null);
     },
-    badge(text, kind) { return h('span', { class: 'badge ' + (kind || '') }, text); },
+    badge(text, kind) { if (typeof text === 'boolean') text = text ? '✓' : '—'; return text === '' || text == null ? '' : h('span', { class: 'badge ' + (kind || '') }, text); },
     button(label, onClick, kind) { return h('button', { type: 'button', class: 'btn ' + (kind || ''), onClick }, label); },
     tabs(labels, active, onPick) {
       return h('div', { class: 'tabs' }, [...new Set(labels ?? [])].map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
