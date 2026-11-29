@@ -15,6 +15,7 @@ import httpx
 from fastapi.responses import StreamingResponse
 
 import checkpoint
+import panel_revise
 import spec_contract
 import tier0_edit
 
@@ -57,17 +58,42 @@ def last_workspace_id(history: str) -> str:
 def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | None:
     if not has_file and (resumed := checkpoint.fastpath(prompt, history)) is not None:
         return resumed
-    ws_id = "" if has_file or not is_revision(prompt) else last_workspace_id(history)
+    ws_id = "" if has_file else last_workspace_id(history)
     if not ws_id:
         return None
     import workspace_builder as wb
 
     try:
-        if not wb.safe_workspace_dir(ws_id).is_dir():
+        ws_dir = wb.safe_workspace_dir(ws_id)
+        if not ws_dir.is_dir():
             return None
+        panel = panel_revise.is_panel(ws_dir)
     except (ValueError, OSError):
         return None
+    if panel and panel_revise.is_complaint(prompt) and not tier0_edit.parse(prompt):
+        return StreamingResponse(_panel_stream(ws_id, prompt.strip()), media_type="text/event-stream")
+    if not is_revision(prompt):
+        return None
     return StreamingResponse(_stream(ws_id, prompt), media_type="text/event-stream")
+
+
+async def _panel_stream(ws_id: str, prompt: str):
+    """A multi-screen app: the screens concerned are rewritten and checked, and the answer says what happened."""
+    import assistant_stream_fastpaths as fp
+    import workspace_builder as wb
+
+    yield fp.sse_event({"type": "token", "content": "Mevcut projede istediğin değişiklik yapılıyor...\n"})
+    try:
+        async for evt in panel_revise.stream(ws_id, prompt):
+            if evt["type"] == "status":
+                yield fp.sse_event({"type": "token", "content": f"\n{evt['message']}\n"})
+                continue
+            verdict = "Değişiklik uygulandı" if evt["applied"] else "Değişiklik UYGULANAMADI"
+            yield fp.sse_event({"type": "token", "content": "\n" + "".join(f"- {line}\n" for line in evt["lines"]) + f"\n**{verdict}.** Önizlemeden bak; beğenmediğin yeri söylemen yeterli.\n"})
+            yield fp.sse_event(fp._attach_workspace_flags(wb, evt["workspace"], evt["tree"]))
+        yield fp.sse_event({"type": "done", "model": "panel-revizyon", "task_type": "proje"})
+    except (httpx.HTTPError, subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        yield fp.sse_event({"type": "error", "content": str(exc)})
 
 
 def _page_errors(ws_id: str, prompt: str) -> list[str]:
