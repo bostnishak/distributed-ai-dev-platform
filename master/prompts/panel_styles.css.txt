@@ -12,7 +12,7 @@ main{flex:1;padding:16px;min-width:0}
 section{display:flex;flex-direction:column;gap:12px;min-width:0}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
 .row>*{flex:1 1 220px;min-width:0}
-.row>.btn{flex:0 0 auto}
+.row>.btn,.row>.badge{flex:0 0 auto;align-self:center}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;min-width:0}
 .card h3{margin:0 0 10px;font-size:15px}

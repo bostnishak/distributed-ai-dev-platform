@@ -100,7 +100,7 @@
       return node;
     },
     alert(text) { ui.toast(text); },
-    confirm(text, onYes) { const close = ui.modal(text, ui.button('Onayla', () => { close(); onYes(); })); },
+    confirm(text, onYes) { const close = ui.modal(text, ui.button('Onayla', () => { close(); if (typeof onYes === 'function') { onYes(); ui.save(); } else ui.toast('Onaylandı'); })); },
     chart(type, labels, datasets, height = 240) {
       // forgiving about the shapes models often pass: {labels, datasets}, a plain number list, or one dataset object
       if (labels && !Array.isArray(labels)) { height = typeof datasets === 'number' ? datasets : height; datasets = labels.datasets; labels = labels.labels; }
@@ -194,6 +194,8 @@
     if (focus >= 0 && fields()[focus]) fields()[focus].focus();
     drawing = false;
   }
+
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal').forEach(m => m.remove()); });
 
   window.addEventListener('DOMContentLoaded', () => {
     let saved = null;

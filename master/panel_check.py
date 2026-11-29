@@ -32,7 +32,7 @@ def _visit(ws_dir: Path, act: Any) -> list[str]:
                 page = browser.new_page(viewport={"width": 1366, "height": 800})
                 errors: list[str] = []
                 page.on("pageerror", lambda e: errors.append(str(e)[:200]))
-                page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" else None)
+                page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" and "Failed to load resource" not in m.text else None)  # a missing picture is not a code error
                 page.on("dialog", lambda d: d.accept())
                 page.goto((ws_dir / "index.html").resolve().as_uri())
                 page.wait_for_timeout(500)

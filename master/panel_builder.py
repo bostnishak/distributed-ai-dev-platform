@@ -11,6 +11,8 @@ import html
 import logging
 import os
 import re
+import shutil
+import subprocess
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,7 +26,7 @@ from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
-_STUB_RE = re.compile(r"buraya|burada olacak|eklenecek|\bTODO\b|//\s*(?:diğer|\.\.\.)|/\*\s*\.\.\.|=>\s*\{\s*(?:/\*[^*]*\*/\s*|//[^\n]*\s*)?\}", re.IGNORECASE)
+_STUB_RE = re.compile(r"(?://|/\*)[^\n]*(?:buraya|burada olacak|eklenecek|TODO|diğer|\.\.\.)|=>\s*\{\s*(?:/\*[^*]*\*/\s*|//[^\n]*\s*)?\}", re.IGNORECASE)
 _ATTEMPTS = 4
 # measured on an 8 GB card: qwen3.5:9b stays fully on the GPU, writes a screen in about 40 s and fills far more of it
 # than qwen2.5-coder:7b did; the 14B spills to the CPU and made one project take 46 minutes
@@ -169,12 +171,26 @@ def _is_broken(problem: str) -> bool:
 _FALLBACK = """App.screen(__INDEX__, (root, ui) => {
   const lists = Object.entries(ui.state).filter(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object').slice(0, 2);
   for (const [name, rows] of lists) {
-    const keys = Object.keys(rows[0]).filter(k => k !== 'id' && typeof rows[0][k] !== 'object').slice(0, 5);
+    const keys = Object.keys(rows[0]).filter(k => k !== 'id' && typeof rows[0][k] !== 'object' && !String(rows[0][k]).startsWith('http')).slice(0, 5);
     root.append(ui.card(name, ui.table({ columns: keys.map(k => ({ key: k, label: k })), rows,
       actions: [{ label: 'Ayrıntı', onClick: r => ui.modal(String(r[keys[0]]), ...keys.map(k => ui.h('p', null, k + ': ' + r[k]))) }] })));
   }
 });
 """
+
+
+def _syntax_line(path: Path) -> str:
+    """The browser only says "Unexpected token"; node also shows the line, which the model needs to fix it."""
+    node = shutil.which("node")
+    if not node:
+        return ""
+    try:
+        done = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, check=False)  # noqa: S603, RUF100  # own file
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _log.warning("sözdizimi denetimi yapılamadı: %s", exc)
+        return ""
+    lines = done.stderr.split("\n")
+    return "Sözdizimi hatasının yeri:\n" + "\n".join(lines[1:3]) if done.returncode and len(lines) > 2 else ""
 
 
 async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generate: Any, last: Any = None) -> list[str]:
@@ -193,10 +209,16 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, data: str, generat
             best, best_problems = code, problems
         if not problems:
             break
+        if place := _syntax_line(path):
+            problems = [*problems, place]
+        if attempt == _ATTEMPTS - 2:  # still failing: a fresh, simpler try instead of patching the same code again
+            ask = f"{_screen_ask(spec, index, data, schema)}\nÖnceki denemeler şu yüzden reddedildi: {'; '.join(problems)[:500]}\nBu kez daha kısa ve sade yaz."
+            continue
         ask = f"{_screen_ask(spec, index, data, schema)}\n\nÖnceki denemen şöyle bitti:\n```js\n{code[:6000]}\n```\nTarayıcıda görülen sorunlar:\n- " + "\n- ".join(problems) + "\nSorunları gidererek ekranın tamamını yeniden yaz."
     if any(_is_broken(p) for p in best_problems):  # never hand over a blank or crashing screen
         best = _FALLBACK.replace("__INDEX__", str(index))
-        best_problems = [f"ekran yazılamadı, yerine yalnız veri tablosu kondu ({best_problems[0][:120]})"]
+        reason = next(p for p in best_problems if _is_broken(p))
+        best_problems = [f"ekran yazılamadı, yerine yalnız veri tablosu kondu ({reason[:160]})"]
     path.write_text(best, encoding="utf-8")
     return best_problems
 
