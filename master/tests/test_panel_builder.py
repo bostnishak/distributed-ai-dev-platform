@@ -328,3 +328,16 @@ def test_a_screens_own_menu_does_not_join_the_apps_menu(tmp_path, monkeypatch):
         page.goto((tmp_path / "index.html").as_uri())
         assert page.locator("nav button").count() == len(panel_builder.parse(_prompt(_SET["projects"][0])).screens)
         browser.close()
+
+
+def test_screen_code_returned_as_data_is_sent_back(tmp_path, monkeypatch):
+    spec = _app(tmp_path, monkeypatch, [])
+    monkeypatch.setattr(panel_builder.panel_check, "data", lambda _ws: [])
+    answers, asked = iter(["```js\nApp.screen(0, (root, ui) => {});\n```", "```js\n" + _DATA + "\n```"]), []
+
+    async def generate(ask: str) -> str:
+        asked.append(ask)
+        return next(answers)
+
+    assert asyncio.run(panel_builder._write_data(tmp_path, spec, generate)).startswith("App.data")
+    assert "veri yerine ekran kodu" in asked[1]

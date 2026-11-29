@@ -281,12 +281,14 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, generate: Any, las
 
 
 async def _write_data(ws_dir: Path, spec: Spec, generate: Any, last: Any = None) -> str:
+    """`generate` and `last` are asked with the data-only instructions."""
     path = ws_dir / "js" / "data.js"
     ask, best = _data_ask(spec), ""
     for attempt in range(_ATTEMPTS):
         data = _finished(await (last if last and attempt else generate)(ask), spec)
         path.write_text(data, encoding="utf-8")
-        problems = await asyncio.to_thread(panel_check.data, ws_dir)
+        problems = (["veri yerine ekran kodu yazdın: yalnız App.data = { ... }; yaz"] if re.search(r"App\.screen|\bui\.|=>", data)
+                    else await asyncio.to_thread(panel_check.data, ws_dir))
         if not problems or (spec.deadline and attempt and spec.deadline - time.monotonic() < len(spec.screens) * _ATTEMPT_S):
             return data
         if all("kayıt" in p for p in problems) and len(data) > len(best):
@@ -340,8 +342,11 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     async def repair(ask: str) -> str:
         return await wb._ollama_generate(await wb.pick_coder_model(REPAIR_MODEL), system, ask, num_predict=6000, temperature=0.3)
 
+    async def records(ask: str) -> str:
+        return await wb._ollama_generate(model, load_prompt("panel_data_system.txt"), ask, num_predict=5000, temperature=0.3)
+
     yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
-    await _write_data(ws_dir, spec, generate, repair)
+    await _write_data(ws_dir, spec, records)
     warnings: list[str] = []
     for index, (name, _text) in enumerate(spec.screens):
         yield {"type": "status", "message": f"Ekran {index + 1}/{len(spec.screens)} yazılıyor ve tarayıcıda deneniyor: {name}"}
