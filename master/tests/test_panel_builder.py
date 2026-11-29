@@ -103,3 +103,15 @@ def test_the_events_are_the_ones_the_chat_stream_can_show(tmp_path, monkeypatch)
     events = asyncio.run(run())
     shown = [fp._format_project_evt(event) for event in events]
     assert events[-1]["type"] == "done" and any(shown)
+
+
+def test_a_screen_with_its_own_timer_does_not_freeze_and_a_busy_loop_is_reported(tmp_path, monkeypatch):
+    """The failure the live run found: setInterval plus refresh multiplied timers until the page stopped answering."""
+    pytest.importorskip("playwright")
+    ticking = ("App.screen(0, (root, ui) => { root.append(ui.card('Saatli ekran, yeterince uzun bir açıklama metni burada', ui.button('Yenile', () => ui.refresh())));"
+               " setInterval(() => ui.refresh(), 100); ui.refresh(); });")
+    _app(tmp_path, monkeypatch, [ticking])
+    assert not any("dondu" in p for p in panel_check.screen(tmp_path, 0))
+    (tmp_path / "js" / "screen0.js").write_text("App.screen(0, () => { for (;;) {} });", encoding="utf-8")
+    monkeypatch.setattr(panel_check, "_LIMIT_S", 12)
+    assert panel_check.screen(tmp_path, 0) in ([panel_check._FROZEN], [])

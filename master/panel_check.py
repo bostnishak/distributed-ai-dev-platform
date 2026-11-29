@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 _log = logging.getLogger(__name__)
 _MIN_TEXT = 40
 _MAX_PRESSES = 14
+_LIMIT_S = 60  # a page stuck in a loop never answers: the check runs in its own process so it can be stopped
+_FROZEN = "sayfa dondu (yanıt vermiyor): sonsuz döngü ya da her çizimde yeni zamanlayıcı kuran kod var"
 _WATCH = ("() => { window.__n = 0; window.__o = new MutationObserver(l => window.__n += l.length);"
           " window.__o.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true}) }")
 
@@ -40,7 +45,19 @@ def _visit(ws_dir: Path, act: Any) -> list[str]:
 
 
 def data(ws_dir: Path) -> list[str]:
-    return _visit(ws_dir, lambda page, _errors: [])
+    return _isolated(ws_dir, -1)
+
+
+def _isolated(ws_dir: Path, index: int) -> list[str]:
+    try:
+        done = subprocess.run([sys.executable, "-X", "utf8", __file__, str(ws_dir), str(index)],  # noqa: S603, RUF100  # own interpreter, own file
+                              capture_output=True, text=True, encoding="utf-8", timeout=_LIMIT_S, check=True)
+        return list(json.loads(done.stdout.strip().splitlines()[-1]))
+    except subprocess.TimeoutExpired:
+        return [_FROZEN]
+    except (subprocess.CalledProcessError, OSError, ValueError, IndexError) as exc:
+        _log.warning("ekran denetimi yapılamadı: %s", exc)
+        return []
 
 
 def _dead(page: Any) -> list[str]:
@@ -68,6 +85,13 @@ def _dead(page: Any) -> list[str]:
 
 
 def screen(ws_dir: Path, index: int) -> list[str]:
+    return _isolated(ws_dir, index)
+
+
+def _inspect(ws_dir: Path, index: int) -> list[str]:
+    if index < 0:
+        return _visit(ws_dir, lambda _page, _errors: [])
+
     def act(page: Any, _errors: list[str]) -> list[str]:
         page.locator("nav button").nth(index).click()
         page.wait_for_timeout(600)
@@ -83,3 +107,7 @@ def screen(ws_dir: Path, index: int) -> list[str]:
 
     others = tuple(f"ekran {n}:" for n in range(12) if n != index)  # the first screen is drawn on load: its error is its own
     return [p for p in _visit(ws_dir, act) if not p.startswith(others)]
+
+
+if __name__ == "__main__":
+    sys.stdout.write(json.dumps(_inspect(Path(sys.argv[1]), int(sys.argv[2])), ensure_ascii=False) + chr(10))

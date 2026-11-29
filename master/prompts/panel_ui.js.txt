@@ -4,6 +4,11 @@
   const screens = [];
   const timers = [];
   let current = 0;
+  const views = {};  // search text and sort order of each table survive a redraw
+  let tableNo = 0;
+  // a screen's own timers are cleared on every redraw; otherwise each redraw adds one more and the page freezes
+  const nativeInterval = window.setInterval.bind(window);
+  window.setInterval = (fn, ms, ...rest) => { const id = nativeInterval(fn, Math.max(250, ms || 0), ...rest); timers.push(id); return id; };
 
   const App = {
     data: {},
@@ -31,7 +36,7 @@
     local: {},
     save() { try { localStorage.setItem(KEY, JSON.stringify(ui.state)); } catch (e) { console.warn(e); } },
     refresh() { draw(current); },
-    every(ms, fn) { timers.push(setInterval(fn, ms)); },
+    every(ms, fn) { setInterval(fn, ms); },
     money(n) { return Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' ₺'; },
     card(title, ...children) { return h('div', { class: 'card' }, title ? h('h3', null, title) : null, ...children); },
     row(...children) { return h('div', { class: 'row' }, ...children); },
@@ -46,20 +51,20 @@
       return h('div', { class: 'tabs' }, labels.map(label => h('button', { type: 'button', class: 'tab' + (label === active ? ' active' : ''), onClick: () => onPick(label) }, label)));
     },
     table({ columns, rows, actions, search = true }) {
-      let sort = null, ascending = true, query = '';
+      const view = views[`${current}:${tableNo++}`] ||= { sort: null, ascending: true, query: '' };
       const body = h('tbody');
       const fill = () => {
-        let list = (rows || []).filter(r => !query || Object.values(r).join(' ').toLocaleLowerCase('tr').includes(query));
-        if (sort) list = [...list].sort((a, b) => (typeof a[sort] === 'number' ? a[sort] - b[sort] : String(a[sort]).localeCompare(String(b[sort]), 'tr')) * (ascending ? 1 : -1));
+        let list = (rows || []).filter(r => !view.query || Object.values(r).join(' ').toLocaleLowerCase('tr').includes(view.query));
+        if (view.sort) list = [...list].sort((a, b) => (typeof a[view.sort] === 'number' ? a[view.sort] - b[view.sort] : String(a[view.sort]).localeCompare(String(b[view.sort]), 'tr')) * (view.ascending ? 1 : -1));
         body.replaceChildren(...list.map(row => h('tr', null,
           columns.map(c => h('td', null, c.format ? c.format(row[c.key], row) : row[c.key])),
           actions ? h('td', { class: 'actions' }, actions.map(a => ui.button(typeof a.label === 'function' ? a.label(row) : a.label, () => a.onClick(row), 'small'))) : null)));
         if (!list.length) body.append(h('tr', null, h('td', { colspan: columns.length + 1 }, 'Kayıt yok')));
       };
-      const head = h('tr', null, columns.map(c => h('th', { onClick: () => { ascending = sort === c.key ? !ascending : true; sort = c.key; fill(); } }, c.label + ' ↕')), actions ? h('th', null, 'İşlem') : null);
+      const head = h('tr', null, columns.map(c => h('th', { onClick: () => { view.ascending = view.sort === c.key ? !view.ascending : true; view.sort = c.key; fill(); } }, c.label + ' ↕')), actions ? h('th', null, 'İşlem') : null);
       fill();
       return h('div', { class: 'table-wrap' },
-        search ? h('input', { type: 'search', placeholder: 'Ara...', onInput: e => { query = e.target.value.toLocaleLowerCase('tr'); fill(); } }) : null,
+        search ? h('input', { type: 'search', placeholder: 'Ara...', value: view.query, onInput: e => { view.query = e.target.value.toLocaleLowerCase('tr'); fill(); } }) : null,
         h('div', { class: 'scroll' }, h('table', null, h('thead', null, head), body)));
     },
     form(fields, submitLabel, onSubmit) {
@@ -120,8 +125,15 @@
   };
   App.ui = ui;
 
+  let drawing = false;
   function draw(index) {
+    if (drawing) return;  // a screen that calls refresh while it is being drawn
+    drawing = true;
+    const fields = () => [...document.querySelectorAll('main > section:not([hidden]) input, main > section:not([hidden]) select, main > section:not([hidden]) textarea')];
+    const before = index === current ? fields() : [];
+    const typed = before.map(f => f.value), focus = before.indexOf(document.activeElement);
     current = index;
+    tableNo = 0;
     timers.splice(0).forEach(clearInterval);
     document.querySelectorAll('nav button').forEach((b, i) => b.classList.toggle('active', i === index));
     document.querySelectorAll('main > section').forEach((section, i) => {
@@ -135,6 +147,9 @@
         section.append(h('p', { class: 'error' }, 'Bu ekran çizilemedi: ' + error.message));
       }
     });
+    fields().forEach((field, i) => { if (typed[i] && !['checkbox', 'radio', 'range', 'file'].includes(field.type)) field.value = typed[i]; });
+    if (focus >= 0 && fields()[focus]) fields()[focus].focus();
+    drawing = false;
   }
 
   window.addEventListener('DOMContentLoaded', () => {
