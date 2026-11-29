@@ -3,6 +3,20 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Kod üretimi (2026-11-29/30)
+
+### Eklendi
+- **Çok sayfalı uygulamalar:** hazır kabuk ve parçalar; her ekran tarayıcıda denenir ve onarılır.
+- **Kısa istekten üretim:** sayfalar araştırılıp planlanır; istekteki süre sınırına uyulur.
+- **Geliştir:** gündelik cümlelerle ekran değiştirme, renk ve yeni sayfa; görünür değişiklik yoksa söylenir.
+- **Backend:** Python, Node.js, Go, Java, Rust, C#; kara kutu testleriyle Docker içinde doğrulama.
+- **Simgeler:** emoji yerine çizgi simge ve sembol; emoji yalnız istenirse.
+
+### Düzeltildi
+- Kod yazımında tekrar ve varlık cezaları kapatıldı (kapanış parantezleri atlanıyordu).
+
+Ölçülen yetenekler ve sınırlar: [docs/uretim-yetenekleri.md](docs/uretim-yetenekleri.md).
+
 ## [Yayınlanmamış] - v5.0 aşama 9–16
 
 ### Eklendi
