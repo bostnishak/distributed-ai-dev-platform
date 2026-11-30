@@ -34,13 +34,19 @@ _SERVER_GROWTH_MIB = 30
 _log = logging.getLogger(__name__)
 
 
+_REFUSED_RE = re.compile(r"yazılamaz|geçersiz|izin verilmiyor|kabul edilmiyor|not allowed|invalid", re.IGNORECASE)
+
+
 def _double_submit(session: probe.Session, _url: str) -> Outcome:
     if not probe.usable(session.page):
         return None, "kayıt ekleyen alan yok"
+    probe.add(session.page, "tek-tık-17")
+    session.page.wait_for_timeout(700)
+    once = max(probe.shown(session.page, "tek-tık-17"), 1)  # how often one record's text appears
     probe.add(session.page, "üçlü-tık-41", clicks=3)
     session.page.wait_for_timeout(700)
     count = probe.shown(session.page, "üçlü-tık-41")
-    return count <= 1, "" if count <= 1 else f"üç hızlı tıklama {count} kayıt oluşturdu"
+    return count <= once, "" if count <= once else f"üç hızlı tıklama {count // once} kayıt oluşturdu"
 
 
 def _concurrent_writes(session: probe.Session, url: str) -> Outcome:
@@ -170,6 +176,8 @@ def _hostile_text(session: probe.Session, _url: str) -> Outcome:
     probe.add(session.page, _HOSTILE)
     if session.page.evaluate("window.__xss === 1"):
         return False, "girilen metin HTML olarak çalıştı (XSS)"
+    if not probe.shown(session.page, "<img src=x") and not session.errors and _REFUSED_RE.search(session.page.inner_text("body")):
+        return True, "girdi iletiyle reddedildi"
     literal = probe.shown(session.page, "<img src=x") and probe.shown(session.page, "🎉") and probe.shown(session.page, "مرحبا")
     return bool(literal) and not session.errors, "" if literal and not session.errors else "özel karakterli kayıt aynen görünmüyor"
 

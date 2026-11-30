@@ -70,9 +70,13 @@ def adder(page: Any) -> Any:
     return req_checks._adder(page)
 
 
+_CONTACT_FORM = "b => { const f = b.closest('form'); return !!(f && f.querySelector('textarea') && f.querySelector('input[type=email]')); }"
+
+
 def usable(page: Any) -> bool:
-    """The page has something that adds a record from a text field."""
-    return text_field(page) is not None and adder(page) is not None
+    """The page has something that adds a record from a text field; a contact form sends a message, it adds nothing."""
+    button = adder(page)
+    return text_field(page) is not None and button is not None and not button.evaluate(_CONTACT_FORM)
 
 
 def fill(page: Any, text: str, number: str = "3") -> None:

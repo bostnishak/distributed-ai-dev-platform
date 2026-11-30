@@ -33,6 +33,7 @@ import file_app
 import game_templates
 import glass_box
 import json_repair
+import landing_page
 import ledger
 import panel_builder
 import panel_plan
@@ -276,12 +277,23 @@ def _with_plan(done: dict[str, Any], contract: Any) -> dict[str, Any]:
     return {**done, "warnings": [*done.get("warnings", []), *plan_matrix.write(ws_built, contract.model_dump(), wb.list_relative_files(ws_built))]}
 
 
+async def _shipped(prompt: str, project_type: str, model_override: str | None) -> AsyncIterator[dict[str, Any]] | None:
+    """The events of a build the platform has a tested template for, else None."""
+    import workspace_builder as wb
+
+    if project_type in ("auto", "web", "game") and game_templates.wants(prompt):
+        return game_templates.stream_generate(security_scan.redact(prompt))
+    if project_type in ("auto", "web") and landing_page.wants(prompt):
+        return landing_page.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    return None
+
+
 async def stream_generate(prompt: str, project_type: str = "auto", model_override: str | None = None) -> AsyncIterator[dict[str, Any]]:
     """Drop-in replacement for workspace_builder.stream_generate_project; several named screens are built one at a time."""
     import workspace_builder as wb
 
-    if project_type in ("auto", "web", "game") and game_templates.wants(prompt):
-        events = game_templates.stream_generate(security_scan.redact(prompt))
+    if (shipped := await _shipped(prompt, project_type, model_override)) is not None:
+        events = shipped
     elif exam_calc.wants(prompt):
         events = exam_calc.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif project_type in ("auto", "web") and device_app.wants(prompt):

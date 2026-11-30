@@ -1,0 +1,35 @@
+:root { --ink: #1f2937; --muted: #6b7280; --paper: #fffdf9; --card: #ffffff; --main: #7c2d12; --line: #e7e0d6; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--paper); color: var(--ink); line-height: 1.5; }
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+header strong { font-size: 18px; }
+nav { display: flex; gap: 16px; }
+nav a { color: var(--ink); text-decoration: none; font-weight: 600; }
+#menu-toggle { display: none; }
+section { max-width: 960px; margin: 0 auto; padding: 48px 16px; }
+.hero { text-align: center; }
+.hero h1 { font-size: 40px; margin: 0 0 8px; }
+.hero p { color: var(--muted); font-size: 18px; margin: 0 0 24px; }
+.button, button { display: inline-block; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--main); color: #ffffff; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.filters button { background: #f3ede4; color: var(--ink); }
+.filters button.active { background: var(--main); color: #ffffff; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.card h3 { margin: 0 0 4px; font-size: 18px; }
+.card p { margin: 0 0 8px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+form { display: grid; gap: 12px; max-width: 480px; }
+label { display: grid; gap: 4px; font-weight: 600; }
+input, textarea { padding: 8px; border: 1px solid #d6cfc4; border-radius: 8px; font: inherit; }
+.error { color: #b91c1c; }
+.ok { color: #166534; }
+footer { text-align: center; padding: 24px 16px; color: var(--muted); border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  #menu-toggle { display: inline-block; }
+  nav { display: none; width: 100%; flex-direction: column; gap: 8px; }
+  nav.open { display: flex; }
+  .hero h1 { font-size: 28px; }
+}

@@ -21,6 +21,7 @@
   const choice = o => (o && typeof o === 'object' ? [o.value ?? o.id ?? o.label, o.label ?? o.ad ?? o.name ?? o.title ?? o.id] : [o, o]);
   const option = o => h('option', { value: choice(o)[0] }, choice(o)[1]);
 
+  let lastSent = { values: '', at: 0 };
   // what no record can hold, whatever the screen's own code checks
   function wrong(fields, values) {
     for (const f of fields) {
@@ -172,7 +173,10 @@
       const node = h('form', { class: 'form', onSubmit: e => {
         e.preventDefault();
         const values = Object.fromEntries(inputs.map((input, i) => [fields[i].name, fields[i].type === 'number' ? Number(input.value) : input.value]));
+        const sent = JSON.stringify(values);
+        if (sent === lastSent.values && Date.now() - lastSent.at < 1500) return;  // the same press, twice
         const problem = wrong(fields, values) || onSubmit(values);
+        if (!problem) lastSent = { values: sent, at: Date.now() };
         if (typeof problem === 'string' && problem) { error.textContent = problem; ui.toast(problem); return; }
         ui.save(); ui.refresh(); ui.toast('Kaydedildi');
       } }, fields.map((f, i) => h('label', null, f.label, inputs[i])), h('button', { type: 'submit', class: 'btn' }, submitLabel), error);

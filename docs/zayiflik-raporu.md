@@ -3,11 +3,43 @@
 Tarih: 30 Kasım 2026. Dal: `ishak/zayif-noktalar` (commit edilmemiş hâl). Ortam: Windows 11, RTX 4060 8 GB, yerel Ollama modelleri.
 
 Yöntem: platforma bozmaya çalışan bir kullanıcı gibi davranıldı. Her madde canlıda ya da kodun karar fonksiyonu
-çağrılarak **gözlendi**; tahmin yoktur. Aynı kök nedenden çıkan cümle örnekleri tek madde sayıldı. Hiçbir bulgu
-henüz düzeltilmedi. Tek denemeye dayanan model davranışları her seferinde aynı çıkmayabilir.
+çağrılarak **gözlendi**; tahmin yoktur. Aynı kök nedenden çıkan cümle örnekleri tek madde sayıldı. Tarama sırasında hiçbir bulgu
+düzeltilmemişti; son durum için bir sonraki bölüme bakın. Tek denemeye dayanan model davranışları her seferinde aynı çıkmayabilir.
 
 Derece: **K** kritik (veri sızar, silinir ya da kesin yanlış sonuç "doğru" diye verilir), **Y** yüksek (iş yapılamaz ya da
 yanlış yapılır), **O** orta.
+
+## Düzeltme durumu (1 Aralık 2026)
+
+Aşağıdaki listede maddelerin **eski** davranışı anlatılır. Bu bölüm son durumu verir. Düzeltmeler `ishak/zayif-noktalar`
+dalında, yereldedir (gönderilmedi). "Canlıda" = çalışan platforma aynı istek yeniden gönderildi; "testle" = gerçek tarayıcı,
+Docker ya da birim testiyle doğrulandı, sohbetten aynı istek tekrarlanmadı.
+
+| Maddeler | Durum |
+|---|---|
+| 1–12 (sızıntı) | Düzeldi, canlıda |
+| 13–42 (komut anlama) | Düzeldi, canlıda ve testle |
+| 44–46, 49–68 (sohbet, dosya, hesap) | Düzeldi, canlıda ve testle (47, 48 aşağıda) |
+| 69–77, 79–80, 82–88 (belge, görsel) | Düzeldi, canlıda ve testle |
+| 90–104 (üretilen servisler) | Düzeldi; altı dilde saldırı betikleriyle |
+| 106, 108–112, 115–121 | Düzeldi, canlıda ve testle |
+
+### Kısmen düzelenler ve sınırlar
+
+| # | Son durum |
+|---|---|
+| 43 | Yüzde ve oran soruları ~10 sn. Kombinasyon soruları hâlâ ~100 sn (doğru cevap veriyor). |
+| 47 | Model yine yanlış kod yazabilir; artık kod denenip "testten geçmedi" deniyor. Test de model tarafından yazıldığı için yanılabilir; bu söyleniyor. |
+| 48 | "Sadece kod" talimatı modele veriliyor; model bazen yine örnek ekliyor. |
+| 78 | Uydurma rakam yazılmıyor (0 bırakılıyor); tablonun satır/sütun düzenini model seçtiği için tuhaf olabiliyor. |
+| 81 | Rakamlar doğrulanamıyor; belgenin altında bu açıkça yazıyor. |
+| 89 | Belirli nesne (kedi vb.) çizilemiyor: kurulu görsel motorunun sınırı, açıkça söyleniyor. |
+| 105 | Platformun form bileşeni eksi sayı, 1900 tarihi, "abc" telefon ve HTML'yi reddediyor; modelin elle yazdığı form alanları denetlenmiyor. |
+| 107, 113, 114 | Yılan oyunu, mağaza sepeti ve tanıtım sitesi platform şablonundan (13–150 sn, çalışıyor). Şablonu olmayan oyun ve siteleri model yazıyor; bozuk çıkabiliyor, bu durumda "ÇALIŞMIYOR" deniyor. |
+| 122, 129 | Süre kısaldı ama model yazan üretimler hâlâ 3–10 dakika (8 GB ekran kartı). |
+| 123–126 | Gerçek zamanlı ağ, Android/iOS uygulaması ve arka planda hatırlatma kurulamıyor; kurulmadan önce ve sonra söyleniyor. |
+| 127 | Mobil istekte model ekranların bir kısmını hâlâ yazamıyor; yerine platform ekranı konuyor ve söyleniyor. |
+| 128 | 3B oyun baştan reddediliyor, 2B öneriliyor. |
 
 ## A. Güvenlik ve gizlilik
 

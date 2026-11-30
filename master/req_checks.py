@@ -17,7 +17,7 @@ from req_ledger import Req
 
 Verdict = tuple["bool | None", str]
 _PROBE = "deneme-7Q"
-_ADD_RE = re.compile(r"ekle|kaydet|oluştur|add|save|create", re.IGNORECASE)
+_ADD_RE = re.compile(r"(?<![^\W\d_])(?:ekle|kaydet|oluştur|add\b|save|create)", re.IGNORECASE)  # "İçecekler" holds "ekle" and adds nothing
 _FILTER_RE = re.compile(r"tümü|hepsi|\ball\b|aktif|biten|tamamlanan|bekleyen|filtre|filter", re.IGNORECASE)
 _BOUND_JS = ("(() => { const add = EventTarget.prototype.addEventListener; window.__bound = new WeakSet();"
              " EventTarget.prototype.addEventListener = function (type, ...rest) { if (type === 'click') window.__bound.add(this); return add.call(this, type, ...rest); }; })()")

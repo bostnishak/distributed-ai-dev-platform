@@ -1,0 +1,33 @@
+(() => {
+  const nav = document.getElementById('nav');
+  const toggle = document.getElementById('menu-toggle');
+  toggle.addEventListener('click', () => {
+    const open = nav.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  nav.querySelectorAll('a').forEach(link => link.addEventListener('click', () => { nav.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); }));
+
+  const filters = document.querySelectorAll('[data-filter]');
+  filters.forEach(button => button.addEventListener('click', () => {
+    filters.forEach(other => other.classList.toggle('active', other === button));
+    document.querySelectorAll('[data-category]').forEach(card => {
+      card.hidden = button.dataset.filter !== '' && card.dataset.category !== button.dataset.filter;
+    });
+  }));
+
+  const form = document.getElementById('contact-form');
+  const said = document.getElementById('form-status');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = form.elements.name.value.trim();
+    const email = form.elements.email.value.trim();
+    const message = form.elements.message.value.trim();
+    let problem = '';
+    if (name.length < 2) problem = 'Adını yaz.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problem = 'Geçerli bir e-posta yaz.';
+    else if (message.length < 5) problem = 'Mesajın çok kısa.';
+    said.className = problem ? 'error' : 'ok';
+    said.textContent = problem || 'Teşekkürler, mesajın hazır. Not: bu sayfa henüz bir sunucuya göndermiyor.';
+    if (!problem) form.reset();
+  });
+})();
