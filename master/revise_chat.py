@@ -23,6 +23,7 @@ import checkpoint
 import device_app
 import exam_calc
 import file_app
+import game_templates
 import github_flow
 import host_gate
 import panel_revise
@@ -72,6 +73,8 @@ def last_workspace_id(history: str) -> str:
 
 def _specialised(ws_id: str, ws_dir, prompt: str) -> StreamingResponse | None:
     """Projects with their own way of being changed: exam calculators, file apps and backend services."""
+    if (ws_dir / "game.js").is_file() and (said := game_templates.revise(ws_dir, prompt)):
+        return chat_stream.reply(_say(f"**Değişiklik uygulandı.** {said}\n\nÖnizlemeden dene.\n"), "oyun-ayari", "proje")
     if reply := service_revise.no_other_language(ws_dir, prompt):
         return chat_stream.reply(_say(reply), "dil", "proje")
     if (ws_dir / "exam.json").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt) or re.search(r"\d+\s*soru|yanlış", prompt)):

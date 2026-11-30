@@ -11,6 +11,14 @@ const memory = (w) => {
   const store = { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); }, removeItem: (k) => { delete data[k]; }, clear: () => { data = {}; } };
   for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(w, name, { configurable: true, value: store });
   w.confirm = () => true; w.alert = () => {};
+  // jsdom draws nothing: a drawing context that accepts every call, so that a canvas page is judged by its code
+  const ctx = new Proxy({}, {
+    get: (target, key) => (key in target ? target[key] : (...args) => (key === 'measureText' ? { width: 0 }
+      : String(key).startsWith('create') ? { addColorStop() {} } : key === 'getImageData' ? { data: new Uint8ClampedArray(4) } : undefined)),
+    set: (target, key, value) => { target[key] = value; return true; },
+  });
+  w.HTMLCanvasElement.prototype.getContext = function getContext() { ctx.canvas = this; return ctx; };
+  w.HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
 };
 const html = fs.readFileSync('/sandbox/index.html', 'utf8');
 if (/class="hl-(tag|attr|str|kw|num|comment)"/.test(html)) errors.push('Kaynak dosyada editor renklendirme etiketleri (class="hl-...") var; saf kaynak kodu yaz.');

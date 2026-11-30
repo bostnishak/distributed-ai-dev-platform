@@ -26,11 +26,22 @@ function findInput(d, target) {
   return inputs.find((el) => labelsOf(el).includes(want) || labelFor(d, el) === want) || inputs.find((el) => want.length > 2 && (labelsOf(el).some((l) => l.includes(want)) || labelFor(d, el).includes(want)));
 }
 
+function canvas(w) {
+  // jsdom draws nothing: a drawing context that accepts every call, so that a canvas page is judged by its code
+  const ctx = new Proxy({}, {
+    get: (target, key) => (key in target ? target[key] : (...args) => (key === 'measureText' ? { width: 0 }
+      : String(key).startsWith('create') ? { addColorStop() {} } : key === 'getImageData' ? { data: new Uint8ClampedArray(4) } : undefined)),
+    set: (target, key, value) => { target[key] = value; return true; },
+  });
+  w.HTMLCanvasElement.prototype.getContext = function getContext() { ctx.canvas = this; return ctx; };
+  w.HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
+}
+
 async function runTest(t) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.message || e).slice(0, 100)));
-  const dom = await JSDOM.fromFile('/sandbox/index.html', { runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc, url: 'file:///sandbox/index.html' });
+  const dom = await JSDOM.fromFile('/sandbox/index.html', { runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc, url: 'file:///sandbox/index.html', beforeParse: canvas });
   const w = dom.window, d = w.document;
   w.alert = () => {}; w.confirm = () => true; w.prompt = () => '1';
   await wait(600);

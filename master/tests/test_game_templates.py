@@ -41,3 +41,24 @@ def test_the_game_plays(tmp_path):
         page.click("#again")
         assert "sürüyor" in page.inner_text("#status") and page.inner_text("#score") == "0" and not errors
         browser.close()
+
+
+def test_a_speed_request_is_applied_without_a_model(tmp_path):
+    (tmp_path / "game.js").write_text(load_prompt("game_snake.js.txt"), encoding="utf-8")
+    said = game_templates.revise(tmp_path, "yılan biraz daha hızlansın her yem yediğinde ve duraklatma tuşu ekle")
+    assert "Duraklatma zaten var" in said and "const STEP_MS = 10;" in (tmp_path / "game.js").read_text(encoding="utf-8")
+    assert game_templates.revise(tmp_path, "yılanın rengi mavi olsun") == ""
+
+
+def test_the_sandbox_page_check_can_draw_on_a_canvas(tmp_path):
+    import workspace_docker
+    import workspace_web
+
+    if not workspace_docker.available():
+        pytest.skip("Docker yok")
+    for name, prompt in (("index.html", "game_snake.html.txt"), ("game.js", "game_snake.js.txt"), ("styles.css", "game_snake.css.txt")):
+        (tmp_path / name).write_text(load_prompt(prompt), encoding="utf-8")
+    result = workspace_web.probe(tmp_path)
+    if result is None:
+        pytest.skip("jsdom yok")
+    assert result["errors"] == []

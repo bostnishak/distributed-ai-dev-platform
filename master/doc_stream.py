@@ -13,7 +13,7 @@ import office_verify
 import reply_labels
 from document_chart import chart_series
 
-FIGURES_NOTE = "> **Not:** belgedeki yüzde ve sayılar doğrulanmış bir kaynağa dayanmıyor; yerel model üretti. Kullanmadan önce kontrol et ya da verileri kendin yazıp yeniden iste."
+FIGURES_NOTE = "> **Not:** belgedeki yüzde ve sayılar doğrulanmadı; yerel model yazdı, kaynaklarla tek tek karşılaştırılmadı. Kullanmadan önce kontrol et ya da verileri kendin yazıp yeniden iste."
 # a share, a money amount or a large count stated as fact
 _FIGURE_RE = re.compile(r"%\s?\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s?%|\b\d+(?:[.,]\d+)?\s*(?:milyon|milyar|trilyon|million|billion)\b", re.IGNORECASE)
 
@@ -53,7 +53,7 @@ def build(prompt: str, doc_fmt: str, context_text: str = "") -> StreamingRespons
                 ])
             if doc_fmt in ("docx", "pdf") and re.search(r"(grafik|chart|diyagram)", prompt, re.I) and chart_series([str(h) for h in headers], rows) is None:
                 md.extend(["", f"> **{lb['note']}:** {lb['chart_note']}"])
-            if not context_text and not res.get("sources") and unbacked_figures(prompt, res.get("file_id", "")):
+            if not context_text and unbacked_figures(prompt, res.get("file_id", "")):
                 md.extend(["", FIGURES_NOTE])
             yield fp.sse_event({"type": "artifact", "kind": "document", "format": doc_fmt, "url": res["url"]})
             yield fp.sse_event({"type": "token", "content": "\n".join(md)})
