@@ -1,0 +1,59 @@
+/* Payment desk (TEST MODE): take a payment, capture it, refund part or all of it, see what happened. */
+(() => {
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((c) => c !== null && c !== undefined));
+    return node;
+  };
+  const status = document.getElementById('status');
+  const say = (text, bad) => { status.textContent = text; status.className = bad ? 'bad' : ''; };
+  const money = (cents, currency) => (cents / 100).toLocaleString('tr-TR', { style: 'currency', currency });
+  const names = { authorized: 'onaylandı', captured: 'tahsil edildi', refunded: 'iade edildi' };
+
+  async function call(method, path, body, extra = {}) {
+    const reply = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...extra }, body: body ? JSON.stringify(body) : undefined });
+    const data = await reply.json().catch(() => ({}));
+    if (!reply.ok) throw new Error(data.error || `Hata ${reply.status}`);
+    return data;
+  }
+
+  const amount = el('input', { name: 'amount', type: 'number', min: '0.01', step: '0.01', required: true });
+  const currency = el('select', { name: 'currency' }, ...['TRY', 'USD', 'EUR'].map((c) => el('option', { textContent: c })));
+  const token = el('select', { name: 'token' }, el('option', { value: 'tok_visa', textContent: 'Test kartı (onaylanır)' }), el('option', { value: 'tok_decline', textContent: 'Test kartı (reddedilir)' }));
+  const form = el('form', { className: 'entry' }, el('label', {}, 'Tutar', amount), el('label', {}, 'Para birimi', currency), el('label', {}, 'Kart (test)', token), el('button', { textContent: 'Ödeme al' }));
+  const body = el('tbody');
+  const totals = el('p');
+
+  async function act(run, done) {
+    try {
+      await run();
+      say(done);
+    } catch (error) { say(error.message, true); }
+    await refresh();
+  }
+
+  async function refresh() {
+    const { items } = await call('GET', 'payments');
+    const taken = items.filter((p) => p.status !== 'authorized');
+    totals.textContent = `${items.length} ödeme · tahsil edilen ${taken.length} · iade edilen toplam ${(items.reduce((s, p) => s + p.refunded_amount, 0) / 100).toLocaleString('tr-TR')}`;
+    body.replaceChildren(...items.map((payment) => {
+      const part = el('input', { type: 'number', min: '0.01', step: '0.01', placeholder: 'İade tutarı' });
+      const actions = payment.status === 'authorized'
+        ? [el('button', { type: 'button', textContent: 'Tahsil et', onclick: () => act(() => call('POST', `payments/${payment.id}/capture`), 'Tahsil edildi.') })]
+        : payment.status === 'captured'
+          ? [part, el('button', { type: 'button', className: 'ghost', textContent: 'İade et', onclick: () => act(() => call('POST', `payments/${payment.id}/refund`, { amount: Math.round(Number(part.value) * 100) }), 'İade yapıldı.') })]
+          : [];
+      return el('tr', {}, el('td', { textContent: payment.id.slice(0, 8) }), el('td', { textContent: money(payment.amount, payment.currency) }), el('td', { textContent: names[payment.status] || payment.status }),
+        el('td', { textContent: money(payment.refunded_amount, payment.currency) }), el('td', {}, ...actions));
+    }));
+    if (!items.length) body.append(el('tr', {}, el('td', { colSpan: 5, textContent: 'Henüz ödeme yok' })));
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    act(() => call('POST', 'payments', { amount: Math.round(Number(amount.value) * 100), currency: currency.value, card_token: token.value }, { 'Idempotency-Key': crypto.randomUUID() }), 'Ödeme alındı (test).');
+  });
+  document.getElementById('menu').append(el('span', { textContent: 'TEST MODU' }));
+  document.getElementById('content').replaceChildren(form, totals, el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Kayıt', 'Tutar', 'Durum', 'İade edilen', 'İşlem'].map((t) => el('th', { textContent: t })))), body)));
+  refresh().catch((error) => say(error.message, true));
+})();

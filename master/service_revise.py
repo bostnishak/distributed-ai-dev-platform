@@ -22,6 +22,7 @@ _REWRITE_RE = re.compile(r"beğenmedim|begenmedim|sevmedim|istemiyorum|\byaz\w*|
 _DIALECT_RE = re.compile(r"\bdil(?:i|ini|le|de)?\b|programlama dili", re.IGNORECASE)
 _DESIGN_RE = re.compile(r"tasarım|görünüm|arayüz|ekran|tema|renk|menü|yönetim paneli|\bui\b|daha (?:modern|güzel|sade|koyu|açık)", re.IGNORECASE)
 _FUNCTION_RE = re.compile(r"hesapla|sırala|raporla|rapor\b|algoritma|işlev|fonksiyon|özellik|listele|bulsun|getirsin|öner\w*|tahmin|filtrele|arama|istatistik|en (?:çok|az|yüksek|düşük)|toplam|ortalama", re.IGNORECASE)
+_CHANGE_RE = re.compile(r"ekle|kaldır|sil\b|değiştir|düzelt|güncelle|olsun|yap\b|beğenmedim|çalışmıyor|eksik|alan", re.IGNORECASE)
 _OTHER_RE = re.compile(r"nedir|nasıl|açıkla|\?\s*$|yeni (?:bir )?(?:proje|uygulama|servis)", re.IGNORECASE)
 
 
@@ -38,13 +39,15 @@ def kind_of(ws_dir: Path, prompt: str) -> str:
         return ""
     if (_LANGUAGE_RE.search(prompt) and _REWRITE_RE.search(prompt)) or (_DIALECT_RE.search(prompt) and re.search(r"beğenmedim|sevmedim|başka|değiştir|farklı", prompt, re.IGNORECASE)):
         return "language"
-    if service["kind"] == "crud" and _DESIGN_RE.search(prompt) and not _FUNCTION_RE.search(prompt):
+    if _DESIGN_RE.search(prompt) and (service["kind"] == "payment" or not _FUNCTION_RE.search(prompt)):
         return "design"
     if service["kind"] != "crud":
-        return ""
+        return "unsupported" if _CHANGE_RE.search(prompt) else ""
     if service_builder._RULE_RE.search(prompt) and service["language"] in service_kit.RULE_LANGUAGES:
         return "rule"
-    return "function" if _FUNCTION_RE.search(prompt) else ""
+    if _FUNCTION_RE.search(prompt):
+        return "function"
+    return "unsupported" if _CHANGE_RE.search(prompt) else ""
 
 
 def no_other_language(ws_dir: Path, prompt: str) -> str:
@@ -226,7 +229,16 @@ async def _rule(ws_dir: Path, meta: dict, prompt: str) -> AsyncIterator[str]:
             yield "**Kural eklendi;** testler ve örnek ihlaller geçti. Çalışıyorsa `projeyi çalıştır` ile yeniden başlat."
 
 
-_STEPS = {"language": _switch, "design": _design, "function": _function, "rule": _rule}
+async def _unsupported(_ws_dir: Path, meta: dict, _prompt: str) -> AsyncIterator[str]:
+    """Nothing is edited by guesswork: a service changes only in ways that can be proven by running it."""
+    if meta["service"]["kind"] == "payment":
+        can = "başka dile geçmek (`java ile yaz`), ödeme ekranı ve tasarımı (`koyu tema bir ekran yap`)"
+    else:
+        can = "başka dile geçmek, yönetim ekranı ve tasarımı, yeni rapor/hesap işlevi (`... listeleyen bir rapor ekle`), iş kuralı (`stok eksi olamaz`)"
+    yield f"**Hiçbir dosyayı değiştirmedim.** Bu isteği serviste kanıtlayarak uygulayamıyorum. Yapabildiklerim: {can}."
+
+
+_STEPS = {"unsupported": _unsupported, "language": _switch, "design": _design, "function": _function, "rule": _rule}
 
 
 async def _events(ws_dir: Path, kind: str, prompt: str) -> AsyncIterator[str]:

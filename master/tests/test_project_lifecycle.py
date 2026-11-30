@@ -178,3 +178,36 @@ def test_an_old_database_gets_the_new_column(tmp_path, monkeypatch):
     second = module.Store({"books": {"title": "string", "stock": "integer"}})
     assert second.all("books")[0]["stock"] is None and second.insert("books", {"title": "b", "stock": 2})["stock"] == 2
     second.conn.close()
+
+
+def test_payment_service_gets_its_desk_and_a_real_flow_and_never_a_guess(tmp_path):
+    ws = tmp_path / "odeme-deneme"
+    ws.mkdir()
+    service_kit.install(ws, "python", "payment")
+    meta = {"id": ws.name, "name": "Ödeme", "service": {"language": "python", "kind": "payment", "database": ""}}
+    wb.save_workspace_meta(ws, meta)
+    assert service_revise.kind_of(ws, "kısmi iadeleri gösteren güzel bir tasarım yap") == "design"
+    assert service_revise.kind_of(ws, "taksit özelliği ekle") == "unsupported"
+    service_ui.write(ws, "Ödeme", dict(service_ui._DEFAULT))
+    assert "Tahsil et" in (ws / "ui" / "app.js").read_text(encoding="utf-8")
+    sync_api = pytest.importorskip("playwright.sync_api")
+    if not project_run.docker_ready():
+        pytest.skip("Docker yok")
+    try:
+        report = project_check.smoke(ws, meta)
+        assert "5/5 istek" in report and "Idempotency-Key" in report, report
+        url = next(url for name, url in project_run.running() if name == ws.name)
+        with sync_api.sync_playwright() as playwright:
+            try:
+                browser = playwright.chromium.launch()
+            except sync_api.Error:
+                pytest.skip("tarayıcı yok")
+            page = browser.new_page()
+            page.goto(url)
+            page.fill("input[name=amount]", "25")
+            page.click("form.entry button")
+            page.click("text=Tahsil et")
+            page.wait_for_selector("text=Tahsil edildi.")
+            browser.close()
+    finally:
+        project_run.stop(ws.name)

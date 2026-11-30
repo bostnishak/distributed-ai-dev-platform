@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import uuid
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -19,13 +20,29 @@ _SAMPLES = {"string": "deneme", "integer": 3, "number": 4.5, "boolean": True}
 _READ_RE = re.compile(r"^\s*(?:select|with|pragma\s+(?:table_info|integrity_check))\b", re.IGNORECASE)
 
 
-def _call(client: httpx.Client, method: str, path: str, body: Any = None) -> tuple[str, int, str]:
-    shown = f"curl -X {method} {str(client.base_url).rstrip('/')}/{path.lstrip('/')}" + (f" -d '{json.dumps(body, ensure_ascii=False)}'" if body is not None else "")
+def _call(client: httpx.Client, method: str, path: str, body: Any = None, headers: dict[str, str] | None = None) -> tuple[str, int, str]:
+    shown = f"curl -X {method} {str(client.base_url).rstrip('/')}/{path.lstrip('/')}" + "".join(f" -H '{k}: {v}'" for k, v in (headers or {}).items()) + (f" -d '{json.dumps(body, ensure_ascii=False)}'" if body is not None else "")
     try:
-        reply = client.request(method, path, json=body)
+        reply = client.request(method, path, json=body, headers=headers)
     except httpx.HTTPError as exc:
         return shown, 0, str(exc)
-    return shown, reply.status_code, reply.text[:160]
+    return shown, reply.status_code, reply.text[:400]
+
+
+def _payment_flow(client: httpx.Client) -> list[tuple[str, int, str, bool]]:
+    """A test payment taken, captured and partly refunded, and a refund that must be refused."""
+    key = {"Idempotency-Key": uuid.uuid4().hex}
+    order = {"amount": 1000, "currency": "TRY", "card_token": "tok_visa"}
+    steps = []
+    shown, status, text = _call(client, "POST", "/payments", order, key)
+    steps.append((shown, status, text, status == 201))
+    if status != 201:
+        return steps
+    payment = f"/payments/{json.loads(text)['id']}"
+    for path, body, wanted in ((f"{payment}/capture", None, 200), (f"{payment}/refund", {"amount": 400}, 200), (f"{payment}/refund", {"amount": 900}, 409)):
+        shown, status, text = _call(client, "POST", path, body)
+        steps.append((shown, status, text, status == wanted))
+    return steps
 
 
 def smoke(ws_dir: Path, meta: dict) -> str:
@@ -40,6 +57,8 @@ def smoke(ws_dir: Path, meta: dict) -> str:
         else:
             shown, status, text = _call(client, "GET", "/health")
             steps.append((shown, status, text, status == 200))
+        if (meta.get("service") or {}).get("kind") == "payment":
+            steps += _payment_flow(client)
         resources_file = ws_dir / "resources.json"
         signed = any("auth_users" in p.read_text(encoding="utf-8") for p in ws_dir.glob("auth.*"))
         if resources_file.is_file() and not signed:

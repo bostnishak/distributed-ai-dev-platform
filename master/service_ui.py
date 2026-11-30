@@ -116,10 +116,11 @@ def current_theme(ws_dir: Path) -> dict[str, Any]:
 def write(ws_dir: Path, title: str, theme: dict[str, Any]) -> None:
     folder = ws_dir / "ui"
     folder.mkdir(exist_ok=True)
-    resources = (ws_dir / "resources.json").read_text(encoding="utf-8")
+    payments = not (ws_dir / "resources.json").is_file()  # the payment contract has no resource list; it has its own desk
+    resources = "[]" if payments else (ws_dir / "resources.json").read_text(encoding="utf-8")
     sign_in = any("auth_users" in p.read_text(encoding="utf-8") for p in ws_dir.glob("auth.*"))
     (folder / "index.html").write_text(page(title), encoding="utf-8")
-    (folder / "app.js").write_text(load_prompt("svc_ui_app.js.txt"), encoding="utf-8")
+    (folder / "app.js").write_text(load_prompt("svc_ui_pay.js.txt" if payments else "svc_ui_app.js.txt"), encoding="utf-8")
     (folder / "resources.json").write_text(resources, encoding="utf-8")
     (folder / "settings.json").write_text(json.dumps({"sign_in": sign_in}), encoding="utf-8")
     if not (folder / "actions.json").is_file():
@@ -141,5 +142,6 @@ async def design(ws_dir: Path, title: str, request: str, ask_model: Any) -> str:
     changed = [name for key, name in (("main", "ana renk"), ("bg", "zemin"), ("text", "yazı rengi"), ("layout", "yerleşim"), ("font", "yazı tipi"), ("radius", "köşeler"), ("density", "sıklık")) if theme[key] != before[key]]
     look = f"ana renk {theme['main']}, zemin {theme['bg']}, menü {'solda' if theme['layout'] == 'yan' else 'üstte'}, yazı tipi {theme['font']}"
     if fresh:
-        return f"**Yönetim ekranı eklendi** (`ui/`): her kayıt türü için liste, arama, ekleme, düzenleme, silme. Görünüm: {look}.\n`projeyi çalıştır` yazınca adresin kendisinde açılır."
+        does = "her kayıt türü için liste, arama, ekleme, düzenleme, silme" if (ws_dir / "resources.json").is_file() else "ödeme alma, tahsil etme, kısmi iade ve ödeme listesi (test modu)"
+        return f"**Yönetim ekranı eklendi** (`ui/`): {does}. Görünüm: {look}.\n`projeyi çalıştır` yazınca adresin kendisinde açılır."
     return f"**Tasarım değiştirildi** ({', '.join(changed) or 'değişiklik yok'}). Yeni görünüm: {look}.\nÇalışıyorsa `projeyi çalıştır` ile yeniden aç."
