@@ -18,13 +18,18 @@ FIGURES_NOTE = "> **Not:** belgedeki yüzde ve sayılar doğrulanmış bir kayna
 _FIGURE_RE = re.compile(r"%\s?\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s?%|\b\d+(?:[.,]\d+)?\s*(?:milyon|milyar|trilyon|million|billion)\b", re.IGNORECASE)
 
 
+_COUNTS_RE = re.compile(r"%|pay[ıi]?\b|oran|adet|satış|milyon|milyar|bin\b|tutar|gelir", re.IGNORECASE)
+
+
 def unbacked_figures(prompt: str, file_id: str) -> list[str]:
     """Figures in the document that the user did not write."""
     record = doc_store.load(file_id)
     if not record:
         return []
     said = {re.sub(r"\D", "", f) for f in re.findall(r"\d+(?:[.,]\d+)?", prompt)}
-    return [f for f in _FIGURE_RE.findall(json.dumps(record["spec"], ensure_ascii=False)) if re.sub(r"\D", "", f) not in said]
+    tables = [b for b in record["spec"].get("blocks") or [] if b.get("type") == "table" and any(_COUNTS_RE.search(str(h)) for h in b.get("headers") or [])]
+    tabled = [str(cell) for b in tables for row in b.get("rows") or [] for cell in row[1:] if re.fullmatch(r"[\d.,]+", str(cell))]
+    return [f for f in [*_FIGURE_RE.findall(json.dumps(record["spec"], ensure_ascii=False)), *tabled] if re.sub(r"\D", "", f) not in said]
 
 
 def build(prompt: str, doc_fmt: str, context_text: str = "") -> StreamingResponse:

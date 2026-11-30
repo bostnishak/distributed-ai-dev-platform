@@ -75,7 +75,7 @@ ZIP_INSPECT_RE = re.compile(
 
 _ZIP_WORKSPACE_EDIT_RE = re.compile(
     r"\b(?:çalışma\s*alan\w*|calisma\s*alan\w*|workspace|içe\s*aktar\w*|ice\s*aktar\w*|"
-    r"aç|ac|geliştir\w*|gelistir\w*|düzenle\w*|duzenle\w*|exe|derle\w*|çalıştır\w*|calistir\w*|ekle|ekley\w*)\b",
+    r"aç|ac|düzelt\w*|duzelt\w*|geliştir\w*|gelistir\w*|düzenle\w*|duzenle\w*|exe|derle\w*|çalıştır\w*|calistir\w*|ekle|ekley\w*)\b",
     re.IGNORECASE,
 )
 

@@ -128,6 +128,10 @@ async def verify(prompt: str, answer: str) -> str:
     if ok:
         return f"\n\n---\n✅ **Doğrulama:** kod ve testleri izole Docker ortamında çalıştırdım; testlerin hepsi geçti{'' if own else _FROM_REQUEST}." if log else NOT_RUN
     last = log.strip().splitlines()[-1] if log.strip() else "test başarısız"
+    if not own:
+        failed = "\n".join(line for line in log.splitlines() if line.startswith((">", "E ")))[:400]
+        return ("\n\n---\n⚠ **Doğrulama:** isteğinden ayrıca yazdığım testlerden biri geçmedi. Kod da test de yanlış olabilir; şu satıra bak:\n"
+                f"```\n{failed or last}\n```")
     for _ in range(MAX_REPAIRS):
         fixed = await _repair(prompt, impls, tests, log)
         if fixed is None:

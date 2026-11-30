@@ -10,7 +10,8 @@ import doc_store
 
 _LETTER_RE = re.compile(r"dilekçe|istifa (?:mektubu|yazısı)|izin (?:talep )?(?:yazısı|formu)|başvuru yazısı|üst yazı|ihtarname", re.IGNORECASE)
 _SYSTEM = ("Kısa, resmi bir Türkçe yazı (dilekçe) yaz. Biçim: ilk satır yazının sunulduğu makam, sonra boş satır, gövde paragrafları, sonra saygı cümlesi. "
-           "İsim, tarih ve bilgileri yalnız istekten al; istekte olmayan her bilgiyi [köşeli parantezle boşluk] olarak bırak. Başka açıklama yazma, markdown kullanma.")
+           "İsim, tarih ve bilgileri yalnız istekten al; istekte olmayan her bilgiyi [köşeli parantezle boşluk] olarak bırak. Makam istekte yoksa ilk satıra yalnız [Makam] yaz, kurum adı uydurma. "
+           "Boş satırı gerçekten boş bırak, \"[Boş Satır]\" gibi işaret yazma. Başka açıklama yazma, markdown kullanma.")
 
 
 def wanted(prompt: str) -> bool:
@@ -18,6 +19,7 @@ def wanted(prompt: str) -> bool:
 
 
 def spec_of(prompt: str, text: str) -> dict[str, Any]:
+    text = re.sub(r"\[\s*boş satır\s*\]", "\n\n", text, flags=re.IGNORECASE)
     paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text.strip().strip("`")) if p.strip()]
     name = re.search(r"\badım\s+([A-ZÇĞİÖŞÜ]\w+(?:\s+[A-ZÇĞİÖŞÜ]\w+)?)", prompt)
     title = "Dilekçe" if "dilekçe" in prompt.lower() else "Resmi yazı"

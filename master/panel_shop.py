@@ -15,7 +15,7 @@ from prompt_loader import load_prompt
 
 _CART_RE = re.compile(r"sepet|\bcart\b|checkout", re.IGNORECASE)
 _PRODUCTS_RE = re.compile(r"ürün|urun|mağaza|magaza|katalog|vitrin|menü|product|shop|store", re.IGNORECASE)
-_ORDERS_RE = re.compile(r"sipariş|siparis|order", re.IGNORECASE)
+_ORDERS_RE = re.compile(r"sipariş|siparis|\border", re.IGNORECASE)
 _ADDS_RE = re.compile(r"sepete ekle|add to cart", re.IGNORECASE)
 _PRICE_RE = re.compile(r"fiyat|price|ucret|ücret|tutar", re.IGNORECASE)
 _NAME_RE = re.compile(r"^(?:ad|adi|adı|isim|name|title|baslik|başlık)$|urun_?ad|ürün_?ad|product_?name", re.IGNORECASE)

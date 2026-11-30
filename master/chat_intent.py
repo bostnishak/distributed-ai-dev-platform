@@ -67,17 +67,25 @@ _PASSIVE_RE = re.compile(
     re.IGNORECASE,
 )
 CANNOT_ACT = ("Bu cevapta hiçbir işlem yapamazsın: komut çalıştıramaz, dosya değiştiremez, GitHub'a gönderemezsin. Yapılmış gibi konuşma; "
-              "istenirse kullanıcıya hangi komutu yazacağını söyle.")
+              "istenirse kullanıcıya hangi komutu yazacağını söyle. Kullanıcının kendisi hakkında söylediklerini bu sohbette hatırlarsın; "
+              "bir bilgi verildiğinde kısaca onayla, \"kaydedemem\" deme.")
+
+
+# a text handed over to be summarised or translated says nothing about the project
+_QUOTED_TEXT_RE = re.compile(r"[\"'\u2018\u201c][^\"'\u2019\u201d]{30,}[\"'\u2019\u201d]")
 
 
 def claims_an_action(answer: str, prompt: str = "") -> bool:
+    if not _ABOUT_RE.search(prompt) and not re.search(r"dosya|\bsil|proje|\bkod", prompt, re.IGNORECASE):
+        answer = re.sub(r"\bkaydettim\b", "not aldım", answer)  # "I noted that" about what the user told us is no false claim
     text = re.sub(r"```.*?```", " ", answer, flags=re.DOTALL)
     return bool(_CLAIM_RE.search(text) or ((_ABOUT_RE.search(prompt) or re.search(r"dosya|\bsil", prompt, re.IGNORECASE)) and _PASSIVE_RE.search(text)))
 
 
 def about_the_project_work(prompt: str) -> bool:
     """A message about running, testing or sending things, answered as plain talk: the note belongs there whatever it says."""
-    return len(prompt) <= 600 and bool(_ABOUT_RE.search(prompt)) and not _ASKS_ABOUT_RE.search(prompt)
+    own = _QUOTED_TEXT_RE.sub(" ", prompt)
+    return len(prompt) <= 600 and bool(_ABOUT_RE.search(own)) and not _ASKS_ABOUT_RE.search(own)
 
 
 def instruction() -> str:

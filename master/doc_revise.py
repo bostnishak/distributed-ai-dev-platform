@@ -26,7 +26,7 @@ _REWRITE_RE = re.compile(r"kısalt|uzat|genişlet|detaylandır|sadeleştir|özet
 _THEME_RE = re.compile(r"\b(koyu|karanlık|dark|açık|aydınlık|light)\b(?:\s+\w+){0,2}?\s*(?:renk\w*|tema\w*|yap|olsun)|(?:renk\w*|tema\w*)\s+(koyu|karanlık|açık|aydınlık)", re.IGNORECASE)
 _NEW_RE = re.compile(r"\byeni (?:bir )?(?:rapor|sunum|belge|dosya|tablo|cv)|\bbaşka (?:bir )?konu|hakkında\b.*\b(?:hazırla|oluştur|yaz)", re.IGNORECASE)
 _PROJECT_RE = re.compile(r"proje|uygulama|site|sayfa ekle|düğme|buton|github|docker|çalıştır", re.IGNORECASE)
-_ROW_RE = re.compile(r"([^\W\d_][\w\s]{1,30}?)\s+(?:satırı|kalemi)\s+ekle", re.IGNORECASE)
+_ROW_RE = re.compile(r"([^\W\d_][\w\s]{1,30}?)\s+(?:satırı|kalemi)\s+(?:da\s+|de\s+)?ekle", re.IGNORECASE)
 _SYSTEM = ("Bir belgenin yalnız bir bölümünü düzenliyorsun. Verilen bölüm metnini istenen değişikliğe göre yeniden yaz. Yalnız bölümün yeni metnini döndür: başlık, açıklama, JSON ya da kod yazma. "
            "Bilmediğin sayı, tarih, kaynak ya da isim uydurma. Metnin dilini koru.")
 
@@ -147,13 +147,15 @@ def render(record: dict[str, Any], fmt: str, out_path: Path) -> None:
         return
     if record["kind"] == "blocks":
         spec = {"title": spec["title"], "summary": spec.get("subtitle", ""), "sections": [{"heading": p["heading"], "content": doc_parts.text_of(p)} for p in doc_parts.split(record)]}
-    content = df._DocContent(str(spec.get("title") or ""), str(spec.get("summary") or ""), list(spec.get("sections") or []), [str(h) for h in spec.get("table_headers") or []], list(spec.get("table_rows") or []), spec.get("lang") or "Türkçe")
-    if fmt == "pptx" and spec.get("theme"):
+    if fmt == "pptx":
         import deep_research as dr
 
-        slides = [{"title": s["heading"], "bullets": [b.strip() for b in re.split(r"(?<=\.)\s+|\n+", s["content"]) if b.strip()]} for s in content.sections]
-        dr.build_pptx_presentation(title=content.title, subtitle=content.summary[:180], slides=slides, out_path=out_path, theme=dict(dr.TOPIC_THEMES["corporate" if spec["theme"] == "dark" else "light"]))
+        slides = [{"title": s["heading"], "bullets": [b.strip() for b in re.split(r"(?<=\.)\s+|\n+", s["content"]) if b.strip()]} for s in spec.get("sections") or []]
+        theme = {"dark": "corporate", "light": "light"}.get(spec.get("theme") or "")
+        dr.build_pptx_presentation(title=str(spec.get("title") or ""), subtitle=str(spec.get("summary") or "")[:180], slides=slides, out_path=out_path,
+                                   theme=dict(dr.TOPIC_THEMES[theme]) if theme else None)
         return
+    content = df._DocContent(str(spec.get("title") or ""), str(spec.get("summary") or ""), list(spec.get("sections") or []), [str(h) for h in spec.get("table_headers") or []], list(spec.get("table_rows") or []), spec.get("lang") or "Türkçe")
     df._compile_deliverable_file(out_path.parent, out_path.stem, fmt, content)
 
 

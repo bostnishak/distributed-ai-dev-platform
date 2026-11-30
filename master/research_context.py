@@ -127,8 +127,14 @@ def is_knowledge_question(prompt: str) -> bool:
     return len(prompt) <= 300 and bool(_KNOWLEDGE_RE.search(prompt)) and not _MAKES_RE.search(prompt)
 
 
+# "şu metni özetle: '...'" is answered from the text given
+_OWN_TEXT_RE = re.compile(r"(?:özetle|özet çıkar|çevir|düzelt|sadeleştir|summari[sz]e|translate)\w*[^:\n]{0,60}:\s*\S.{40,}", re.IGNORECASE | re.DOTALL)
+
+
 def build(prompt: str, research: bool) -> tuple[list[dict[str, str]], str]:
     """(sources, system note) for this prompt, or ([], "") when no grounding applies."""
+    if not research and _OWN_TEXT_RE.search(prompt):
+        return [], ""
     if research:
         sources = page_facts.enrich(web_search(_query(prompt)), _query(prompt))
         if sources:

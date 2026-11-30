@@ -76,3 +76,27 @@ def test_certain_spelling_mistakes_are_found_by_code():
     said = tr_spelling.verified("Şu cümledeki yazım hatalarını düzelt: 'Herşey yolunda gidiyormu diye bende merak ettim'")
     assert '"herşey" -> "her şey"' in said and '"gidiyormu" -> "gidiyor mu"' in said
     assert tr_spelling.mistakes("Yağmur yorumu güzel, kitabımı aldım") == [] and tr_spelling.verified("merhaba") == ""
+
+
+def test_a_zip_holding_only_another_zip_is_read():
+    import extract
+
+    inner = _zip(**{"gizli__txt": "gizli sayi 42"})
+    assert "sayi 42" in zip_facts.read("dis.zip", _zip(**{"ic__zip": inner}), extract.extract_zip_text)
+
+
+def test_a_text_to_summarise_needs_no_sources_and_fixing_a_zip_is_project_work():
+    import io as _io
+
+    import research_context
+
+    assert research_context.build("Şu metni en fazla 2 cümlede özetle: 'Toplantıda üç karar alındı, yayın nisana ertelendi ve iki kişi alınacak.'", False) == ([], "")
+    upload = UploadFile(_io.BytesIO(b""), filename="p.zip")
+    assert cad.is_zip_workspace_request("bu projeyi incele, hatayı bul ve düzeltip zip olarak ver", upload)
+
+
+def test_no_note_under_a_summary_or_a_remembered_fact():
+    summary = "Şu metni özetle: 'Toplantıda mobil uygulamanın yayını ertelendi ve eski sunucu kapatılacak.'"
+    assert not chat_intent.about_the_project_work(summary)
+    assert not chat_intent.claims_an_action("Pamuk'un yaşını kaydettim.", "Benim kedimin adı Pamuk, 3 yaşında.")
+    assert chat_intent.claims_an_action("Dosyayı kaydettim.", "bu dosyayı güncelle")

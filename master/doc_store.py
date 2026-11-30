@@ -7,8 +7,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-_LINK_RE = re.compile(r"/api/assistant/media/(doc-[\w-]+)\.(docx|pdf|pptx|xlsx|csv)")
-_ID_RE = re.compile(r"^doc-[\w-]+$")
+_LINK_RE = re.compile(r"/api/assistant/media/((?:doc|pres)-[\w-]+)\.(docx|pdf|pptx|xlsx|csv)")
+_ID_RE = re.compile(r"^(?:doc|pres)-[\w-]+$")
 
 
 def _folder() -> Path:
@@ -27,6 +27,13 @@ def save(file_id: str, kind: str, spec: dict[str, Any]) -> None:
 
 def save_sections(file_id: str, content: Any) -> None:
     save(file_id, "sections", {"title": content.title, "summary": content.summary, "sections": content.sections, "table_headers": content.headers, "table_rows": content.rows, "lang": content.lang})
+
+
+def save_deck(result: dict[str, Any]) -> None:
+    """The slides of a deck as parts, one per slide after the cover."""
+    sections = [{"heading": str(s.get("title") or ""), "content": "\n".join([*map(str, s.get("bullets") or []), *([str(s["key_fact"])] if s.get("key_fact") else [])])}
+                for s in result.get("slides") or []]
+    save(Path(str(result.get("filename") or "")).stem, "sections", {"title": result.get("title") or "", "summary": result.get("subtitle") or "", "sections": sections, "table_headers": [], "table_rows": []})
 
 
 def load(file_id: str) -> dict[str, Any] | None:

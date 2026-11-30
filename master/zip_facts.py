@@ -44,7 +44,10 @@ def inner(raw: bytes, extract: Callable[[bytes], str]) -> str:
 
 def read(filename: str, raw: bytes, extract: Callable[[bytes], str]) -> str:
     """The counted contents, then the text of the readable files; when those cannot be read, that is said."""
+    nested = inner(raw, extract)
     try:
-        return f"{facts(raw)}\n\n{extract(raw)}\n\n{inner(raw, extract)}"
+        return f"{facts(raw)}\n\n{extract(raw)}\n\n{nested}"
     except (zipfile.BadZipFile, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        if nested:
+            return f"{facts(raw)}\n\n{nested}"
         return f"{facts(raw)}\n\n[ZIP Arşivi: {filename}. Dosya içerikleri OKUNMADI ({exc}); içerik hakkında tahmin yürütme.]"

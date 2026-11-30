@@ -89,3 +89,30 @@ def test_the_requested_slide_count():
     spec = {"sections": [{"heading": "A", "content": "Bir. İki. Üç. Dört."}, {"heading": "B", "content": "Bir."}], "table_rows": [["x"]]}
     fitted = doc_parts.fit_slides(spec, 6)
     assert len(fitted["sections"]) == 5 and fitted["table_rows"] == []
+
+
+def test_a_deck_from_the_slide_studio_is_changed_not_replaced(tmp_path, monkeypatch):
+    monkeypatch.setattr(doc_store, "_folder", lambda: tmp_path)
+    doc_store.save_deck({"filename": "pres-20260101-000000-abcdef.pptx", "title": "Eğitim", "subtitle": "", "slides": [{"title": f"Slayt {i}", "bullets": ["a", "b"]} for i in range(2, 7)]})
+    history = _history("pres-20260101-000000-abcdef", "pptx")
+    found = doc_revise.target("3. slaytı sil ve renkleri koyu yap", history)
+    assert found
+    fmt, changed, _done = asyncio.run(doc_revise.change("3. slaytı sil ve renkleri koyu yap", "pptx", found[2]))
+    assert [s["heading"] for s in changed["spec"]["sections"]] == ["Slayt 2", "Slayt 4", "Slayt 5", "Slayt 6"] and changed["spec"]["title"] == "Eğitim"
+    doc_revise.render(changed, fmt, tmp_path / "a.pptx")
+    from pptx import Presentation
+
+    assert len(Presentation(str(tmp_path / "a.pptx")).slides) == 5
+
+
+def test_a_row_is_added_however_the_request_is_phrased():
+    book = {"kind": "workbook", "spec": {"title": "Bütçe", "sheets": [{"headers": ["Kalem", "Tutar"], "rows": [["Kira", 100]]}]}}
+    _, changed, done = asyncio.run(doc_revise.change("ulaşım satırı da ekle", "xlsx", book))
+    assert changed["spec"]["sheets"][0]["rows"][-1] == ["Ulaşım", 0] and done
+
+
+def test_a_budget_without_figures_is_left_blank():
+    import xlsx_flow
+
+    assert xlsx_flow._own_figures_missing("aylık ev bütçesi tablosu yap excel olarak: gelir, kira, fatura")
+    assert not xlsx_flow._own_figures_missing("bütçe tablosu: kira 4500, market 3000") and not xlsx_flow._own_figures_missing("örnek bütçe tablosu yap")
