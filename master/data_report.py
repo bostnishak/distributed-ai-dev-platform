@@ -127,20 +127,25 @@ def _comparisons(table: ds.Table, columns: list[str]) -> list[str]:
                 continue
             (top, top_name, top_values), (low, low_name, low_values) = means[0], means[-1]
             p = ds.difference_p(top_values, low_values)
-            verdict = "" if p is None else f" Permütasyon testi p = {p:.3f}".replace(".", ",") + (" (fark tesadüfle açıklanması zor)." if p < 0.05 else " (fark tesadüf olabilir).")
+            shown = "p < 0,001" if p is not None and p < 0.001 else f"p = {p:.3f}".replace(".", ",") if p is not None else ""
+            verdict = "" if p is None else f" Permütasyon testi {shown}" + (" (fark tesadüfle açıklanması zor)." if p < 0.05 else " (fark tesadüf olabilir).")
             gap = f" (%{fmt((top - low) / abs(low) * 100)} fazla)" if low else ""
             findings.append(f"{category} bazında ortalama {column}: en yüksek {top_name} {fmt(top)}, en düşük {low_name} {fmt(low)}{gap}.{verdict}")
     return findings
 
 
 def _relations(table: ds.Table, columns: list[str]) -> tuple[list[str], list[str]]:
-    pairs = []
+    pairs: list = []
+    twins: list[str] = []
     for position, first in enumerate(table.numeric[:6]):
         for second in table.numeric[position + 1 : 6]:
-            rows = [r for r in table.rows if ds.number(r.get(first, "")) is not None and ds.number(r.get(second, "")) is not None]
-            line = ds.fit(table.values(first, rows), table.values(second, rows))
-            if line:
-                pairs.append((abs(line[2]), first, second, line, rows))
+            x, y = (second, first) if first == columns[0] else (first, second)  # the column asked about is the one explained
+            rows = [r for r in table.rows if ds.number(r.get(x, "")) is not None and ds.number(r.get(y, "")) is not None]
+            line = ds.fit(table.values(x, rows), table.values(y, rows))
+            if line and abs(line[2]) > 0.995:
+                twins.append(f"{x} ile {y} neredeyse aynı şeyi ölçüyor (biri diğerinden hesaplanmış olabilir); ilişki olarak yorumlanmadı.")
+            elif line:
+                pairs.append((abs(line[2]), x, y, line, rows))
     pairs.sort(key=lambda p: (not (p[1] in columns or p[2] in columns), -p[0]))
     findings, charts = [], []
     for _size, first, second, line, rows in pairs[:3]:
@@ -153,7 +158,7 @@ def _relations(table: ds.Table, columns: list[str]) -> tuple[list[str], list[str
     if pairs:
         _size, first, second, line, rows = pairs[0]
         charts.append(f"![{first} ve {second}]({_save(scatter_chart(first, second, table.values(first, rows), table.values(second, rows), line))})")
-    return findings, charts
+    return [*findings, *twins], charts
 
 
 def _unusual(table: ds.Table, columns: list[str]) -> list[str]:
@@ -196,7 +201,7 @@ def measure(text: str, prompt: str) -> tuple[str, str]:
 
 def grounded(text: str, facts: str) -> bool:
     """Every number in the interpretation appears in the measurements."""
-    known = set(re.findall(r"\d+(?:[.,]\d+)*", facts))
+    known = set(re.findall(r"\d+(?:[.,]\d+)*", facts)) | {str(n) for n in range(13)} | {"0,05", "0,001"}  # list numbers, months, the usual thresholds
     return all(n in known for n in re.findall(r"\d+(?:[.,]\d+)*", re.sub(r"(?m)^\s*\d\.\s", "", text)))
 
 
