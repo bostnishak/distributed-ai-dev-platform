@@ -57,3 +57,10 @@ def test_only_analysis_requests_with_a_table_are_taken():
     assert data_report.wants("bu veriyi analiz et ve sonuca var", "a.csv")
     assert not data_report.wants("bar grafik çiz", "a.csv") and not data_report.wants("analiz et", "a.pdf")
     assert not data_report.wants("satışı tahmin et ve analiz et", "a.csv")
+
+
+def test_the_cause_is_the_column_the_request_names():
+    columns = ["satis_adedi", "ciro", "reklam_gideri", "sicaklik"]
+    assert data_report.named_causes("reklamın satışa etkisini bul", columns) == ["reklam_gideri"]
+    assert data_report.named_causes("sicaklikin etkisi ne", columns) == ["sicaklik"]
+    assert data_report.named_causes("veriyi analiz et", columns) == []

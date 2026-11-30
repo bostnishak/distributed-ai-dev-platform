@@ -24,6 +24,7 @@ import emoji_policy
 from prompt_loader import load_prompt
 
 _DEEP_RE = re.compile(r"analiz et|eğilim|trend|etkisi|etkiliyor|ilişki|korelasyon|sonuca? var|sonuç çıkar|karşılaştır|yorumla|profesör|derinlemesine|ayrıntılı analiz|neden\w* (?:düş|art)", re.IGNORECASE)
+INTERPRETER = "qwen3.5:9b"
 _COLORS = ("#2563eb", "#ea580c", "#16a34a", "#9333ea", "#dc2626", "#0d9488")
 
 
@@ -134,12 +135,12 @@ def _comparisons(table: ds.Table, columns: list[str]) -> list[str]:
     return findings
 
 
-def _relations(table: ds.Table, columns: list[str]) -> tuple[list[str], list[str]]:
+def _relations(table: ds.Table, columns: list[str], causes: list[str]) -> tuple[list[str], list[str]]:
     pairs: list = []
     twins: list[str] = []
     for position, first in enumerate(table.numeric[:6]):
         for second in table.numeric[position + 1 : 6]:
-            x, y = (second, first) if first == columns[0] else (first, second)  # the column asked about is the one explained
+            x, y = (second, first) if second in causes or (first == columns[0] and first not in causes) else (first, second)  # a named cause explains the other
             rows = [r for r in table.rows if ds.number(r.get(x, "")) is not None and ds.number(r.get(y, "")) is not None]
             line = ds.fit(table.values(x, rows), table.values(y, rows))
             if line and abs(line[2]) > 0.995:
@@ -183,7 +184,8 @@ def measure(text: str, prompt: str) -> tuple[str, str]:
     named = eda.target_of(prompt, table.numeric)
     columns = ([named] if named else []) + [c for c in table.numeric if c != named][: 1 if named else 2]
     trend, trend_charts = _trends(table, columns)
-    relations, relation_charts = _relations(table, columns)
+    causes = named_causes(prompt, table.numeric)
+    relations, relation_charts = _relations(table, columns, causes)
     compared, unusual = _comparisons(table, columns), _unusual(table, columns)
     sections = (("Zaman eğilimi", trend, trend_charts), ("Gruplar arası fark", compared, []), ("İlişkiler", relations, relation_charts), ("Sıra dışı noktalar", unusual, []))
     report = ["## Veri analizi", "", *_overview(table)]
@@ -197,6 +199,13 @@ def measure(text: str, prompt: str) -> tuple[str, str]:
               "Dosyada olmayan etkenler (mevsim, fiyat, kampanya gibi) hesaba katılmadı."]
     report += ["", "### Sınırlar", *(f"- {line}" for line in limits)]
     return "\n".join(report), "\n".join(facts)
+
+
+def named_causes(prompt: str, columns: list[str]) -> list[str]:
+    """The columns the request names as the cause: "reklamın (satışa) etkisi" points at reklam_gideri."""
+    found = re.search(r"([^\W\d_]{4,})(?:'?[nN]?[ıiuü]n)\s+(?:[^\W\d_]+\s+){0,2}etki", prompt.lower())
+    stem = found.group(1)[:5] if found else ""
+    return [c for c in columns if stem and c.lower().startswith(stem)]
 
 
 def grounded(text: str, facts: str) -> bool:
@@ -213,7 +222,7 @@ async def _answer(text: str, prompt: str) -> AsyncIterator[str]:
     if not facts:
         return
     try:
-        model = await wb.pick_coder_model(None)
+        model = await wb.pick_coder_model(INTERPRETER)  # reads Turkish and numbers better than the small coder
         ask = f"Kullanıcının isteği: {prompt}\n\nÖlçülen bulgular:\n{facts}"
         note = ""
         for _attempt in range(2):
