@@ -20,6 +20,7 @@ import codeswitch
 import complexity_governor
 import config
 import design_system
+import device_app
 import doc_drift
 import docs_vault
 import done_gate
@@ -278,6 +279,8 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
 
     if exam_calc.wants(prompt):
         events = exam_calc.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif project_type in ("auto", "web") and device_app.wants(prompt):
+        events = device_app.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override))
     elif project_type != "cli" and file_app.wants(prompt):
         events = file_app.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif panel_builder.parse(prompt):

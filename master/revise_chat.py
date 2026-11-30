@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 import chat_actions
 import chat_stream
 import checkpoint
+import device_app
 import exam_calc
 import file_app
 import github_flow
@@ -169,6 +170,8 @@ def _test_errors(ws_id: str, changed: list[str]) -> list[str]:
     ws_dir = wb.safe_workspace_dir(ws_id)
     if broken := service_revise.check(ws_dir):
         return broken
+    if (ws_dir / "devices.js").is_file() and (failed := device_app.check(ws_dir)):
+        return [f"Kamera/ses denemesi başarısız: {failed[:200]} (istersen `geri al` yaz)"]
     only = repo_map.affected_tests(ws_dir, changed)
     if not only or not workspace_docker.available():
         return []

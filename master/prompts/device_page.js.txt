@@ -1,0 +1,96 @@
+/* Camera and microphone: ask for permission only when a button is pressed, show what was captured, let it be saved. */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $('status').textContent = text; };
+  const reason = (error) => ({
+    NotAllowedError: 'İzin verilmedi. Adres çubuğundaki izin simgesinden izin ver.',
+    NotFoundError: 'Bu bilgisayarda aygıt bulunamadı.',
+    NotReadableError: 'Aygıt başka bir program tarafından kullanılıyor.',
+  }[error.name] || `Açılamadı: ${error.name}`);
+
+  const media = (wanted) => {
+    if (!navigator.mediaDevices?.getUserMedia) return Promise.reject(Object.assign(new Error(), { name: 'Güvenli adres gerekli (localhost ya da https)' }));
+    return navigator.mediaDevices.getUserMedia(wanted);
+  };
+
+  function keep(list, node, blob, name) {
+    const item = document.createElement('li');
+    const save = document.createElement('a');
+    const remove = document.createElement('button');
+    node.src = URL.createObjectURL(blob);
+    save.href = node.src;
+    save.download = name;
+    save.textContent = 'İndir';
+    remove.type = 'button';
+    remove.className = 'ghost';
+    remove.textContent = 'Sil';
+    remove.addEventListener('click', () => { URL.revokeObjectURL(node.src); item.remove(); });
+    item.append(node, save, remove);
+    $(list).prepend(item);
+  }
+
+  if ($('camera')) {
+    let stream = null;
+    let facing = 'user';
+    const video = $('preview');
+    const buttons = (on) => {
+      $('start').disabled = on;
+      $('shot').disabled = $('stop').disabled = $('flip').disabled = !on;
+      video.hidden = !on;
+    };
+    const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; buttons(false); };
+    const start = async () => {
+      try {
+        stream = await media({ video: { facingMode: facing } });
+        video.srcObject = stream;
+        buttons(true);
+        await video.play();
+        say('Kamera açık.');
+      } catch (error) {
+        stop();
+        say(reason(error));
+      }
+    };
+    $('start').addEventListener('click', start);
+    $('stop').addEventListener('click', () => { stop(); say('Kamera kapatıldı.'); });
+    $('flip').addEventListener('click', async () => { facing = facing === 'user' ? 'environment' : 'user'; stop(); await start(); });
+    $('shot').addEventListener('click', () => {
+      if (!video.videoWidth) return say('Görüntü henüz hazır değil.');
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      return canvas.toBlob((blob) => { keep('photos', new Image(), blob, `foto-${Date.now()}.png`); say('Fotoğraf çekildi.'); }, 'image/png');
+    });
+    buttons(false);
+  }
+
+  if ($('microphone')) {
+    let recorder = null;
+    const buttons = (on) => { $('record').disabled = on; $('finish').disabled = !on; };
+    $('record').addEventListener('click', async () => {
+      try {
+        const stream = await media({ audio: true });
+        const parts = [];
+        recorder = new MediaRecorder(stream);
+        recorder.addEventListener('dataavailable', (event) => parts.push(event.data));
+        recorder.addEventListener('stop', () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(parts, { type: recorder.mimeType });
+          const player = document.createElement('audio');
+          player.controls = true;
+          keep('sounds', player, blob, `ses-${Date.now()}.webm`);
+          buttons(false);
+          say('Ses kaydedildi.');
+        });
+        recorder.start();
+        buttons(true);
+        say('Kaydediliyor...');
+      } catch (error) {
+        say(reason(error));
+      }
+    });
+    $('finish').addEventListener('click', () => recorder?.stop());
+    buttons(false);
+  }
+})();
