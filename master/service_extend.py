@@ -26,20 +26,25 @@ def parse(raw: str, language: str, resources: list[dict[str, Any]]) -> tuple[str
     code = re.findall(rf"```(?:{fence})\s*\n(.*?)```", raw, re.DOTALL)
     block = re.search(r"```json\s*\n(.*?)```", raw, re.DOTALL)
     data = (json_repair.loads_top(block.group(1)) if block else None) or {}
-    known = {r["name"]: set(r["fields"]) for r in resources}
+    added = [f for f in data.get("new_fields") or [] if isinstance(f, dict) and f.get("type") in ("string", "integer", "number", "boolean")
+             and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,30}", str(f.get("name") or "")) and str(f.get("name")).lower() != "id"][:4]
+    known = {r["name"]: {*r["fields"], *(str(f["name"]) for f in added if f.get("resource") == r["name"])} for r in resources}
+    added = [f for f in added if f.get("resource") in known]
     check = data.get("check") if isinstance(data.get("check"), dict) else {}
     actions = [a for a in data.get("actions") or [] if isinstance(a, dict) and a.get("label") and str(a.get("path", "")).startswith("/")][:6]
     setup = [s for s in check.get("setup") or [] if isinstance(s, dict) and s.get("resource") in known and isinstance(s.get("record"), dict) and set(s["record"]) == known[s["resource"]]][:12]
     path = str(check.get("path") or "")
     if not code or not actions or not path.startswith("/") or path.split("/")[1] in known or not setup or not isinstance(check.get("expect"), dict) or not check["expect"]:
         return None
-    return max(code, key=len).strip() + "\n", {"actions": actions, "check": {"setup": setup, "method": str(check.get("method") or "GET"), "path": path, "status": int(check.get("status") or 200), "expect": check["expect"]}}
+    return max(code, key=len).strip() + "\n", {"new_fields": added, "actions": actions, "check": {"setup": setup, "method": str(check.get("method") or "GET"), "path": path, "status": int(check.get("status") or 200), "expect": check["expect"]}}
 
 
 async def add(ws_dir: Path, language: service_run.Language, prompt: str, generate: Any) -> AsyncIterator[dict[str, Any]]:
     """Status events, then {"type": "result", "kept", "actions", "report"}."""
     name = _FILES[language.key]
-    resources = json.loads((ws_dir / "resources.json").read_text(encoding="utf-8"))
+    resources_file = ws_dir / "resources.json"
+    original = resources_file.read_text(encoding="utf-8")
+    resources = json.loads(original)
     target, checks_file = ws_dir / name, ws_dir / "extra_checks.json"
     before = target.read_text(encoding="utf-8")
     old_checks = json.loads(checks_file.read_text(encoding="utf-8")) if checks_file.is_file() else []
@@ -56,17 +61,25 @@ async def add(ws_dir: Path, language: service_run.Language, prompt: str, generat
             report = "İki blok eksik ya da geçersiz: kod, actions ve (tüm alanlı setup + expect içeren) check gerekli."
             continue
         code, described = answer
+        wider = with_fields(resources, described["new_fields"])
+        resources_file.write_text(json.dumps(wider, ensure_ascii=False, indent=1), encoding="utf-8")
         target.write_text(code if emoji_policy.wanted(prompt) else emoji_policy.clean(code), encoding="utf-8")
         checks_file.write_text(json.dumps([*old_checks, described["check"]], ensure_ascii=False, indent=1), encoding="utf-8")
         yield {"type": "status", "message": "Servis yeniden test ediliyor (eski testler + yeni işlevin örneği)..."}
         passed, report = await asyncio.to_thread(service_run.verify, ws_dir, language)
         if passed:
-            yield {"type": "result", "kept": True, "actions": described["actions"], "check": described["check"], "report": report}
+            yield {"type": "result", "kept": True, "actions": described["actions"], "check": described["check"], "report": report, "new_fields": described["new_fields"]}
             return
         report = "\n".join(line for line in report.splitlines() if line.startswith(("FAIL", "DERLEME", "BAŞLATMA")) or "Error" in line) or report
     target.write_text(before, encoding="utf-8")
+    resources_file.write_text(original, encoding="utf-8")
     checks_file.write_text(json.dumps(old_checks, ensure_ascii=False, indent=1), encoding="utf-8")
     yield {"type": "result", "kept": False, "actions": [], "check": {}, "report": report}
+
+
+def with_fields(resources: list[dict[str, Any]], added: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """The resources with the new fields."""
+    return [{"name": r["name"], "fields": {**r["fields"], **{f["name"]: f["type"] for f in added if f["resource"] == r["name"]}}} for r in resources]
 
 
 def remember_actions(ws_dir: Path, actions: list[dict[str, Any]]) -> None:

@@ -26,6 +26,14 @@ class Store:
         for table, fields in tables.items():
             columns = ", ".join(f"{_q(name)} {_TYPES[self.kind][kind]}" for name, kind in fields.items())
             self._run(f"CREATE TABLE IF NOT EXISTS {_q(table)} (id TEXT PRIMARY KEY, {columns})")
+            self._add_columns(table, fields)
+
+    def _add_columns(self, table, fields):
+        """A field added to the service later gets its column; older rows keep it empty."""
+        known = {d[0] for d in self._run(f"SELECT * FROM {_q(table)} LIMIT 0").description}
+        for name, kind in fields.items():
+            if name not in known:
+                self._run(f"ALTER TABLE {_q(table)} ADD COLUMN {_q(name)} {_TYPES[self.kind][kind]}")
 
     def _connect(self):
         if self.kind == "sqlite":

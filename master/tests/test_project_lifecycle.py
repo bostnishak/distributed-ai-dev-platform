@@ -139,3 +139,42 @@ def test_without_a_repository_nothing_is_opened_or_sent(tmp_path, monkeypatch):
     answer = github_flow.publish(tmp_path, "Kitap", "m")
     assert "önce depo açılmalı" in answer and "github deposu aç" in answer and calls == []
     assert json.dumps(calls) == "[]"
+
+
+def test_a_function_that_needs_a_missing_field_adds_it(tmp_path):
+    language = service_run.LANGUAGES["python"]
+    if not service_run.available(language):
+        pytest.skip("Docker yok")
+    _service(tmp_path)
+    answer = ('```python\ndef handle(method, parts, headers, raw, db):\n    if parts == ["reports", "cheap"]:\n'
+              '        return 200, {"items": [b for b in db.all("books") if (b["price"] or 0) < 10]}\n    return None\n```\n'
+              '```json\n{"new_fields": [{"resource": "books", "name": "price", "type": "number"}], "actions": [{"label": "Ucuzlar", "path": "/reports/cheap"}],'
+              ' "check": {"setup": [{"resource": "books", "record": {"title": "a", "stock": 1, "price": 5}}], "path": "/reports/cheap", "expect": {"items.length": 1}}}\n```')
+
+    async def run():
+        async def generate(_system, _ask):
+            return answer
+
+        return [e async for e in service_extend.add(tmp_path, language, "ucuzları listele", generate)][-1]
+
+    result = asyncio.run(run())
+    assert result["kept"], result["report"]
+    assert json.loads((tmp_path / "resources.json").read_text(encoding="utf-8"))[0]["fields"]["price"] == "number"
+
+
+def test_an_old_database_gets_the_new_column(tmp_path, monkeypatch):
+    import importlib.util
+
+    from prompt_loader import load_prompt
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    (tmp_path / "store_copy.py").write_text(load_prompt("svc_store_python.py.txt"), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("store_copy", tmp_path / "store_copy.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    first = module.Store({"books": {"title": "string"}})
+    first.insert("books", {"title": "a"})
+    first.conn.close()
+    second = module.Store({"books": {"title": "string", "stock": "integer"}})
+    assert second.all("books")[0]["stock"] is None and second.insert("books", {"title": "b", "stock": 2})["stock"] == 2
+    second.conn.close()

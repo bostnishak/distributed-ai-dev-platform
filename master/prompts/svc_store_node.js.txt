@@ -16,6 +16,10 @@ class Store {
     for (const [table, fields] of Object.entries(tables)) {
       const columns = Object.entries(fields).map(([name, kind]) => `${q(name)} ${TYPES[kind]}`).join(", ");
       this.db.exec(`CREATE TABLE IF NOT EXISTS ${q(table)} (id TEXT PRIMARY KEY, ${columns})`);
+      const known = new Set(this.db.prepare(`PRAGMA table_info(${q(table)})`).all().map((column) => column.name));
+      for (const [name, kind] of Object.entries(fields)) {
+        if (!known.has(name)) this.db.exec(`ALTER TABLE ${q(table)} ADD COLUMN ${q(name)} ${TYPES[kind]}`);  // a field added later
+      }
     }
   }
 

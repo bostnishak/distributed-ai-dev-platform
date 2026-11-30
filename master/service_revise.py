@@ -160,6 +160,12 @@ async def _design(ws_dir: Path, meta: dict, prompt: str) -> AsyncIterator[str]:
     _save(ws_dir, meta, prompt)
 
 
+def _refresh_ui_fields(ws_dir: Path) -> None:
+    screen = ws_dir / "ui" / "resources.json"
+    if screen.is_file():
+        screen.write_text((ws_dir / "resources.json").read_text(encoding="utf-8"), encoding="utf-8")
+
+
 async def _function(ws_dir: Path, meta: dict, prompt: str) -> AsyncIterator[str]:
     import workspace_builder as wb
 
@@ -182,9 +188,12 @@ async def _function(ws_dir: Path, meta: dict, prompt: str) -> AsyncIterator[str]
             yield f"**İşlev EKLENEMEDİ:** deneme örneği tutmadı; servis eski haliyle çalışıyor.\n```\n{event['report'][-500:]}\n```\nİşlevi daha küçük ve açık anlatırsan tekrar denerim."
         else:
             service_extend.remember_actions(ws_dir, event["actions"])
+            _refresh_ui_fields(ws_dir)
             _save(ws_dir, meta, prompt)
             proof = event["check"]
             paths = ", ".join(f"`{a.get('method', 'GET')} {a['path']}`" for a in event["actions"])
+            if added := event.get("new_fields"):
+                yield "**Yeni alan eklendi** (veritabanında sütunu da açılır; eski kayıtlarda boş kalır): " + ", ".join(f"`{f['resource']}.{f['name']}` ({f['type']})" for f in added) + "\n\n"
             yield (f"**İşlev eklendi:** {paths}. Kanıt: {len(proof['setup'])} örnek kayıtla `{proof['path']}` çağrıldı, {proof['expect']} döndü; eski testler de geçti.\n"
                    "Bu örnek her durumu kanıtlamaz; kendi verinle de dene. Yönetim ekranında düğmesi var.")
 
