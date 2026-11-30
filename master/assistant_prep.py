@@ -10,7 +10,6 @@ import logging
 import os
 import sqlite3
 import time
-import zipfile
 from typing import Any
 
 import httpx
@@ -34,6 +33,7 @@ import reply_labels
 import research_context
 import secret_rules
 import table_stats
+import zip_facts
 from extract import extract_csv_text, extract_docx_text, extract_pdf_text, extract_xlsx_text, extract_zip_text
 from prep_notes import split_pre_notes
 from upload_guard import PARSE_ERRORS, parse_failure, read_limited
@@ -226,10 +226,7 @@ def _extract_document_bytes(filename: str, content_type: str, raw: bytes, prompt
     if name.endswith((".db", ".sqlite", ".sqlite3")):
         return _extract_sqlite_upload(filename, raw, prompt), "analiz", ""
     if name.endswith(".zip"):
-        try:
-            return extract_zip_text(raw), "analiz", ""
-        except (zipfile.BadZipFile, OSError, ValueError, TypeError, KeyError, RuntimeError):
-            return f"[ZIP Arşivi: {filename}]", "analiz", ""
+        return zip_facts.read(filename, raw, extract_zip_text), "analiz", ""
     if name.endswith(_TEXT_SUFFIXES) or content_type.startswith("text/"):
         import file_inspector as fi
 
@@ -494,7 +491,8 @@ def _memory_blocks(ctx: dict[str, Any]) -> list[str]:
         memory_timeline.install()
         mem.extract_and_upsert_memories(prompt, user_id=user_id)
     blocks = [mem.build_memory_context_block(prompt, user_id=user_id)]
-    if user_settings.get("cross_chat_memory", True):
+    about_file = ctx.get("has_file") and not any(up.has_cross_chat_cue(prompt.lower()))  # a question about the attached file is about that file
+    if user_settings.get("cross_chat_memory", True) and not about_file:
         blocks.append(up.cross_chat_context_block(user_id, prompt, exclude_conversation=ctx["conversation_id"]))
     return blocks
 

@@ -129,6 +129,17 @@ def unsourced(prompt: str, answer: str) -> bool:
     return len(answer) > 200 and research_context.is_knowledge_question(prompt) and not re.search(r"https?://|\[S\d", answer)
 
 
+_MEDIA_LINK_RE = re.compile(r"/api/assistant/media/([\w.-]+)")
+NO_SUCH_FILE = "\n\n---\n**Düzeltme:** yukarıdaki indirme bağlantısı çalışmaz; öyle bir dosya OLUŞTURULMADI. Dosyayı gerçekten istiyorsan türünü söyleyerek yeniden iste (ör. `bunu word dosyası olarak hazırla`)."
+
+
+def dead_link(answer: str) -> bool:
+    """The answer offers a download that does not exist."""
+    import config
+
+    return any(not (config.DATA_DIR / "media" / name.rstrip(".")).is_file() for name in _MEDIA_LINK_RE.findall(answer))
+
+
 async def honest(source: AsyncIterator[Any], prompt: str = "") -> AsyncIterator[Any]:
     """Pass an answer through; add what must be known: that nothing was done, or that nothing backs it."""
     said: list[str] = []
@@ -136,8 +147,10 @@ async def honest(source: AsyncIterator[Any], prompt: str = "") -> AsyncIterator[
         event = _event(chunk)
         if event.get("type") == "token":
             said.append(str(event.get("content") or ""))
+        elif event.get("type") == "done" and dead_link("".join(said)):
+            yield "data: " + json.dumps({"type": "token", "content": NO_SUCH_FILE}, ensure_ascii=False) + "\n\n"
         elif event.get("type") == "done" and event.get("task_type") not in ("proje", "analiz"):
-            answer = "".join(said)
+            answer = "".join(said).split("**Doğrulama:**")[0]  # the platform's own report of what it ran is not the model's claim
             for note in [NOTHING_DONE] * (claims_an_action(answer, prompt) or about_the_project_work(prompt)) + [FROM_MEMORY] * unsourced(prompt, answer):
                 yield "data: " + json.dumps({"type": "token", "content": note}, ensure_ascii=False) + "\n\n"
         yield chunk

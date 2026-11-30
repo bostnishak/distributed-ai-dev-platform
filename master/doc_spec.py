@@ -6,6 +6,8 @@ import re
 from typing import Any
 
 import doc_calc
+import doc_cv
+import doc_money
 import doc_polish
 from document_chart import to_number
 
@@ -106,5 +108,6 @@ def parse(raw: dict[str, Any] | None, request: str = "") -> dict[str, Any] | Non
                     b[key] = _no_invented_dates(b[key], request)
             if "items" in b:
                 b["items"] = [_no_invented_dates(i, request) for i in b["items"]]
-        blocks = doc_polish.polish(blocks, request)
-    return {"title": doc_calc.fill(str(raw["title"]), shown).strip()[:120], "subtitle": doc_calc.fill(str(raw.get("subtitle") or ""), shown).strip()[:200], "blocks": blocks}
+        blocks = doc_cv.apply(doc_money.apply(doc_polish.polish(blocks, request), request), request)
+    subtitle = doc_calc.fill(str(raw.get("subtitle") or ""), shown).strip()[:200]
+    return {"title": doc_calc.fill(str(raw["title"]), shown).strip()[:120], "subtitle": doc_cv.subtitle(subtitle, request), "blocks": blocks}

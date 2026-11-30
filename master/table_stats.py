@@ -11,17 +11,25 @@ import re
 from document_chart import to_number
 from document_formulas import _PRICE_RE, _QTY_RE, _col
 
-_MAX_ROWS = 5000
+_MAX_ROWS = 1_000_000
+_TOTAL_RE = re.compile(r"^\s*(?:genel\s+|ara\s+)?(?:toplam|total|subtotal|grand total|yekün|yekun)\b", re.IGNORECASE)  # a row that already adds the others up
 
 
-def _parse(text: str) -> tuple[list[str], list[list[str]]] | None:
-    lines = [ln for ln in text.splitlines() if ln.count(" | ") >= 1]
+def _parse(text: str) -> tuple[list[str], list[list[str]], list[str]] | None:
+    """(headers, data rows, notes about rows left out). A total row or an empty row is not a record."""
+    table = text.split("\n### ", 1)[0]  # a profile appended after the table is not part of it
+    lines = [ln for ln in table.splitlines() if " | " in ln or ln.endswith(" |")]
     if len(lines) < 3:
         return None
-    rows = [[c.strip() for c in ln.split(" | ")] for ln in lines[:_MAX_ROWS]]
+    rows = [[c.strip() for c in f"{ln} ".split(" | ")] for ln in lines[: _MAX_ROWS + 1]]
     width = len(rows[0])
-    body = [r for r in rows[1:] if len(r) == width]
-    return (rows[0], body) if width >= 2 and len(body) >= 2 else None
+    body = [r for r in rows[1:] if len(r) == width and any(r)]
+    totals = [r for r in body if _TOTAL_RE.match(next((c for c in r if c), ""))]
+    body = [r for r in body if r not in totals]
+    left = [f"\"{next(c for c in r if c)}\" satırı bir toplam satırı; kayıt sayılmadı" for r in totals[:3]]
+    if len(lines) > _MAX_ROWS + 1:
+        left.append(f"yalnız ilk {_MAX_ROWS} satır hesaplandı, dosya daha uzun")
+    return (rows[0], body, left) if width >= 2 and len(body) >= 2 else None
 
 
 def _fmt(x: float) -> str:
@@ -77,7 +85,7 @@ def summary(extracted_text: str) -> str:
     parsed = _parse(extracted_text)
     if parsed is None:
         return ""
-    headers, rows = parsed
+    headers, rows, left = parsed
     numeric = _numeric_columns(headers, rows)
     problems, bad = _problems(headers, rows, numeric)
     out: list[str] = []
@@ -99,6 +107,7 @@ def summary(extracted_text: str) -> str:
         label = headers[max(numeric)]
     if metric:
         out += _group_totals(headers, rows, metric, label)
+    out += [f"- {note}." for note in left]
     if problems:
         out.append(f"- VERİ SORUNLARI ({len(problems)}): " + "; ".join(problems[:20]) + " → bu satırlar yukarıdaki çarpım/grup toplamlarına dahil EDİLMEDİ.")
     if not out:

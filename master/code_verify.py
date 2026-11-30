@@ -21,6 +21,7 @@ _IMPORT_RE = re.compile(r"^\s*(?:from\s+([A-Za-z_][\w.]*)\s+import|import\s+([A-
 _PLACEHOLDER_RE = re.compile(r"(your|my|module|file|name|here|example|solution)", re.IGNORECASE)
 _STDLIB = set(sys.stdlib_module_names) | {"pytest", "pytest_asyncio"}
 MAX_REPAIRS = 2
+_ASKS_CODE_RE = re.compile(r"\bkod\w*|\byaz\b|\byazar\s+mısın|fonksiyon|function|\bwrite\b|implement", re.IGNORECASE)
 
 
 def split_blocks(answer: str) -> tuple[list[str], list[str]]:
@@ -87,6 +88,29 @@ async def _repair(prompt: str, impls: list[str], tests: list[str], log: str) -> 
     return ([code], [test]) if code and test else None
 
 
+# the request says what must happen for which input, so it can be tried
+_CHECKABLE_RE = re.compile(r"valueerror|typeerror|exception|hata ver|geçersiz|gecersiz|invalid|örn\b|örnek|example|->|döndür|return", re.IGNORECASE)
+NOT_RUN = "\n\n---\n**Not:** bu kodu çalıştırıp denemedim; kullanmadan önce kendi örneklerinle sına."
+_FROM_REQUEST = " (testleri isteğindeki koşullardan ayrıca yazdım; her durumu kanıtlamaz)"
+
+
+async def tests_from_request(prompt: str, impls: list[str]) -> list[str]:
+    """Pytest tests of what the request demands, written without trusting the answer's code."""
+    import gateway
+    import multimodal_studio as mms
+
+    names = re.findall(r"^(?:def|class)\s+(\w+)", "\n".join(impls), re.MULTILINE)
+    if not names or not _CHECKABLE_RE.search(prompt):
+        return []
+    ask = (f"İstek: {prompt}\n\nSınanacak adlar: {', '.join(names)} (from solution import ...).\nİsteğin kesin olarak gerektirdiği davranışları sınayan pytest testleri yaz: "
+           "geçerli örnekler, geçersiz girişler ve sınır durumları. Beklenen değerleri istekten ve konunun kesin kurallarından al. Yalnız tek bir ```python bloğu döndür.")
+    try:
+        res = await gateway.default_client.chat([{"role": "user", "content": ask}], model=await mms.pick_best_model("code"), profile="factual", num_predict=1500, timeout_s=180.0, feature="code_verify", max_retries=0)
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, ImportError):
+        return []
+    return [b.strip() for b in _BLOCK_RE.findall(res.content) if "def test_" in b][:1]
+
+
 def _fence(blocks: list[str]) -> str:
     return "```python\n" + "\n\n".join(blocks) + "\n```"
 
@@ -94,11 +118,15 @@ def _fence(blocks: list[str]) -> str:
 async def verify(prompt: str, answer: str) -> str:
     """Markdown note to append to a code answer ('' when there is nothing to run)."""
     impls, tests = split_blocks(answer)
-    if not impls or not tests:
+    if not impls:
         return ""
+    own = bool(tests)
+    tests = tests or await tests_from_request(prompt, impls)
+    if not tests:
+        return NOT_RUN if any(line.startswith(("def ", "class ")) for block in impls for line in block.splitlines()) else ""
     ok, log = await asyncio.to_thread(run_tests, impls, tests)
     if ok:
-        return "\n\n---\n✅ **Doğrulama:** kod ve testleri izole Docker ortamında çalıştırdım; testlerin hepsi geçti." if log else ""
+        return f"\n\n---\n✅ **Doğrulama:** kod ve testleri izole Docker ortamında çalıştırdım; testlerin hepsi geçti{'' if own else _FROM_REQUEST}." if log else NOT_RUN
     last = log.strip().splitlines()[-1] if log.strip() else "test başarısız"
     for _ in range(MAX_REPAIRS):
         fixed = await _repair(prompt, impls, tests, log)
@@ -127,9 +155,9 @@ async def wrap(source: AsyncIterator[Any], prompt: str) -> AsyncIterator[Any]:
                 evt = {}
         if evt.get("type") == "token":
             collected.append(str(evt.get("content") or ""))
-        elif evt.get("type") == "done" and evt.get("task_type") == "kod":
+        elif evt.get("type") == "done" and evt.get("task_type") != "proje" and (evt.get("task_type") == "kod" or _ASKS_CODE_RE.search(prompt)):
             answer = "".join(collected)
-            if "```" in answer and "def test_" in answer:
+            if "```py" in answer:
                 yield "data: " + json.dumps({"type": "status", "message": "Kod ve testler izole ortamda çalıştırılıyor..."}, ensure_ascii=False) + "\n\n"
                 note = await verify(prompt, answer)
                 if note:
