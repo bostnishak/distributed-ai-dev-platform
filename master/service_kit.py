@@ -22,8 +22,8 @@ _COMMON = {
     "csharp": {"app.csproj": "service_csproj.txt"},
 }
 _CRUD = {
-    "python": {"handler.py": "svc_crud_python.py.txt", "rules.py": "svc_rules_python.py.txt", "auth.py": "svc_noauth_python.py.txt"},
-    "node": {"handler.js": "svc_crud_node.js.txt", "rules.js": "svc_rules_node.js.txt", "auth.js": "svc_noauth_node.js.txt"},
+    "python": {"handler.py": "svc_crud_python.py.txt", "rules.py": "svc_rules_python.py.txt", "extra.py": "svc_extra_python.py.txt", "auth.py": "svc_noauth_python.py.txt"},
+    "node": {"handler.js": "svc_crud_node.js.txt", "rules.js": "svc_rules_node.js.txt", "extra.js": "svc_extra_node.js.txt", "auth.js": "svc_noauth_node.js.txt"},
     "go": {"handler.go": "svc_crud_go.go.txt"},
     "java": {"Handler.java": "svc_crud_java.java.txt"},
     "rust": {"main.rs": "svc_crud_rust.rs.txt"},

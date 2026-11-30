@@ -17,9 +17,11 @@ from fastapi.responses import StreamingResponse
 
 import arch_plan
 import chat_stream
+import ci_flow
 import github_flow
 import host_gate
 import machine
+import project_check
 import project_run
 import project_server
 import web_database
@@ -27,6 +29,13 @@ import web_database
 _MAX = 300
 _OBJECT = r"(?:projeyi|uygulamayı|siteyi|servisi|sunucuyu|bunu|oyunu|programı)"
 _PATTERNS: tuple[tuple[str, str], ...] = (
+    ("ci_run", r"(?:pipeline|boru hattı\w*|ci(?:\s*/\s*cd)?)\w*\s+(?:\S+\s+){0,2}?(?:çalıştır|koş|dene)\w*"),
+    ("ci_status", r"(?:pipeline|boru hattı\w*|ci(?:\s*/\s*cd)?|actions)\w*\s+(?:durum\w*|sonuc\w*|sonuç\w*|ne oldu|geçti mi)"),
+    ("ci_add", r"(?:ci\s*/\s*cd|cicd|\bci\b|pipeline|boru hattı|github actions|docker\s*file|dockerfile|docker dosya\w*|dağıtım)\w*[^.]{0,40}?(?:ekle|kur|yaz|oluştur|hazırla|yönet)\w*"),
+    ("smoke", rf"{_OBJECT}\s+(?:\S+\s+){{0,2}}?test\s*et\w*|çalışıyor mu\s+(?:diye\s+)?(?:bak|test|kontrol)\w*|(?:docker\w*\s+(?:ortamında\s+)?)(?:\S+\s+){{0,3}}?(?:çalıştır|test|kontrol)\w*"),
+    ("db_status", r"(?:veri\s?tabanı\w*|veritabani\w*|database)\s+(?:\S+\s+){0,2}?(?:durum\w*|kontrol|sağlıklı|göster|incele)\w*|veriler\w*\s+(?:sql\w*\s+)?(?:işleniyor|yazılıyor|kaydediliyor)\s*mu"),
+    ("sql", r"^\s*sql\s*:\s*\S"),
+    ("create_repo", r"(?:github\w*\s+)?(?:depo\w*|repo\w*)\s+(?:aç|oluştur)\w*|herkese açık depo aç"),
     ("guide", r"github\w*\s+.*(?:nasıl|bağla\w*|bağlantı)|(?:nasıl)\s+.*github"),
     ("auto_on", r"otomatik\s+(?:olarak\s+)?(?:github\w*\s+)?(?:gönder|push|at)\w*(?!.*kapat)|otomatik (?:gönderim|push) (?:aç|açık)"),
     ("auto_off", r"otomatik\s+(?:gönderim\w*|push\w*|göndermeyi)\s+(?:kapat|durdur|kapalı)"),
@@ -44,7 +53,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("status", r"(?:docker|ollama|sistem|bilgisayar)\w*\s+(?:durumu|açık mı|çalışıyor mu|bağlı mı|hazır mı)"),
 )
 _NEW_RE = re.compile(r"\b(?:yeni bir|bir \w+ (?:sitesi|uygulaması|servisi))\b|\boluştur\w*|hazırla\w*", re.IGNORECASE)
-_NEEDS_PROJECT = {"publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
+_NEEDS_PROJECT = {"ci_run", "ci_status", "ci_add", "smoke", "db_status", "sql", "create_repo", "publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
 _TOUCHES_MACHINE = _NEEDS_PROJECT | {"open_docker", "open_ollama", "status"}
 
 
@@ -118,19 +127,24 @@ def _command(ws_dir: Path, meta: dict, prompt: str) -> str:
     return f"`{command}` yalıtılmış kapta (internetsiz, projenin kopyasında):\n```\n{project_run.run_command(ws_dir, meta, command)}\n```"
 
 
-def _publish(ws_dir: Path, meta: dict, prompt: str) -> str:
+def _publish(ws_dir: Path, meta: dict, prompt: str, *, create: bool = False) -> str:
     low = _low(prompt)
     url = github_flow.repository_url(prompt)
-    return github_flow.publish(ws_dir, str(meta.get("name") or ws_dir.name), "Proje güncellendi", url=url, public="herkese açık" in low or "public" in low)
+    visibility = ("public" if "herkese açık" in low or "public" in low else "private") if create else ""
+    return github_flow.publish(ws_dir, str(meta.get("name") or ws_dir.name), "Proje güncellendi", url=url, create=visibility)
 
 
-def _commit(ws_dir: Path, meta: dict, prompt: str) -> str:
+def _create_repo(ws_dir: Path, meta: dict, prompt: str) -> str:
+    return _publish(ws_dir, meta, prompt, create=True)
+
+
+def _commit(ws_dir: Path, meta: dict, _prompt: str) -> str:
     made = github_flow.commit(ws_dir, f"{meta.get('name') or ws_dir.name}: kayıt")
     return f"Commit yapıldı: `{made}`. GitHub'a göndermek için `github'a at` yaz." if made else "Kaydedilecek yeni değişiklik yok."
 
 
 def _auto(on: bool) -> Callable[..., str]:
-    def apply(ws_dir: Path, meta: dict, prompt: str) -> str:
+    def apply(ws_dir: Path, meta: dict, _prompt: str) -> str:
         import workspace_builder as wb
 
         meta["git_auto"] = on
@@ -144,7 +158,7 @@ def _auto(on: bool) -> Callable[..., str]:
     return apply
 
 
-def _package(ws_dir: Path, meta: dict, prompt: str) -> str:
+def _package(ws_dir: Path, _meta: dict, prompt: str) -> str:
     import workspace_requirements
 
     name = prompt.replace(":", " ").split()[-1].strip("`")
@@ -163,9 +177,27 @@ def _database(ws_dir: Path, meta: dict, prompt: str) -> str:
     return project_run_note + (f"\n\n{committed}" if committed else "")
 
 
+def _ci_add(ws_dir: Path, meta: dict, _prompt: str) -> str:
+    import workspace_builder as wb
+
+    reply = ci_flow.write(ws_dir, meta)
+    version = wb.create_snapshot(ws_dir, "CI/CD eklendi")
+    meta.update(versions=wb.list_snapshots(ws_dir), active_version=version["version"])
+    wb.save_workspace_meta(ws_dir, meta)
+    committed = github_flow.after_change(ws_dir, "CI/CD eklendi", push=bool(meta.get("git_auto")))
+    return reply + (f"\n\n{committed}" if committed else "")
+
+
+def _smoke(ws_dir: Path, meta: dict, _prompt: str) -> str:
+    return project_check.smoke(ws_dir, meta)
+
+
 _HANDLERS: dict[str, Callable[..., str]] = {
+    "ci_add": _ci_add, "ci_run": lambda ws, meta, prompt: ci_flow.run(ws, meta), "ci_status": lambda ws, meta, prompt: ci_flow.status(ws),
+    "smoke": _smoke, "db_status": lambda ws, meta, prompt: project_check.database_report(ws),
+    "sql": lambda ws, meta, prompt: project_check.query(ws, prompt.split(":", 1)[1]),
     "run": lambda ws, meta, prompt: _run(ws, meta, lan=False), "lan": lambda ws, meta, prompt: _run(ws, meta, lan=True),
-    "stop": _stop, "logs": _logs, "command": _command, "publish": _publish, "commit": _commit, "auto_on": _auto(True),
+    "stop": _stop, "logs": _logs, "command": _command, "publish": _publish, "create_repo": _create_repo, "commit": _commit, "auto_on": _auto(True),
     "auto_off": _auto(False), "package": _package, "database": _database,
 }
 
@@ -186,7 +218,9 @@ def perform(action: str, prompt: str, history: str) -> str:
 
 
 async def _answer(action: str, prompt: str, history: str) -> AsyncIterator[str]:
-    if action in ("run", "lan"):
+    if action == "ci_run":
+        yield "Boru hattının adımları çalıştırılıyor...\n\n"
+    if action in ("run", "lan", "smoke"):
         yield "Proje ayağa kaldırılıyor (ilk seferde derleme sürebilir)...\n\n"
     try:
         yield await asyncio.to_thread(perform, action, prompt, history)

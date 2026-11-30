@@ -152,8 +152,10 @@ const FOLLOW_UPS = [
   ['GitHub\u2019a at', "github'a at", 'Commit yap ve gönder'],
 ];
 
+export const chatBus = new EventTarget();
+
 export function sendToChat(text, send = false) {
-  document.dispatchEvent(new CustomEvent('chat-prefill', { detail: { text, send } }));
+  chatBus.dispatchEvent(new CustomEvent('chat-prefill', { detail: { text, send } }));
 }
 
 export function createFollowUpBar() {

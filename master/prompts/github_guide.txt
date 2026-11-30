@@ -20,7 +20,7 @@ git config --global user.name "Adın Soyadın"
 git config --global user.email "eposta-adresin"
 ```
 
-**Adım 5.** Sonra buraya `github'a at` yaz. Depo yoksa **gizli (private)** bir depo açıp gönderirim; herkese açık olsun istersen `github'a herkese açık at` yaz.
+**Adım 5.** Sonra buraya `github deposu aç` yaz (**gizli** depo açılıp gönderilir; `herkese açık depo aç` da olur). Depo varsa `github'a at` yeter.
 
 CLI kullanmak istemezsen: https://github.com/new adresinden boş bir depo aç, sonra buraya `github deposu: https://github.com/kullanici/depo` yaz.
 

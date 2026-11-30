@@ -66,6 +66,17 @@ def last_workspace_id(history: str) -> str:
     return ""
 
 
+def _specialised(ws_id: str, ws_dir, prompt: str) -> StreamingResponse | None:
+    """Projects with their own way of being changed: exam calculators, file apps and backend services."""
+    if (ws_dir / "exam.json").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt) or re.search(r"\d+\s*soru|yanlış", prompt)):
+        return chat_stream.reply(_exam_stream(ws_id, ws_dir, prompt.strip()), "sinav-hesap", "proje")
+    if (ws_dir / "processor.py").is_file() and (ws_dir / "check.py").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt)) and not tier0_edit.parse(prompt):
+        return chat_stream.reply(_file_stream(ws_id, ws_dir, prompt.strip()), "dosya-uygulamasi", "proje")
+    if kind := service_revise.kind_of(ws_dir, prompt):
+        return service_revise.stream(ws_dir, kind, prompt.strip())
+    return None
+
+
 def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | None:
     if (action := chat_actions.fastpath(prompt, history, has_file)) is not None:
         return action  # run, push, database, plan...: not a change to the code
@@ -83,12 +94,8 @@ def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | N
         panel = panel_revise.is_panel(ws_dir)
     except (ValueError, OSError):
         return None
-    if (ws_dir / "exam.json").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt) or re.search(r"\d+\s*soru|yanlış", prompt)):
-        return chat_stream.reply(_exam_stream(ws_id, ws_dir, prompt.strip()), "sinav-hesap", "proje")
-    if (ws_dir / "processor.py").is_file() and (ws_dir / "check.py").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt)) and not tier0_edit.parse(prompt):
-        return chat_stream.reply(_file_stream(ws_id, ws_dir, prompt.strip()), "dosya-uygulamasi", "proje")
-    if service_revise.is_rule(ws_dir, prompt):
-        return StreamingResponse(service_revise.stream(ws_dir, prompt.strip()), media_type="text/event-stream")
+    if (special := _specialised(ws_id, ws_dir, prompt)) is not None:
+        return special
     if panel and panel_revise.is_complaint(prompt) and not tier0_edit.parse(prompt):
         return StreamingResponse(_panel_stream(ws_id, prompt.strip()), media_type="text/event-stream")
     if not is_revision(prompt):

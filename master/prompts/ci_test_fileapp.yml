@@ -1,0 +1,2 @@
+      - name: Testler
+        run: docker run --rm app:ci sh -c '__COMMAND__'

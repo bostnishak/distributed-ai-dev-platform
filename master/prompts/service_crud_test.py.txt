@@ -96,6 +96,31 @@ for example in json.loads(refused.read_text(encoding="utf-8")) if refused.is_fil
     status, body = call("POST", "/" + example["resource"], example["record"])
     check(f"is kurali ihlali reddedilir: {json.dumps(example['record'], ensure_ascii=False)[:80]}", status == 409, (status, body))
 
+def lookup(body, key):
+    value = body
+    for part in key.split("."):
+        value = len(value) if part == "length" else value[int(part)] if isinstance(value, list) else value[part]
+    return value
+
+
+extras = _HERE / "extra_checks.json"
+for number, example in enumerate(json.loads(extras.read_text(encoding="utf-8")) if extras.is_file() else []):
+    made = []
+    for item in example["setup"]:
+        status, body = call("POST", "/" + item["resource"], item["record"])
+        made.append((item["resource"], body.get("id")))
+    status, body = call(example["method"], example["path"])
+    check(f"ek islev {example['path']} {example['status']}", status == example["status"], (status, str(body)[:200]))
+    for key, wanted in example["expect"].items():
+        try:
+            seen = lookup(body, key)
+        except (KeyError, IndexError, TypeError, ValueError):
+            seen = "(yok)"
+        same = abs(seen - wanted) < 0.01 if isinstance(wanted, (int, float)) and isinstance(seen, (int, float)) else seen == wanted
+        check(f"ek islev {example['path']}: {key} = {wanted!r}", same, (seen, str(body)[:200]))
+    for resource, record_id in made:
+        call("DELETE", f"/{resource}/{record_id}")
+
 for name, ok, seen in results:
     print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"  -> {seen}"))
 passed = sum(ok for _, ok, _ in results)

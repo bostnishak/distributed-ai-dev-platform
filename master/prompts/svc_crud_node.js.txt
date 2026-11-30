@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Store = require("./store");
 const auth = require("./auth");
+const extra = require("./extra");
 const rules = require("./rules");
 
 const RESOURCES = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(__dirname, "resources.json"), "utf8")).map((r) => [r.name, r.fields]));
@@ -44,6 +45,11 @@ module.exports = function handle(method, parts, headers, raw) {
   const [resource, id] = parts;
   if (method === "GET" && parts.length === 1 && resource === "health") return [200, { status: "ok" }];
   if (resource === "auth") return auth.handle(method, parts, raw, db);
+  if (resource && !Object.hasOwn(RESOURCES, resource)) {
+    if (method !== "GET" && !auth.allowed(headers, db)) return [401, { error: "giriş gerekli" }];
+    const answer = extra(method, parts, headers, raw, db);
+    if (answer) return answer;
+  }
   if (!Object.hasOwn(RESOURCES, resource) || parts.length > 2) return [404, { error: "bulunamadı" }];
   if (method !== "GET" && !auth.allowed(headers, db)) return [401, { error: "giriş gerekli" }];
   if (parts.length === 1) {

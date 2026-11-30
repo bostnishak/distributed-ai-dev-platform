@@ -1,9 +1,19 @@
-"""Forwards one published port to the project's container on the internal network, so the project itself stays offline."""
+"""The one published port of a project. The project stays on its internal network; this only passes requests to it.
+
+With a fourth argument (a folder with the project's interface), "/" and "/ui/..." are served from that folder and
+every other request is passed through, so the page and the service share one address.
+"""
 
 import asyncio
+import http.client
+import pathlib
 import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST, PORT, LISTEN = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+UI = pathlib.Path(sys.argv[4]) if len(sys.argv) > 4 else None
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
+PASS = ("content-type", "authorization", "idempotency-key", "x-signature", "accept")
 
 
 async def pipe(reader, writer):
@@ -26,10 +36,52 @@ async def serve(reader, writer):
     await asyncio.gather(pipe(reader, inner_writer), pipe(inner_reader, writer))
 
 
-async def main():
+async def forward():
     server = await asyncio.start_server(serve, "0.0.0.0", LISTEN)
     async with server:
         await server.serve_forever()
 
 
-asyncio.run(main())
+class WithInterface(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, status, kind, data):
+        self.send_response(status)
+        self.send_header("Content-Type", f"{kind}; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def handle_any(self):
+        path = self.path.split("?")[0]
+        if self.command == "GET" and (path == "/" or path.startswith("/ui/")):
+            name = "index.html" if path in ("/", "/ui/") else path[4:]
+            target = UI / name
+            if "/" in name or name.startswith(".") or target.suffix not in TYPES or not target.is_file():
+                return self.send(404, "application/json", b'{"error":"yok"}')
+            return self.send(200, TYPES[target.suffix], target.read_bytes())
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 2_000_000:
+            return self.send(413, "application/json", b'{"error":"cok buyuk"}')
+        body = self.rfile.read(length) if length else None
+        headers = {name: value for name, value in self.headers.items() if name.lower() in PASS}
+        inner = http.client.HTTPConnection(HOST, PORT, timeout=30)
+        try:
+            inner.request(self.command, self.path, body=body, headers=headers)
+            reply = inner.getresponse()
+            data = reply.read()
+            return self.send(reply.status, (reply.getheader("Content-Type") or "application/json").split(";")[0], data)
+        except OSError:
+            return self.send(502, "application/json", b'{"error":"servis yanit vermiyor"}')
+        finally:
+            inner.close()
+
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_any
+
+
+if UI is None:
+    asyncio.run(forward())
+else:
+    ThreadingHTTPServer(("0.0.0.0", LISTEN), WithInterface).serve_forever()

@@ -4,6 +4,7 @@ import json
 import pathlib
 
 import auth
+import extra
 import rules
 from store import Store
 
@@ -56,6 +57,12 @@ def handle(method, parts, headers, raw):
         return 200, {"status": "ok"}
     if parts[:1] == ["auth"]:
         return auth.handle(method, parts, raw, db)
+    if parts and parts[0] not in RESOURCES:
+        if method != "GET" and not auth.allowed(headers, db):
+            return 401, {"error": "giriş gerekli"}
+        answer = extra.handle(method, parts, headers, raw, db)
+        if answer is not None:
+            return answer
     if not parts or parts[0] not in RESOURCES or len(parts) > 2:
         return 404, {"error": "bulunamadı"}
     if method != "GET" and not auth.allowed(headers, db):

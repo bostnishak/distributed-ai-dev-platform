@@ -73,9 +73,7 @@ def write_files(ws_dir: Path, described: dict[str, str], code: str) -> None:
     (ws_dir / "check.py").write_text(load_prompt("fileapp_check.py.txt"), encoding="utf-8")
     packages = sorted({*(p for p in workspace_requirements.declared_packages(ws_dir) if p in _ALLOWED), "fastapi", "uvicorn", "python-multipart"})
     (ws_dir / "requirements.txt").write_text("\n".join(packages) + "\n", encoding="utf-8")
-    (ws_dir / "README.md").write_text(f"# {described['title']}\n\n{described['about']}\n\n## Çalıştırma\nSohbete `projeyi çalıştır` yaz ve verilen adresi aç.\n\n"
-                                      "Kendin çalıştırmak için:\n```\npip install -r requirements.txt\nuvicorn app:app\n```\n\nİşlemi `processor.py` yapar; "
-                                      f"`python check.py {kind}` örnek bir dosyayla dener.\n", encoding="utf-8")
+    (ws_dir / "README.md").write_text(load_prompt("fileapp_readme.txt").format(title=described["title"], about=described["about"], kind=kind), encoding="utf-8")
 
 
 def check(ws_dir: Path, kind: str) -> tuple[bool, str]:

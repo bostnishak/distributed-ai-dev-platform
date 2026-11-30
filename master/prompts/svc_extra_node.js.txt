@@ -1,0 +1,4 @@
+// Extra functions of this service. handle() returns [status, body] for its own paths, or null.
+module.exports = function handle(method, parts, headers, raw, db) {
+  return null;
+};

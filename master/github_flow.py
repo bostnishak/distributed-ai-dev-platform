@@ -103,13 +103,19 @@ def _push(ws_dir: Path) -> str:
     if done.returncode == 0:
         return f"Gönderildi: {_web_address(remote(ws_dir))}"
     error = (done.stderr or done.stdout)[-500:]
-    if re.search(r"authentication|could not read|permission|403|denied|not found", error, re.IGNORECASE):
+    if re.search(r"repository .*not found|not found", error, re.IGNORECASE):
+        return (f"**Gönderilemedi: {_web_address(remote(ws_dir))} adresinde bir depo yok** (ya da erişimin yok). Önce depoyu aç (https://github.com/new ya da `github deposu aç`), "
+                f"sonra tekrar `github'a at` yaz.\n```\n{error}\n```")
+    if re.search(r"authentication|could not read|permission|403|denied", error, re.IGNORECASE):
         return f"Gönderilemedi: GitHub girişi ya da depo yetkisi yok.\n```\n{error}\n```\n{guide()}"
     return f"Gönderilemedi (depoda bende olmayan değişiklikler olabilir):\n```\n{error}\n```"
 
 
-def publish(ws_dir: Path, name: str, message: str, *, url: str = "", public: bool = False) -> str:
-    """Commit and push, creating the repository when there is none; the reply for the chat."""
+def publish(ws_dir: Path, name: str, message: str, *, url: str = "", create: str = "") -> str:
+    """Commit and push; the reply for the chat.
+
+    A repository is opened on GitHub only when the user asks for that: `create` is "private" or "public" then.
+    """
     if findings := [f for f in security_scan.scan(ws_dir) if f["secret"]]:
         where = ", ".join(sorted({str(f["file"]) for f in findings})[:5])
         return f"**Göndermedim:** dosyalarda gizli anahtar ya da parola görünüyor ({where}). Önce onları kaldır (ortam değişkenine taşı), sonra tekrar iste."
@@ -124,12 +130,16 @@ def publish(ws_dir: Path, name: str, message: str, *, url: str = "", public: boo
     if remote(ws_dir):
         return "\n\n".join([*done, _push(ws_dir)])
     if not signed_in():
-        return "\n\n".join([*done, "GitHub henüz bağlı değil; commit bilgisayarında hazır, göndermek için:", guide()])
-    visibility = "--public" if public else "--private"
+        return "\n\n".join([*done, "**Gönderilmedi: bu projenin bir GitHub deposu yok ve GitHub bağlı değil.** Commit bilgisayarında hazır; göndermek için:", guide()])
+    if not create:
+        return "\n\n".join([*done, "**Gönderilmedi: bu projenin GitHub'da bir deposu yok, önce depo açılmalı.** İki yol var:\n"
+                            f"- `github deposu aç` yaz: `{_slug(name)}` adında **gizli** bir depo açıp gönderirim (`herkese açık depo aç` dersen açık olur).\n"
+                            "- https://github.com/new adresinden kendin aç, sonra `github deposu: https://github.com/kullanici/depo` yaz."])
+    visibility = "--public" if create == "public" else "--private"
     created = _run("gh", ["repo", "create", _slug(name), visibility, "--source", str(ws_dir), "--remote", "origin"], cwd=ws_dir, timeout_s=90)
     if created.returncode != 0:
         return "\n\n".join([*done, f"Depo açılamadı:\n```\n{(created.stderr or created.stdout)[-400:]}\n```\nBaşka bir adla boş depo açıp `github deposu: <adres>` yazabilirsin."])
-    done.append(f"Yeni {'herkese açık' if public else 'gizli (private)'} depo açıldı.")
+    done.append(f"Yeni {'herkese açık' if create == 'public' else 'gizli (private)'} depo açıldı.")
     return "\n\n".join([*done, _push(ws_dir)])
 
 

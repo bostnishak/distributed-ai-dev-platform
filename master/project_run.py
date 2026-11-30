@@ -122,6 +122,7 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
     label = f"{_LABEL}={ws_dir.name}"
     (ws_dir / ".data").mkdir(exist_ok=True)
     stage = _stage(ws_dir, database)
+    interface = stage / "ui" if (stage / "ui" / "index.html").is_file() else None
     forward = stage / ".forward.py"
     forward.write_text(load_prompt("run_forward.py.txt"), encoding="utf-8")
     port = process_registry.lease_port()
@@ -136,7 +137,8 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
             raise OSError(f"Kap açılamadı (imaj yoksa: docker pull {image}): {app.stderr[-300:]}")
         bind = "0.0.0.0" if lan else "127.0.0.1"  # noqa: S104, RUF100  # every address only when the user asks for it
         gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *_LIMITS,
-                       "-v", f"{forward.resolve()}:/forward.py:ro", _WEB_IMAGE, "python", "/forward.py", "app", str(_INSIDE), "8000", timeout_s=120)
+                       "-v", f"{forward.resolve()}:/forward.py:ro", *(["-v", f"{interface.resolve()}:/ui:ro"] if interface else []), _WEB_IMAGE,
+                       "python", "/forward.py", "app", str(_INSIDE), "8000", *(["/ui"] if interface else []), timeout_s=120)
         if gate.returncode != 0 or _docker("network", "connect", names["net"], names["gate"]).returncode != 0:
             raise OSError(f"Port açılamadı: {gate.stderr[-300:]}")
         url = f"http://127.0.0.1:{port}"

@@ -10,6 +10,7 @@ import {
 } from './assistant_history.js';
 import { matchPageRequest, pageLinkMessage } from './assistant_nav.js';
 import { buildInlineWorkspaceCard } from './assistant_ide_card.js';
+import { chatBus } from './assistant_ide_render.js';
 import { runAssistantStream } from './assistant_stream.js';
 import {
   handleRunCodeClick,
@@ -301,7 +302,7 @@ export function initAssistant() {
     selectedFile = null; els.fileInput.value = ''; els.fileChip.classList.remove('active');
   });
   els.sendBtn.addEventListener('click', () => sendMessage());
-  document.addEventListener('chat-prefill', (event) => {
+  chatBus.addEventListener('chat-prefill', (event) => {
     const { text, send } = event.detail || {};
     if (!text) return;
     if (send) { sendMessage(text); return; }
