@@ -23,6 +23,7 @@ import file_app
 import github_flow
 import host_gate
 import panel_revise
+import phrasing
 import service_revise
 import spec_contract
 import tier0_edit
@@ -95,6 +96,8 @@ def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | N
         panel = panel_revise.is_panel(ws_dir)
     except (ValueError, OSError):
         return None
+    if only_talk(prompt):
+        return None  # a question or a remembered sentence is answered, never turned into a change
     if (special := _specialised(ws_id, ws_dir, prompt)) is not None:
         return special
     if panel and panel_revise.is_complaint(prompt) and not tier0_edit.parse(prompt):
@@ -102,6 +105,18 @@ def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | N
     if not is_revision(prompt):
         return None
     return StreamingResponse(_stream(ws_id, prompt), media_type="text/event-stream")
+
+
+# what is wrong with the app: such a question ("neden çalışmıyor?") does ask for a fix
+_BROKEN_RE = re.compile(r"çalışmıyor|çalışmadı|görünmüyor|gelmiyor|açılmıyor|bozuk|hata|yanlış|kayıyor|taşıyor|kaydetmiyor|boş")
+
+
+def only_talk(prompt: str) -> bool:
+    """Asked about, refused or quoted: nothing in the project is to change."""
+    low = phrasing.folded(prompt)
+    if phrasing.reports(low) and not phrasing.describes_a_screen(low):
+        return True
+    return phrasing.asks(low) and not _BROKEN_RE.search(low)
 
 
 async def _say(text: str):

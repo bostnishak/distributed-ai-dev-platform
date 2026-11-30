@@ -26,44 +26,20 @@ import deploy_flow
 import github_flow
 import host_gate
 import machine
+import phrasing
 import project_check
 import project_run
 import project_server
 import web_database
+from command_patterns import PATTERNS
 
 _MAX = 300
 _OWNER_ONLY = "Bu komut yalnız sunucunun çalıştığı bilgisayardan (ya da yönetici oturumuyla) verilebilir."
-_OBJECT = r"(?:projeyi|uygulamayı|siteyi|servisi|sunucuyu|bunu|oyunu|programı)"
-_PATTERNS: tuple[tuple[str, str], ...] = (
-    ("deploy", r"sunucu(?:ya|ma|muza|na)\s+(?:\S+\s+){0,2}?(?:dağıt|yükle|kur|gönder|deploy)\w*|^\s*deploy\b"),
-    ("ci_run", r"(?:pipeline|boru hattı\w*|ci(?:\s*/\s*cd)?)\w*\s+(?:\S+\s+){0,2}?(?:çalıştır|koş|dene)\w*"),
-    ("ci_status", r"(?:pipeline|boru hattı\w*|ci(?:\s*/\s*cd)?|actions)\w*\s+(?:durum\w*|sonuc\w*|sonuç\w*|ne oldu|geçti mi)"),
-    ("ci_add", r"(?:ci\s*/\s*cd|cicd|\bci\b|pipeline|boru hattı|github actions|docker\s*file|dockerfile|docker dosya\w*|dağıtım)\w*[^.]{0,40}?(?:ekle|kur|yaz|oluştur|hazırla|yönet)\w*"),
-    ("smoke", rf"{_OBJECT}\s+(?:\S+\s+){{0,2}}?test\s*et\w*|çalışıyor mu\s+(?:diye\s+)?(?:bak|test|kontrol)\w*|(?:docker\w*\s+(?:ortamında\s+)?)(?:\S+\s+){{0,3}}?(?:çalıştır|test|kontrol)\w*"),
-    ("db_status", r"(?:veri\s?tabanı\w*|veritabani\w*|database)\s+(?:\S+\s+){0,2}?(?:durum\w*|kontrol|sağlıklı|göster|incele)\w*|veriler\w*\s+(?:sql\w*\s+)?(?:işleniyor|yazılıyor|kaydediliyor)\s*mu"),
-    ("sql", r"^\s*sql\s*:\s*\S"),
-    ("create_repo", r"(?:github\w*\s+)?(?:depo\w*|repo\w*)\s+(?:aç|oluştur)\w*|herkese açık depo aç"),
-    ("guide", r"github\w*\s+.*(?:nasıl|bağla\w*|bağlantı)|(?:nasıl)\s+.*github"),
-    ("auto_on", r"otomatik\s+(?:olarak\s+)?(?:github\w*\s+)?(?:gönder|push|at)\w*(?!.*kapat)|otomatik (?:gönderim|push) (?:aç|açık)"),
-    ("auto_off", r"otomatik\s+(?:gönderim\w*|push\w*|göndermeyi)\s+(?:kapat|durdur|kapalı)"),
-    ("publish", r"github\w*(?:['\u2019]?\w+)?\s+(?:\S+\s+){0,3}?(?:at|gönder|yükle|koy|push\w*|paylaş|yolla)\w*\b|\bgit\s+push\b|commit\s*(?:ve\s+)?push|github deposu\s*:"),
-    ("commit", r"^(?:\S+\s+){0,3}?commit\s*(?:at|yap|le|et)\w*"),
-    ("package", r"(?:paket|kütüphane)\s+(?:kur|yükle|ekle)\w*\s*:?\s*[A-Za-z0-9_.\-\[\]]+\s*$"),
-    ("database", r"(?:veri\s?tabanı\w*|veritabani\w*|database|sqlite|postgres\w*|mysql|\bsql)\s+(?:\S+\s+){0,2}?(?:ekle|bağla|kur|olsun|kullan|işle|kaydet|sakla|tut)\w*|veriler\s+(?:kalıcı|sunucuda|veritabanında)\s+\w+"),
-    ("command", r"^\s*(?:terminal(?:de)?|komut)\s*:\s*\S|^\s*\$\s+\S"),
-    ("lan", r"telefon\w*[^.?!]{0,40}?(?:link|gör|aç|bak)\w*|ağa\s+aç\w*|ip\s+adres\w*\s*(?:ver|ile|le)\w*|(?:telefon\w*|aynı ağ\w*)\s*(?:dan|daki)?\s+(?:\S+\s+){0,2}?(?:aç|eriş|gir|bak)\w*"),
-    ("stop", rf"{_OBJECT}\s+(?:durdur|kapat)\w*"),
-    ("logs", r"(?:sunucu\s+)?(?:günlüğ\w*|günlük\w*|logları?|log kayıtlarını)\s+(?:göster|ver|getir)\w*"),
-    ("run", rf"{_OBJECT}\s+(?:\S+\s+){{0,3}}?(?:çalıştır|ayağa kaldır|başlat|yayına al)\w*|\bayağa kaldır\w*|(?:localhost|local|yerel)\s*\S*\s+(?:\S+\s+){{0,3}}?(?:link|aç|çalıştır|ver)\w*|link\s+ver\w*"),
-    ("open_docker", r"docker\w*(?:['\u2019]\w+)?\s+(?:aç|başlat)\w*"),
-    ("open_ollama", r"ollama\w*(?:['\u2019]\w+)?\s+(?:aç|başlat)\w*"),
-    ("status", r"(?:docker|ollama|sistem|bilgisayar)\w*\s+(?:durumu|açık mı|çalışıyor mu|bağlı mı|hazır mı)"),
-)
-# "gönderdin mi?", "sildi mi", "hazır mı": a question about what happened is not an order to do it
+# "gönderdin mi?", "sildi mi": a question about what happened, answered from the records
 _ASKS_IF_RE = re.compile(r"\b\w+(?:d[ıiuü]|t[ıiuü]|m[ıiuü]ş)(?:n|m|k|niz|nız)?\s+m[ıiuü](?:y[dm]\w*|s[ıiuü]n)?\b|\bm[ıiuü]\w*\s*\?\s*$|\b(?:neden|niye)\b")
-_LOOKS_ONLY = {"status", "logs", "db_status", "ci_status", "sql", "guide", "smoke", "run", "lan"}  # asking politely ("... verir misin?") is still asking for it
+_LOOKS_ONLY = {"status", "logs", "db_status", "ci_status", "sql", "guide", "files", "show", "changes"}  # these change nothing, so a question may run them
 _NEW_RE = re.compile(r"\b(?:yeni bir|bir \w+ (?:sitesi|uygulaması|servisi))\b|\boluştur\w*|hazırla\w*", re.IGNORECASE)
-_NEEDS_PROJECT = {"deploy", "ci_run", "ci_status", "ci_add", "smoke", "db_status", "sql", "create_repo", "publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
+_NEEDS_PROJECT = {"delete", "files", "show", "changes", "deploy", "ci_run", "ci_status", "ci_add", "smoke", "db_status", "sql", "create_repo", "publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
 _TOUCHES_MACHINE = _NEEDS_PROJECT | {"open_docker", "open_ollama", "status"}
 
 
@@ -72,18 +48,20 @@ def _low(text: str) -> str:
 
 
 def parse(prompt: str) -> str:
-    """The action the message asks for, "" for anything else."""
-    low = _low(prompt.strip())
+    """The action the message asks for, "declined" when it says not to, "" for anything else."""
+    low = phrasing.folded(prompt.strip())
     if not low or len(low) > _MAX or "\n" in low:
         return ""
-    for action, pattern in _PATTERNS:
-        if re.search(pattern, low):
-            if action in ("run", "database") and _NEW_RE.search(low):  # "... sitesi oluştur, veritabanı olsun" builds something new
-                return ""
-            if action not in _LOOKS_ONLY and _ASKS_IF_RE.search(low):
-                return ""
-            return action
-    return ""
+    action = next((name for name, pattern in PATTERNS if re.search(pattern, low)), "")
+    if not action or (action in ("run", "database") and _NEW_RE.search(low)):  # "... sitesi oluştur, veritabanı olsun" builds something new
+        return ""
+    if action in _LOOKS_ONLY:
+        return "" if phrasing.describes_a_screen(low) or phrasing.reports(low) or re.search(r"(?:güvenli|mantıklı)\s+m", low) else action
+    if phrasing.reports(low) or phrasing.describes_a_screen(low):
+        return ""
+    if phrasing.refuses(low):
+        return "declined"
+    return "" if phrasing.asks(low) or (_ASKS_IF_RE.search(low) and not phrasing.polite(low)) else action
 
 
 _PARTS_RE = re.compile(r"\s*(?:[\n;]+|,?\s+(?:ve(?:\s+(?:sonra|ardından))?|sonra|ardından)\s+|\.\s+)\s*")
@@ -94,7 +72,7 @@ def parse_all(prompt: str) -> list[str]:
     parts = [part for part in _PARTS_RE.split(prompt.strip()) if part]
     if 2 <= len(parts) <= 5:
         found = [parse(part) for part in parts]
-        if all(found) and len(set(found)) > 1:
+        if all(found) and len(set(found)) > 1 and "declined" not in found:
             return found
     single = parse(prompt)
     return [single] if single else []
@@ -228,6 +206,7 @@ def _smoke(ws_dir: Path, meta: dict, _prompt: str) -> str:
 
 _HANDLERS: dict[str, Callable[..., str]] = {
     "ci_add": _ci_add, "ci_run": lambda ws, meta, prompt: ci_flow.run(ws, meta), "ci_status": lambda ws, meta, prompt: ci_flow.status(ws),
+    "delete": chat_report.refuse_delete, "files": chat_report.files, "show": chat_report.show, "changes": chat_report.changes,
     "deploy": deploy_flow.deploy, "smoke": _smoke, "db_status": lambda ws, meta, prompt: project_check.database_report(ws),
     "sql": lambda ws, meta, prompt: project_check.query(ws, prompt.split(":", 1)[1]),
     "run": lambda ws, meta, prompt: _run(ws, meta, lan=False), "lan": lambda ws, meta, prompt: _run(ws, meta, lan=True),
@@ -237,6 +216,8 @@ _HANDLERS: dict[str, Callable[..., str]] = {
 
 
 def perform(action: str, prompt: str, history: str) -> str:
+    if action == "declined":
+        return "Tamam, yapmıyorum. **Hiçbir şey çalıştırmadım ve değiştirmedim.**"
     if action == "guide":
         return ("GitHub bağlı görünüyor; projeyi göndermek için `github'a at` yazman yeterli.\n\n" if github_flow.signed_in() else "") + github_flow.guide()
     if action == "status":

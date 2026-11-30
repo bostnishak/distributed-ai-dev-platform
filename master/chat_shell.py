@@ -10,7 +10,9 @@ from pathlib import Path
 import config
 import host_shell
 
-_TYPED_RE = re.compile(r"^\s*(?:(?:komut|bunu|şunu)\s+çalıştır|bilgisayar(?:da|ımda))\s*:\s*(?P<command>\S.*)$|^\s*(?P<direct>(?:git|gh)\s+[a-z][\w-]*(?:\s.*)?)$", re.IGNORECASE)
+_TYPED_RE = re.compile(r"^\s*(?:(?:komut|bunu|şunu)\s+çalıştır|bilgisayar(?:da|ımda))\s*:\s*(?P<command>\S.*)$|^\s*(?P<direct>(?:git\s+(?:status|log|add|commit|push|pull|branch|switch|checkout|merge|diff|show|stash|tag|remote|fetch|clone|init|reset|revert|rebase|config|clean|restore|rm|mv|blame|shortlog|describe)\b"
+    r"|gh\s+(?:repo|run|pr|issue|auth|release|workflow|api|gist|config)\b|(?:dir|ls|tree|pwd)\b|pip\s+(?:list|freeze|install)\b|npm\s+(?:install|run|test|ls|ci)\b|(?:python|node)\s+[\w./-]+\.(?:py|js)\b)(?:\s.*)?)$"
+    r"|^\s*terminal(?:de|den)\s+(?P<spoken>.+?)\s+çalıştır\w*\s*$", re.IGNORECASE)
 _ASKED_RE = re.compile(
     r"^\s*(?:sen\s+yap|bunu\s+sen\s+yap|terminal(?:den|de)?\s+sen\s+yap)\s*[:,]\s*\S"
     r"|terminal\w*\s+(?:\S+\s+){0,8}?sen\s+(?:yap|hallet|çalıştır)\w*"
@@ -68,7 +70,8 @@ async def answer(kind: str, prompt: str, key: str, cwd: Path) -> AsyncIterator[s
             yield await asyncio.to_thread(host_shell.answer, key, cwd, yes=kind == "yes")
         elif kind == "typed":
             found = _TYPED_RE.match(prompt)
-            command = (found["command"] or found["direct"]).strip().strip("`")
+            command = (found["command"] or found["direct"] or found["spoken"]).strip().strip("`")
+            command = re.sub(r"\s+(?:yap|çalıştır)\w*$", "", command)
             yield await asyncio.to_thread(host_shell.typed, key, command, cwd)
         else:
             yield "Komutları hazırlıyorum...\n\n"
