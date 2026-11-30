@@ -33,6 +33,7 @@ import gateway
 import glass_box
 import ha
 import hallucination
+import host_gate
 import ide
 import llm
 import log_sanitizer
@@ -128,6 +129,7 @@ app = FastAPI(
     docs_url="/docs" if config.ENABLE_DOCS else None, redoc_url="/redoc" if config.ENABLE_DOCS else None,
 )
 app.add_middleware(security_middleware.SecurityHeadersAndCSRFMiddleware)
+app.add_middleware(host_gate.OperatorMarker)
 ops.install(app)
 app.include_router(agents_api.router)
 app.include_router(auth.router)

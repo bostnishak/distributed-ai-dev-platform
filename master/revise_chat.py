@@ -14,7 +14,10 @@ from typing import Any
 import httpx
 from fastapi.responses import StreamingResponse
 
+import chat_actions
 import checkpoint
+import github_flow
+import host_gate
 import panel_revise
 import spec_contract
 import tier0_edit
@@ -56,6 +59,8 @@ def last_workspace_id(history: str) -> str:
 
 
 def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | None:
+    if (action := chat_actions.fastpath(prompt, history, has_file)) is not None:
+        return action  # run, push, database, plan...: not a change to the code
     if not has_file and (resumed := checkpoint.fastpath(prompt, history)) is not None:
         return resumed
     ws_id = "" if has_file else last_workspace_id(history)
@@ -89,11 +94,22 @@ async def _panel_stream(ws_id: str, prompt: str):
                 yield fp.sse_event({"type": "token", "content": f"\n{evt['message']}\n"})
                 continue
             verdict = "Değişiklik uygulandı" if evt["applied"] else "Değişiklik UYGULANAMADI"
+            if evt["applied"]:
+                yield fp.sse_event({"type": "token", "content": await asyncio.to_thread(_commit_note, ws_id, prompt)})
             yield fp.sse_event({"type": "token", "content": "\n" + "".join(f"- {line}\n" for line in evt["lines"]) + f"\n**{verdict}.** Önizlemeden bak; beğenmediğin yeri söylemen yeterli.\n"})
             yield fp.sse_event(fp._attach_workspace_flags(wb, evt["workspace"], evt["tree"]))
         yield fp.sse_event({"type": "done", "model": "panel-revizyon", "task_type": "proje"})
     except (httpx.HTTPError, subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         yield fp.sse_event({"type": "error", "content": str(exc)})
+
+
+def _commit_note(ws_id: str, prompt: str) -> str:
+    """The change recorded in the project's Git repository (and sent, when the user turned that on)."""
+    import workspace_builder as wb
+
+    ws_dir = wb.safe_workspace_dir(ws_id)
+    note = github_flow.after_change(ws_dir, prompt, push=bool(wb.load_workspace_meta(ws_dir).get("git_auto")) and host_gate.OPERATOR.get())
+    return f"\n{note}\n" if note else ""
 
 
 def _page_errors(ws_id: str, prompt: str) -> list[str]:
@@ -149,6 +165,8 @@ async def _stream(ws_id: str, prompt: str):
                 warnings = [*broken, *(str(w) for w in evt.get("warnings") or [])]
                 note = "\n".join(f"> {w}" for w in warnings[:3])
                 verdict = "Değişiklik yazıldı ama TEST GEÇMEDİ" if broken else "Değişiklik uygulandı"
+                if not broken:
+                    note += await asyncio.to_thread(_commit_note, ws_id, prompt)
                 yield fp.sse_event({"type": "token", "content": f"\n{verdict} ({len(changed)} dosya). Önizlemeden kontrol et.\n{note}\n"})
                 flagged = fp._attach_workspace_flags(wb, evt["workspace"], evt["tree"])
                 yield fp.sse_event(flagged)

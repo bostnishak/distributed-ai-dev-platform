@@ -1,0 +1,230 @@
+"""The chat as the project's control panel: run it, stop it, open it to the network, run a command, send it to GitHub,
+add a database or a package, check Docker and Ollama, plan before building.
+
+Only the user's own short message triggers these; nothing the model writes is executed as a command. Whatever touches
+the computer needs a request from its owner (host_gate).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+from fastapi.responses import StreamingResponse
+
+import arch_plan
+import chat_stream
+import github_flow
+import host_gate
+import machine
+import project_run
+import project_server
+import web_database
+
+_MAX = 300
+_OBJECT = r"(?:projeyi|uygulamayı|siteyi|servisi|sunucuyu|bunu|oyunu|programı)"
+_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("guide", r"github\w*\s+.*(?:nasıl|bağla\w*|bağlantı)|(?:nasıl)\s+.*github"),
+    ("auto_on", r"otomatik\s+(?:olarak\s+)?(?:github\w*\s+)?(?:gönder|push|at)\w*(?!.*kapat)|otomatik (?:gönderim|push) (?:aç|açık)"),
+    ("auto_off", r"otomatik\s+(?:gönderim\w*|push\w*|göndermeyi)\s+(?:kapat|durdur|kapalı)"),
+    ("publish", r"github\w*(?:['\u2019]?\w+)?\s+(?:\S+\s+){0,3}?(?:at|gönder|yükle|koy|push\w*|paylaş|yolla)\w*\b|\bgit\s+push\b|commit\s*(?:ve\s+)?push|github deposu\s*:"),
+    ("commit", r"^(?:\S+\s+){0,3}?commit\s*(?:at|yap|le|et)\w*"),
+    ("package", r"(?:paket|kütüphane)\s+(?:kur|yükle|ekle)\w*\s*:?\s*[A-Za-z0-9_.\-\[\]]+\s*$"),
+    ("database", r"(?:veri\s?tabanı\w*|veritabani\w*|database|sqlite|postgres\w*|mysql)\s+(?:\S+\s+){0,2}?(?:ekle|bağla|kur|olsun|kullan)\w*|veriler\s+(?:kalıcı|sunucuda|veritabanında)\s+\w+"),
+    ("command", r"^\s*(?:terminal(?:de)?|komut)\s*:\s*\S|^\s*\$\s+\S"),
+    ("lan", r"ağa\s+aç\w*|ip\s+adres\w*\s*(?:ver|ile|le)\w*|(?:telefon\w*|aynı ağ\w*)\s*(?:dan|daki)?\s+(?:\S+\s+){0,2}?(?:aç|eriş|gir|bak)\w*"),
+    ("stop", rf"{_OBJECT}\s+(?:durdur|kapat)\w*"),
+    ("logs", r"(?:sunucu\s+)?(?:günlüğ\w*|günlük\w*|logları?|log kayıtlarını)\s+(?:göster|ver|getir)\w*"),
+    ("run", rf"{_OBJECT}\s+(?:\S+\s+){{0,3}}?(?:çalıştır|ayağa kaldır|başlat|yayına al)\w*|\bayağa kaldır\w*|(?:localhost|local|yerel)\s*\S*\s+(?:\S+\s+){{0,3}}?(?:link|aç|çalıştır|ver)\w*|link\s+ver\w*"),
+    ("open_docker", r"docker\w*(?:['\u2019]\w+)?\s+(?:aç|başlat)\w*"),
+    ("open_ollama", r"ollama\w*(?:['\u2019]\w+)?\s+(?:aç|başlat)\w*"),
+    ("status", r"(?:docker|ollama|sistem|bilgisayar)\w*\s+(?:durumu|açık mı|çalışıyor mu|bağlı mı|hazır mı)"),
+)
+_NEW_RE = re.compile(r"\b(?:yeni bir|bir \w+ (?:sitesi|uygulaması|servisi))\b|\boluştur\w*|hazırla\w*", re.IGNORECASE)
+_NEEDS_PROJECT = {"publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
+_TOUCHES_MACHINE = _NEEDS_PROJECT | {"open_docker", "open_ollama", "status"}
+
+
+def _low(text: str) -> str:
+    return text.replace("I", "ı").replace("İ", "i").lower()
+
+
+def parse(prompt: str) -> str:
+    """The action the message asks for, "" for anything else."""
+    low = _low(prompt.strip())
+    if not low or len(low) > _MAX or "\n" in low:
+        return ""
+    for action, pattern in _PATTERNS:
+        if re.search(pattern, low):
+            if action in ("run", "database") and _NEW_RE.search(low):  # "... sitesi oluştur, veritabanı olsun" builds something new
+                return ""
+            return action
+    return ""
+
+
+def _project(history: str) -> tuple[Path | None, dict[str, Any]]:
+    import revise_chat
+    import workspace_builder as wb
+
+    ws_id = revise_chat.last_workspace_id(history)
+    if not ws_id:
+        return None, {}
+    try:
+        ws_dir = wb.safe_workspace_dir(ws_id)
+    except ValueError:
+        return None, {}
+    return (ws_dir, wb.load_workspace_meta(ws_dir)) if ws_dir.is_dir() else (None, {})
+
+
+def _has_server_code(ws_dir: Path) -> bool:
+    import workspace_smoke
+
+    entry = workspace_smoke._find_entry(ws_dir)
+    return entry is not None and entry.suffix == ".py" and bool(re.search(r"FastAPI|Flask", entry.read_text(encoding="utf-8", errors="replace")))
+
+
+def _run(ws_dir: Path, meta: dict, *, lan: bool) -> str:
+    if not meta.get("service") and not meta.get("web_database") and _has_server_code(ws_dir):
+        note = "\nNot: bu proje türü şimdilik yalnız bu bilgisayardan açılabiliyor." if lan else ""
+        return f"Proje çalışıyor: {project_server.start(ws_dir)}{note}\nKapatmak için: `projeyi durdur`."
+    info = project_run.start(ws_dir, meta, lan=lan)
+    lines = [f"**Proje çalışıyor:** {info['url']}"]
+    if info["lan_url"]:
+        lines.append(f"**Aynı ağdaki cihazlardan:** {info['lan_url']}\nDikkat: ağdaki herkes erişebilir ve giriş yoksa veriyi değiştirebilir. Windows güvenlik duvarı sorarsa yalnız özel ağa izin ver.")
+        lines.append("Kamera ve mikrofon IP adresinden açılmaz (tarayıcılar HTTPS ister); bu bilgisayardaki adresten çalışır.")
+    elif lan:
+        lines.append("Yerel ağ adresi bulunamadı (ağa bağlı değilsin).")
+    if info["kind"] == "service":
+        lines.append(f"Deneme: {info['url']}/health")
+    lines.append("Kapatmak için `projeyi durdur`, kayıtlar için `logları göster` yaz.")
+    return "\n\n".join(lines)
+
+
+def _stop(ws_dir: Path, *_: Any) -> str:
+    server = project_server.stop(ws_dir.name)
+    return "Proje durduruldu; veriler duruyor." if project_run.stop(ws_dir.name) or server else "Bu projenin çalışan bir kopyası yok."
+
+
+def _logs(ws_dir: Path, *_: Any) -> str:
+    text = project_run.logs(ws_dir.name)
+    return f"```\n{text or '(günlük boş)'}\n```" if project_run.running() else "Bu projenin çalışan bir kopyası yok. Önce `projeyi çalıştır` yaz."
+
+
+def _command(ws_dir: Path, meta: dict, prompt: str) -> str:
+    command = re.sub(r"^\s*(?:terminal(?:de)?\s*:|komut\s*:|\$)\s*", "", prompt, flags=re.IGNORECASE).strip().strip("`")
+    return f"`{command}` yalıtılmış kapta (internetsiz, projenin kopyasında):\n```\n{project_run.run_command(ws_dir, meta, command)}\n```"
+
+
+def _publish(ws_dir: Path, meta: dict, prompt: str) -> str:
+    low = _low(prompt)
+    url = github_flow.repository_url(prompt)
+    return github_flow.publish(ws_dir, str(meta.get("name") or ws_dir.name), "Proje güncellendi", url=url, public="herkese açık" in low or "public" in low)
+
+
+def _commit(ws_dir: Path, meta: dict, prompt: str) -> str:
+    made = github_flow.commit(ws_dir, f"{meta.get('name') or ws_dir.name}: kayıt")
+    return f"Commit yapıldı: `{made}`. GitHub'a göndermek için `github'a at` yaz." if made else "Kaydedilecek yeni değişiklik yok."
+
+
+def _auto(on: bool) -> Callable[..., str]:
+    def apply(ws_dir: Path, meta: dict, prompt: str) -> str:
+        import workspace_builder as wb
+
+        meta["git_auto"] = on
+        wb.save_workspace_meta(ws_dir, meta)
+        if not on:
+            return "Otomatik gönderim kapatıldı. Değişiklikler yine commit'lenir, göndermek için `github'a at` yaz."
+        if github_flow.remote(ws_dir):
+            return f"Otomatik gönderim açık: sohbetten yaptığın her değişiklik commit'lenip {github_flow.remote(ws_dir)} adresine gönderilecek."
+        return "Otomatik gönderim açıldı, ama proje henüz bir GitHub deposuna bağlı değil. Bir kez `github'a at` yaz."
+
+    return apply
+
+
+def _package(ws_dir: Path, meta: dict, prompt: str) -> str:
+    import workspace_requirements
+
+    name = prompt.replace(":", " ").split()[-1].strip("`")
+    return workspace_requirements.add_package(ws_dir, name)
+
+
+def _database(ws_dir: Path, meta: dict, prompt: str) -> str:
+    import workspace_builder as wb
+
+    project_run_note = web_database.add(ws_dir, meta, prompt)
+    wb.save_workspace_meta(ws_dir, meta)
+    version = wb.create_snapshot(ws_dir, "Veritabanı eklendi")
+    meta.update(versions=wb.list_snapshots(ws_dir), active_version=version["version"])
+    wb.save_workspace_meta(ws_dir, meta)
+    committed = github_flow.after_change(ws_dir, "Veritabanı eklendi", push=bool(meta.get("git_auto")))
+    return project_run_note + (f"\n\n{committed}" if committed else "")
+
+
+_HANDLERS: dict[str, Callable[..., str]] = {
+    "run": lambda ws, meta, prompt: _run(ws, meta, lan=False), "lan": lambda ws, meta, prompt: _run(ws, meta, lan=True),
+    "stop": _stop, "logs": _logs, "command": _command, "publish": _publish, "commit": _commit, "auto_on": _auto(True),
+    "auto_off": _auto(False), "package": _package, "database": _database,
+}
+
+
+def perform(action: str, prompt: str, history: str) -> str:
+    if action == "guide":
+        return ("GitHub bağlı görünüyor; projeyi göndermek için `github'a at` yazman yeterli.\n\n" if github_flow.signed_in() else "") + github_flow.guide()
+    if action == "status":
+        return machine.status()
+    if action in ("open_docker", "open_ollama"):
+        return machine.open_docker() if action == "open_docker" else machine.open_ollama()
+    ws_dir, meta = _project(history)
+    if ws_dir is None:
+        return "Bu sohbette henüz bir proje yok. Önce projeyi oluşturalım (ör. \"stok takip uygulaması istiyorum\"), sonra bunu yaparım."
+    if meta.get("plan_only"):
+        return "Bu henüz yalnız bir plan. Önce **onaylıyorum** yaz; proje kurulunca çalıştırıp gönderebiliriz."
+    return _HANDLERS[action](ws_dir, meta, prompt)
+
+
+async def _answer(action: str, prompt: str, history: str) -> AsyncIterator[str]:
+    if action in ("run", "lan"):
+        yield "Proje ayağa kaldırılıyor (ilk seferde derleme sürebilir)...\n\n"
+    try:
+        yield await asyncio.to_thread(perform, action, prompt, history)
+    except (OSError, ValueError) as exc:
+        yield f"Yapılamadı: {exc}"
+
+
+def _plan_reply(prompt: str, history: str) -> StreamingResponse | None:
+    """Plan first, then change the plan or build it once approved."""
+    import assistant_cad_cnc as cad
+    import assistant_stream_fastpaths as fp
+
+    ws_dir, meta = _project(history)
+    if meta.get("plan_only") and ws_dir is not None:
+        if arch_plan.is_approval(prompt):
+            return fp._try_project_build_fastpath(arch_plan.approved(ws_dir), None, "[]", False)
+        if not cad.is_project_build_request(prompt, None) and "?" not in prompt:
+            return chat_stream.reply(_events(arch_plan.stream(str(meta.get("prompt") or ""), ws_dir, prompt)), "mimari-plan", "proje")
+    if arch_plan.wants_plan(prompt) and len(prompt.split()) > 3:
+        return chat_stream.reply(_events(arch_plan.stream(prompt)), "mimari-plan", "proje")
+    return None
+
+
+async def _events(source: AsyncIterator[dict[str, Any]]) -> AsyncIterator[Any]:
+    async for event in source:
+        yield f"{event['message']}\n\n" if event["type"] == "status" else event["content"] if event["type"] == "token" else event
+
+
+def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | None:
+    if has_file:
+        return None
+    action = parse(prompt)
+    if not action:
+        return _plan_reply(prompt, history)
+    if action in _TOUCHES_MACHINE and not host_gate.OPERATOR.get():
+        return chat_stream.reply(_say("Bu komut yalnız sunucunun çalıştığı bilgisayardan (ya da yönetici oturumuyla) verilebilir."), "proje-komut", "proje")
+    return chat_stream.reply(_answer(action, prompt, history), "proje-komut", "proje")
+
+
+async def _say(text: str) -> AsyncIterator[str]:
+    yield text

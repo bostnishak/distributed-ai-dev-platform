@@ -1,0 +1,29 @@
+/* Keeps the app's data in the server's database. Without a server (the preview) the browser copy is used as before. */
+window.addEventListener('DOMContentLoaded', () => {
+  const ui = window.App && App.ui;
+  if (!ui || !location.protocol.startsWith('http')) return;
+  const plain = () => { const { local, ...rest } = ui.state; return rest; };
+  let sent = '';
+  let ready = false;
+  const push = () => {
+    const body = JSON.stringify({ state: plain() });
+    if (!ready || body === sent) return;
+    sent = body;
+    fetch('api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }).catch(() => { sent = ''; });
+  };
+  const keep = ui.save.bind(ui);
+  ui.save = () => { keep(); push(); };
+  const watch = () => { push(); setTimeout(watch, 2000); };  // for changes made without ui.save()
+  fetch('api/state')
+    .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then(({ state }) => {
+      if (state && Object.keys(state).length) {
+        ui.state = Object.assign(state, { local: ui.local });
+        ui.refresh();
+        sent = JSON.stringify({ state: plain() });
+      }
+      ready = true;
+      watch();
+    })
+    .catch(() => console.info('sunucu yok: veriler yalnız tarayıcıda'));
+});

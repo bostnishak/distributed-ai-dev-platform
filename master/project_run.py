@@ -1,0 +1,204 @@
+"""Brings the conversation's project up and hands out its address.
+
+The project runs in a container on a network with no way out. A second, tiny container of the platform's own publishes
+one port: on 127.0.0.1, or on every address when the user asks to open it to the local network. Data written to /data
+is kept in the project's .data folder, so it survives a stop.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+import shutil
+import socket
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+
+import process_registry
+import process_utils
+import service_run
+from prompt_loader import load_prompt
+
+_log = logging.getLogger(__name__)
+_LABEL = "cm6453.run"
+_INSIDE = 8080
+_READY_S = 180  # compiled languages build while starting
+_WEB_IMAGE = "python:3.12-slim"
+_LIMITS = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "2", "--pids-limit", "256", "--restart", "no"]
+_SKIP = (".history", ".git", "data", ".data", "node_modules", "dist")
+
+
+def _docker(*args: str, timeout_s: float = 60) -> process_utils.ProcessResult:
+    exe = shutil.which("docker")
+    if not exe:
+        raise OSError("Docker kurulu değil: https://www.docker.com/products/docker-desktop/")
+    return process_utils.run_process([exe, *args], timeout_s=timeout_s)
+
+
+def docker_ready() -> bool:
+    try:
+        return _docker("info", "--format", "{{.ServerVersion}}", timeout_s=20).returncode == 0
+    except OSError:
+        return False
+
+
+def _names(ws_id: str) -> dict[str, str]:
+    base = f"cm6453-run-{ws_id.lower()}"
+    return {"app": base, "gate": f"{base}-gate", "db": f"{base}-db", "net": f"{base}-net", "volume": f"{base}-pg"}
+
+
+def lan_address() -> str:
+    """The address of this computer on the local network ("" when there is none)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("10.255.255.255", 1))  # no packet is sent; the system only picks the interface
+            address = probe.getsockname()[0]
+        except OSError:
+            return ""
+    return "" if address.startswith("127.") else address
+
+
+def plan(ws_dir: Path, meta: dict) -> tuple[str, str, str]:
+    """(kind, image, command) for the project; ValueError when there is nothing that can be served."""
+    if service := meta.get("service"):
+        language = service_run.LANGUAGES[service["language"]]
+        return "service", language.image, f"{language.build} && {language.start}"
+    if meta.get("web_database") and (ws_dir / "server.py").is_file():
+        return "web", _WEB_IMAGE, "python server.py"
+    for folder in ("", "public", "frontend"):
+        if (ws_dir / folder / "index.html").is_file():
+            return "static", _WEB_IMAGE, f"python -m http.server {_INSIDE} --directory /app/{folder}"
+    raise ValueError("Bu projede açılacak bir web sayfası ya da servis yok. Komut satırı programlarını `terminalde: python main.py` ile deneyebilirsin.")
+
+
+def _postgres(ws_dir: Path, names: dict[str, str]) -> list[str]:
+    secret = ws_dir / ".data" / "pg_password"
+    if not secret.is_file():
+        secret.write_text(secrets.token_hex(12), encoding="utf-8")
+    password = secret.read_text(encoding="utf-8").strip()
+    started = _docker("run", "-d", "--name", names["db"], "--label", f"{_LABEL}={ws_dir.name}", "--network", names["net"], "--network-alias", "db",
+                      "--memory", "512m", "-v", f"{names['volume']}:/var/lib/postgresql/data", "-e", f"POSTGRES_PASSWORD={password}",
+                      "-e", "POSTGRES_DB=app", service_run.POSTGRES_IMAGE, timeout_s=180)
+    if started.returncode != 0:
+        raise OSError(f"PostgreSQL açılamadı: {started.stderr[-300:]}")
+    return ["-e", f"DATABASE_URL=postgresql://postgres:{password}@db:5432/app", "-e", "PYTHONPATH=/app/.deps"]
+
+
+def _stage(ws_dir: Path, database: str) -> Path:
+    stage = Path(tempfile.gettempdir()) / "cm6453_run" / ws_dir.name
+    shutil.rmtree(stage, ignore_errors=True)
+    shutil.copytree(ws_dir, stage, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*_SKIP))
+    if database == "postgres":
+        service_run.install_driver(stage)
+    return stage
+
+
+def _wait(url: str, names: dict[str, str]) -> None:
+    deadline = time.time() + _READY_S
+    while time.time() < deadline:
+        try:
+            if httpx.get(f"{url}/health", timeout=2).status_code < 500:
+                return
+        except httpx.HTTPError:
+            pass
+        if _docker("inspect", "-f", "{{.State.Running}}", names["app"]).stdout.strip() == "false":
+            break
+        time.sleep(0.7)
+    log = _docker("logs", "--tail", "15", names["app"])
+    raise OSError("Proje açılırken durdu ya da yanıt vermedi:\n" + (log.stdout + log.stderr)[-1200:])
+
+
+def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
+    """{"url", "lan_url", "kind"}; OSError or ValueError says why it could not be opened."""
+    if not docker_ready():
+        raise OSError("Docker çalışmıyor. `docker aç` yaz (ya da Docker Desktop'ı kendin aç), yaklaşık bir dakika sonra tekrar dene.")
+    kind, image, command = plan(ws_dir, meta)
+    database = str((meta.get("service") or {}).get("database") or "")
+    stop(ws_dir.name)
+    names = _names(ws_dir.name)
+    label = f"{_LABEL}={ws_dir.name}"
+    (ws_dir / ".data").mkdir(exist_ok=True)
+    stage = _stage(ws_dir, database)
+    forward = stage / ".forward.py"
+    forward.write_text(load_prompt("run_forward.py.txt"), encoding="utf-8")
+    port = process_registry.lease_port()
+    try:
+        if _docker("network", "create", "--internal", "--label", label, names["net"]).returncode != 0:
+            raise OSError("Docker ağı kurulamadı")
+        extra = _postgres(ws_dir, names) if database == "postgres" else []
+        app = _docker("run", "-d", "--name", names["app"], "--label", label, "--network", names["net"], "--network-alias", "app", *_LIMITS,
+                      "-v", f"{stage.resolve()}:/app", "-v", f"{(ws_dir / '.data').resolve()}:/data", "-w", "/app", "-e", f"PORT={_INSIDE}",
+                      "-e", "DATA_DIR=/data", "-e", "HOME=/tmp", *extra, image, "sh", "-c", command, timeout_s=180)
+        if app.returncode != 0:
+            raise OSError(f"Kap açılamadı (imaj yoksa: docker pull {image}): {app.stderr[-300:]}")
+        bind = "0.0.0.0" if lan else "127.0.0.1"  # noqa: S104, RUF100  # every address only when the user asks for it
+        gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *_LIMITS,
+                       "-v", f"{forward.resolve()}:/forward.py:ro", _WEB_IMAGE, "python", "/forward.py", "app", str(_INSIDE), "8000", timeout_s=120)
+        if gate.returncode != 0 or _docker("network", "connect", names["net"], names["gate"]).returncode != 0:
+            raise OSError(f"Port açılamadı: {gate.stderr[-300:]}")
+        url = f"http://127.0.0.1:{port}"
+        _wait_for(url, names, kind)
+    except (OSError, ValueError):
+        stop(ws_dir.name)
+        raise
+    address = lan_address() if lan else ""
+    return {"url": url, "lan_url": f"http://{address}:{port}" if address else "", "kind": kind}
+
+
+def _wait_for(url: str, names: dict[str, str], kind: str) -> None:
+    if kind != "static":
+        _wait(url, names)
+        return
+    deadline = time.time() + 40
+    while time.time() < deadline:
+        try:
+            httpx.get(url, timeout=2)
+            return
+        except httpx.HTTPError:
+            time.sleep(0.5)
+    raise OSError("Sayfa sunucusu yanıt vermedi")
+
+
+def _labelled(ws_id: str, what: str) -> list[str]:
+    filters = ["--filter", f"label={_LABEL}={ws_id}" if ws_id else f"label={_LABEL}"]
+    command = ["ps", "-aq", *filters] if what == "ps" else ["network", "ls", "-q", *filters]
+    return _docker(*command).stdout.split()
+
+
+def stop(ws_id: str) -> bool:
+    """Remove the project's containers and network; the data stays."""
+    found = _labelled(ws_id, "ps")
+    if found:
+        _docker("rm", "-f", "-v", *found, timeout_s=120)
+    if networks := _labelled(ws_id, "network"):
+        _docker("network", "rm", *networks)
+    return bool(found)
+
+
+def running() -> list[tuple[str, str]]:
+    """(workspace id, local address) of everything the platform has up."""
+    rows = _docker("ps", "--filter", f"label={_LABEL}", "--filter", "label=cm6453.port", "--format", f'{{{{.Label "{_LABEL}"}}}}|{{{{.Label "cm6453.port"}}}}').stdout
+    return [(ws_id, f"http://127.0.0.1:{port}") for ws_id, _, port in (line.partition("|") for line in rows.splitlines() if line)]
+
+
+def logs(ws_id: str) -> str:
+    done = _docker("logs", "--tail", "40", _names(ws_id)["app"])
+    return (done.stdout + done.stderr)[-2500:] if done.returncode == 0 else ""
+
+
+def run_command(ws_dir: Path, meta: dict, command: str) -> str:
+    """One command in a throw-away, offline container on a copy of the project; its output."""
+    if not docker_ready():
+        raise OSError("Docker çalışmıyor; komutlar yalnız yalıtılmış kapta çalıştırılır. `docker aç` yaz.")
+    service = meta.get("service")
+    image = service_run.LANGUAGES[service["language"]].image if service else "node:22-slim" if command.split()[0] in ("node", "npm", "npx") else _WEB_IMAGE
+    with tempfile.TemporaryDirectory(prefix="cm6453_cmd_", ignore_cleanup_errors=True) as tmp:
+        stage = Path(tmp) / "ws"
+        shutil.copytree(ws_dir, stage, ignore=shutil.ignore_patterns(".history", ".git", ".data"))
+        done = _docker("run", "--rm", "--network", "none", *_LIMITS[:-2], "-v", f"{stage.resolve()}:/app", "-w", "/app", "-e", "HOME=/tmp",
+                       image, "sh", "-c", f"timeout 90 {command}", timeout_s=150)
+    output = (done.stdout + done.stderr).strip()[-3000:]
+    return f"{output or '(çıktı yok)'}\n[çıkış kodu {done.returncode}]"
