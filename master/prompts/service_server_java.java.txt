@@ -1,0 +1,34 @@
+// HTTP plumbing (fixed): reads the request, calls Handler.handle one at a time, writes JSON.
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.HashMap;
+
+public class Main {
+    public static void main(String[] args) throws Exception {
+        String port = System.getenv("PORT");
+        HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port == null ? 8080 : Integer.parseInt(port)), 0);
+        server.createContext("/", exchange -> {
+            byte[] raw = exchange.getRequestBody().readAllBytes();
+            var parts = new ArrayList<String>();
+            for (String p : exchange.getRequestURI().getPath().split("/")) if (!p.isEmpty()) parts.add(p);
+            var headers = new HashMap<String, String>();
+            exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(), v.get(0)));
+            Result result;
+            try {
+                synchronized (Main.class) {
+                    result = Handler.handle(exchange.getRequestMethod(), parts.toArray(new String[0]), headers, raw);
+                }
+            } catch (Exception error) {
+                error.printStackTrace();
+                result = new Result(500, java.util.Map.of("error", "internal error"));
+            }
+            byte[] data = Json.write(result.body()).getBytes("UTF-8");
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(result.status(), data.length);
+            exchange.getResponseBody().write(data);
+            exchange.close();
+        });
+        server.start();
+    }
+}

@@ -1,0 +1,211 @@
+// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+package main
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type reply = map[string]any
+
+type Payment struct {
+	ID       string `json:"id"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	Status   string `json:"status"`
+	Refunded int64  `json:"refunded_amount"`
+}
+
+type state struct {
+	Payments []*Payment        `json:"payments"`
+	Keys     map[string]string `json:"keys"`
+}
+
+var db = load()
+
+func dataFile() string {
+	folder := os.Getenv("DATA_DIR")
+	if folder == "" {
+		folder = "data"
+	}
+	os.MkdirAll(folder, 0o755)
+	return filepath.Join(folder, "db.json")
+}
+
+func load() *state {
+	found := &state{}
+	if text, err := os.ReadFile(dataFile()); err == nil {
+		json.Unmarshal(text, found)
+	}
+	if found.Keys == nil {
+		found.Keys = map[string]string{}
+	}
+	return found
+}
+
+func save() {
+	text, err := json.Marshal(db)
+	if err != nil {
+		return
+	}
+	temporary := dataFile() + ".tmp"
+	if os.WriteFile(temporary, text, 0o600) == nil {
+		os.Rename(temporary, dataFile())
+	}
+}
+
+// charge reports whether the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır.
+func charge(amount int64, currency, token string) bool {
+	return token != "tok_decline"
+}
+
+func fail(status int, message string) (int, any) {
+	return status, reply{"error": message}
+}
+
+func find(id string) *Payment {
+	for _, payment := range db.Payments {
+		if payment.ID == id {
+			return payment
+		}
+	}
+	return nil
+}
+
+func positive(value any) (int64, bool) {
+	number, ok := value.(json.Number)
+	if !ok || strings.ContainsAny(number.String(), ".eE") {
+		return 0, false
+	}
+	amount, err := number.Int64()
+	return amount, err == nil && amount > 0
+}
+
+func parse(raw []byte) (reply, bool) {
+	var data reply
+	if len(raw) == 0 {
+		return reply{}, true
+	}
+	if !json.Valid(raw) {
+		return nil, false
+	}
+	reader := json.NewDecoder(bytes.NewReader(raw))
+	reader.UseNumber()
+	err := reader.Decode(&data)
+	return data, err == nil && data != nil
+}
+
+func create(data reply, key string) (int, any) {
+	if key == "" {
+		return fail(400, "Idempotency-Key başlığı zorunlu")
+	}
+	_, hasNumber := data["card_number"]
+	_, hasCvv := data["cvv"]
+	if hasNumber || hasCvv {
+		return fail(400, "kart verisi kabul edilmez; card_token gönder")
+	}
+	if earlier := find(db.Keys[key]); earlier != nil {
+		return 200, earlier
+	}
+	amount, ok := positive(data["amount"])
+	if !ok {
+		return fail(400, "amount kuruş cinsinden pozitif tam sayı olmalı")
+	}
+	currency, _ := data["currency"].(string)
+	token, _ := data["card_token"].(string)
+	if (currency != "TRY" && currency != "USD" && currency != "EUR") || token == "" {
+		return fail(400, "currency ya da card_token geçersiz")
+	}
+	if !charge(amount, currency, token) {
+		return fail(402, "kart reddedildi")
+	}
+	raw := make([]byte, 16)
+	rand.Read(raw)
+	payment := &Payment{ID: hex.EncodeToString(raw), Amount: amount, Currency: currency, Status: "authorized"}
+	db.Payments = append(db.Payments, payment)
+	db.Keys[key] = payment.ID
+	save()
+	return 201, payment
+}
+
+func webhook(headers map[string]string, raw []byte) (int, any) {
+	secret := os.Getenv("WEBHOOK_SECRET")
+	if secret == "" {
+		secret = "test-secret"
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(raw)
+	if !hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(headers["x-signature"])) {
+		return fail(401, "imza geçersiz")
+	}
+	return 200, reply{"received": true}
+}
+
+func handle(method string, parts []string, headers map[string]string, raw []byte) (int, any) {
+	path := strings.Join(parts, "/")
+	if method == "GET" {
+		if path == "health" {
+			return 200, reply{"status": "ok"}
+		}
+		if path == "payments" {
+			return 200, reply{"items": append([]*Payment{}, db.Payments...)}
+		}
+		if len(parts) == 2 && parts[0] == "payments" && find(parts[1]) != nil {
+			return 200, find(parts[1])
+		}
+		return fail(404, "bulunamadı")
+	}
+	if method != "POST" {
+		return fail(405, "yöntem desteklenmiyor")
+	}
+	if path == "webhooks" {
+		return webhook(headers, raw)
+	}
+	if len(parts) == 0 || parts[0] != "payments" || (len(parts) != 1 && len(parts) != 3) {
+		return fail(404, "bulunamadı")
+	}
+	var payment *Payment
+	if len(parts) == 3 {
+		if payment = find(parts[1]); payment == nil {
+			return fail(404, "ödeme yok")
+		}
+		if parts[2] == "capture" {
+			if payment.Status != "authorized" {
+				return fail(409, "yalnız onaylanmış ödeme tahsil edilebilir")
+			}
+			payment.Status = "captured"
+			save()
+			return 200, payment
+		}
+	}
+	data, ok := parse(raw)
+	if !ok {
+		return fail(400, "gövde geçerli JSON değil")
+	}
+	if len(parts) == 1 {
+		return create(data, headers["idempotency-key"])
+	}
+	if parts[2] != "refund" {
+		return fail(404, "bulunamadı")
+	}
+	amount, ok := positive(data["amount"])
+	if !ok {
+		return fail(400, "amount pozitif tam sayı olmalı")
+	}
+	if payment.Status != "captured" || payment.Refunded+amount > payment.Amount {
+		return fail(409, "bu ödeme bu tutarda iade edilemez")
+	}
+	payment.Refunded += amount
+	if payment.Refunded == payment.Amount {
+		payment.Status = "refunded"
+	}
+	save()
+	return 200, payment
+}

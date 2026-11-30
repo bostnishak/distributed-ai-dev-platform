@@ -1,4 +1,5 @@
 // IDE drawers: the signed proof card, an API console for the project, and picking an element in the preview to edit.
+import { sendToChat } from './assistant_ide_render.js';
 import { safeFetchJson } from './storage.js';
 
 function el(tag, className, text) {
@@ -79,7 +80,7 @@ function showConsole(wsId, body) {
   body.replaceChildren(el('div', '', 'Her çalıştırma projenin temiz bir kopyasında, ağ kapalı yapılır.'), input, run, out);
 }
 
-function bindPicker(card, iframe, iterBar, pick, openPreview) {
+function bindPicker(card, iframe, pick, openPreview) {
   let active = false;
   const send = () => iframe.contentWindow && iframe.contentWindow.postMessage({ type: 'preview-pick-mode', on: active }, '*');
   const set = (value) => {
@@ -96,11 +97,9 @@ function bindPicker(card, iframe, iterBar, pick, openPreview) {
     if (event.source !== iframe.contentWindow || !event.data || event.data.type !== 'preview-pick') return;
     let found = {};
     try { found = JSON.parse(event.data.message); } catch { return; }
-    const input = iterBar.querySelector('input');
     const label = found.text ? ` (metni: "${String(found.text).slice(0, 60)}")` : '';
-    input.value = `\`${String(found.selector).slice(0, 120)}\` öğesinde${label}: `;
+    sendToChat(`Projede \`${String(found.selector).slice(0, 120)}\` öğesinde${label}: `);
     set(false);
-    input.focus();
   });
 }
 
@@ -119,7 +118,7 @@ function ratingButtons(wsId) {
 }
 
 export function attachInspector(card, ctx) {
-  const { wsId, iframe, iterBar, toolbar, openPreview, hasPreview } = ctx;
+  const { wsId, iframe, followBar, toolbar, openPreview, hasPreview } = ctx;
   const drawer = el('div', 'ide-drawer');
   drawer.hidden = true;
   const head = el('div', 'ide-drawer-head');
@@ -128,7 +127,7 @@ export function attachInspector(card, ctx) {
   const body = el('div', 'ide-drawer-body');
   head.append(title, close);
   drawer.append(head, body);
-  card.insertBefore(drawer, iterBar);
+  card.insertBefore(drawer, followBar);
   close.addEventListener('click', () => { drawer.hidden = true; });
 
   const open = (name, render) => {
@@ -148,6 +147,6 @@ export function attachInspector(card, ctx) {
     const pick = button('Öğe seç');
     pick.title = 'Önizlemede bir öğeye tıklayıp onun için değişiklik iste';
     toolbar.append(pick);
-    bindPicker(card, iframe, iterBar, pick, openPreview);
+    bindPicker(card, iframe, pick, openPreview);
   }
 }

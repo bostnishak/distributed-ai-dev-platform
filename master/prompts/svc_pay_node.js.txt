@@ -1,0 +1,72 @@
+// Payment rules (TEST MODE). Payments are stored by store.js; card numbers are never accepted or stored.
+const crypto = require("node:crypto");
+const Store = require("./store");
+
+const SECRET = process.env.WEBHOOK_SECRET || "test-secret";
+const CURRENCIES = ["TRY", "USD", "EUR"];
+const db = new Store({ payments: { amount: "integer", currency: "string", status: "string", refunded_amount: "integer", idempotency_key: "string" } });
+
+// True when the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır.
+function charge(amount, currency, cardToken) {
+  return cardToken !== "tok_decline";
+}
+
+const shown = ({ idempotency_key: _hidden, ...payment }) => payment;
+const positive = (value) => Number.isInteger(value) && value > 0;
+
+function create(data, key) {
+  if (!key) return [400, { error: "Idempotency-Key başlığı zorunlu" }];
+  if ("card_number" in data || "cvv" in data) return [400, { error: "kart verisi kabul edilmez; card_token gönder" }];
+  const earlier = db.find("payments", "idempotency_key", key)[0];
+  if (earlier) return [200, shown(earlier)];
+  const { amount, currency, card_token: token } = data;
+  if (!positive(amount)) return [400, { error: "amount kuruş cinsinden pozitif tam sayı olmalı" }];
+  if (!CURRENCIES.includes(currency) || typeof token !== "string" || !token) return [400, { error: "currency ya da card_token geçersiz" }];
+  if (!charge(amount, currency, token)) return [402, { error: "kart reddedildi" }];
+  return [201, shown(db.insert("payments", { amount, currency, status: "authorized", refunded_amount: 0, idempotency_key: key }))];
+}
+
+function refund(payment, data) {
+  if (!positive(data.amount)) return [400, { error: "amount pozitif tam sayı olmalı" }];
+  const total = payment.refunded_amount + data.amount;
+  if (payment.status !== "captured" || total > payment.amount) return [409, { error: "bu ödeme bu tutarda iade edilemez" }];
+  const status = total === payment.amount ? "refunded" : "captured";
+  return [200, shown(db.update("payments", payment.id, { refunded_amount: total, status }))];
+}
+
+function webhook(headers, raw) {
+  const expected = Buffer.from(crypto.createHmac("sha256", SECRET).update(raw).digest("hex"));
+  const given = Buffer.from(String(headers["x-signature"] || ""));
+  const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  return ok ? [200, { received: true }] : [401, { error: "imza geçersiz" }];
+}
+
+function read(parts) {
+  if (parts.length === 1 && parts[0] === "health") return [200, { status: "ok" }];
+  if (parts.length === 1 && parts[0] === "payments") return [200, { items: db.all("payments").map(shown) }];
+  const payment = parts.length === 2 && parts[0] === "payments" ? db.get("payments", parts[1]) : null;
+  return payment ? [200, shown(payment)] : [404, { error: "bulunamadı" }];
+}
+
+module.exports = function handle(method, parts, headers, raw) {
+  if (method === "GET") return read(parts);
+  if (method !== "POST") return [405, { error: "yöntem desteklenmiyor" }];
+  const [resource, id, action] = parts;
+  if (parts.length === 1 && resource === "webhooks") return webhook(headers, raw);
+  if (resource !== "payments" || (parts.length !== 1 && parts.length !== 3)) return [404, { error: "bulunamadı" }];
+  const payment = parts.length === 3 ? db.get("payments", id) : null;
+  if (parts.length === 3 && !payment) return [404, { error: "ödeme yok" }];
+  if (action === "capture") {
+    if (payment.status !== "authorized") return [409, { error: "yalnız onaylanmış ödeme tahsil edilebilir" }];
+    return [200, shown(db.update("payments", id, { status: "captured" }))];
+  }
+  let data;
+  try {
+    data = JSON.parse(raw.toString("utf8") || "{}");
+  } catch {
+    data = null;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return [400, { error: "gövde geçerli JSON değil" }];
+  if (parts.length === 1) return create(data, headers["idempotency-key"]);
+  return action === "refund" ? refund(payment, data) : [404, { error: "bulunamadı" }];
+};

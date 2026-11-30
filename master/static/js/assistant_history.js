@@ -43,7 +43,10 @@ export function storageKeys() {
   };
 }
 
+let overflow = null; // {key, chats} while the browser storage cannot hold the chats; the server still has them all
+
 export function loadChats() {
+  if (overflow && overflow.key === storageKeys().storageKey) return overflow.chats;
   try {
     return JSON.parse(storageGet(storageKeys().storageKey, '{}') || '{}');
   } catch {
@@ -52,7 +55,8 @@ export function loadChats() {
 }
 
 export function saveChats(chats) {
-  storageSet(storageKeys().storageKey, JSON.stringify(chats));
+  const key = storageKeys().storageKey;
+  overflow = storageSet(key, JSON.stringify(chats)) ? null : { key, chats };
 }
 
 export function persistChatRecord(chatId, messages, currentChatId, onListChanged) {

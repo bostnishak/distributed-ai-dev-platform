@@ -1,0 +1,17 @@
+(form) => {
+  const sample = { number: '3', date: '2026-01-15', email: 'deneme@ornek.com', tel: '05550000000', time: '10:00', month: '2026-01', range: '3', url: 'https://ornek.com' };
+  for (const field of form.querySelectorAll('input, textarea')) {
+    if (['checkbox', 'radio'].includes(field.type)) field.checked = true;
+    else if (!['file', 'submit', 'button', 'hidden'].includes(field.type)) field.value = sample[field.type] || 'Deneme';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const section = form.closest('section');
+  const stored = () => { const saved = Object.values(localStorage)[0]; const state = JSON.parse(saved || JSON.stringify(window.App.data)); delete state.local; return JSON.stringify(state); };
+  const shown = () => { const copy = section.cloneNode(true); copy.querySelectorAll('.error').forEach(e => e.remove()); return copy.textContent; };  // a refusal message is not a result
+  const seen = () => stored() + shown();
+  const before = seen();
+  const saves = /kaydet|ekle|oluştur|gönder/i.test(form.querySelector('[type=submit]')?.textContent || '');
+  form.requestSubmit();
+  return new Promise(done => setTimeout(() => done({ saves, changed: seen() !== before }), 300));
+}

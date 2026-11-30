@@ -3,6 +3,50 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Sohbetten geliştirme (2026-11-30)
+
+### Eklendi
+- Sohbetten çalıştırma, durdurma, ağa açma, kayıtlar, yalıtılmış komut, Docker/Ollama durumu ve açma.
+- GitHub: commit ve gönderim, gizli depo, bağlanma adımları, isteğe bağlı otomatik gönderim.
+- Veritabanı: web panellerine SQLite arka ucu; SQLite/PostgreSQL/MySQL şemaları.
+- Önce mimari: onaydan sonra kurulum.
+- Sınav net hesaplayıcı (web araştırmalı), dosya işleme uygulamaları, kamera/mikrofon uygulaması.
+- CSV için derin analiz: eğilim, anlamlılık testi, ilişki, sıra dışı noktalar, grafik, sınırlar.
+- Servislerde sohbetten dil değiştirme, yönetim ve ödeme ekranı, kanıtlanan yeni işlev, eksik alan ekleme.
+- Projeyi kendi isteklerle test etme, veritabanı durumu, salt okunur SQL, CI/CD dosyaları ve yerel pipeline.
+- GitHub'da depo yalnız açıkça istenince açılır.
+- Sohbetten terminal ve Git işi: komut gösterilir, değiştiren komut onaysız çalışmaz.
+- SSH ile kendi sunucuna dağıtım.
+- Python servisinde MySQL; FastAPI/Flask projelerini ağa açma.
+- Uzun sohbette proje ve eski istekler korunur.
+
+### Düzeltildi
+- Veritabanlı servis testlerinin SQLite ile koşması ve platform ayar dosyasının depoya girmesi.
+- Uzun süren kurulumun "different Context" hatasıyla kesilmesi; "Python ile servis" isteğinin yanlış kurucuya gitmesi.
+- Formu çalışmayan sayfanın "sorunsuz" sayılması; veri analizi yorumunun her seferinde atılması.
+
+### Değişti
+- Ödeme ve kayıt servisleri modelin yazdığı koddan değil, altı dilde denenmiş iskeletlerden kurulur.
+- Projenin altındaki ayrı geliştirme kutusu kaldırıldı.
+- Ekranlarda `undefined` yerine tire gösterilir ve denetimde hata sayılır.
+- Platform bir boşluğu kendisi doldurursa bunu "Varsayım" diye yazar.
+
+Ayrıntı ve sınırlar: `docs/sohbetten-gelistirme.md`.
+
+## [Yayınlanmamış] - Kod üretimi (2026-11-29/30)
+
+### Eklendi
+- **Çok sayfalı uygulamalar:** hazır kabuk ve parçalar; her ekran tarayıcıda denenir ve onarılır.
+- **Kısa istekten üretim:** sayfalar araştırılıp planlanır; istekteki süre sınırına uyulur.
+- **Geliştir:** gündelik cümlelerle ekran değiştirme, renk ve yeni sayfa; görünür değişiklik yoksa söylenir.
+- **Backend:** Python, Node.js, Go, Java, Rust, C#; kara kutu testleriyle Docker içinde doğrulama.
+- **Simgeler:** emoji yerine çizgi simge ve sembol; emoji yalnız istenirse.
+
+### Düzeltildi
+- Kod yazımında tekrar ve varlık cezaları kapatıldı (kapanış parantezleri atlanıyordu).
+
+Ölçülen yetenekler ve sınırlar: [docs/uretim-yetenekleri.md](docs/uretim-yetenekleri.md).
+
 ## [Yayınlanmamış] - v5.0 aşama 9–16
 
 ### Eklendi

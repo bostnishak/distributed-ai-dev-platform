@@ -400,7 +400,7 @@ def _append_history_messages(messages: list[dict[str, Any]], history: str, is_pr
     try:
         hist_items = json.loads(history) if history else []
         if isinstance(hist_items, list):
-            if note := context_pins.from_older_turns(hist_items, hist_window):
+            if note := "\n\n".join(filter(None, (context_pins.journal(hist_items, hist_window), context_pins.from_older_turns(hist_items, hist_window)))):
                 if messages and messages[0]["role"] == "system":  # part of the system prompt, so compaction cannot drop it
                     messages[0] = {**messages[0], "content": messages[0]["content"] + "\n\n" + note}
                 else:

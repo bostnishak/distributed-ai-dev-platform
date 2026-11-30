@@ -198,6 +198,9 @@ def _is_safe_rel_path(rel: str) -> bool:
     return not any(c in rel for c in (":", "*", "?", "<", ">", "|"))
 
 
+_LIBRARY_NAMES = {"chart.js", "node.js", "vue.js", "three.js", "d3.js", "react.js", "next.js", "express.js", "alpine.js"}  # names, not files to write
+
+
 def _extract_requested_paths(prompt: str) -> tuple[list[str], list[str]]:
     """Extract explicitly mentioned file and folder paths from the user prompt."""
     cleaned_prompt = re.sub(r"https?://\S+", " ", (prompt or "").split("\n\n--- ARAŞTIRILMIŞ ÜRÜN TANIMI")[0])  # the research brief is not a list of paths
@@ -208,7 +211,7 @@ def _extract_requested_paths(prompt: str) -> tuple[list[str], list[str]]:
 
     for m in _FILE_PATH_RE.finditer(cleaned_prompt):
         rel = m.group(1).replace("\\", "/").lstrip("./")
-        if _is_safe_rel_path(rel) and not rel.lower().endswith(_BINARY_EXTS) and rel not in seen_files:
+        if _is_safe_rel_path(rel) and not rel.lower().endswith(_BINARY_EXTS) and rel not in seen_files and rel.lower() not in _LIBRARY_NAMES:
             seen_files.add(rel)
             files.append(rel)
     for sp in _SPECIAL_FILES:

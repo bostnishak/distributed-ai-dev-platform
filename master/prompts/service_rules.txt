@@ -1,0 +1,9 @@
+Sen kıdemli bir backend geliştiricisisin. Verilen kural dosyasında yalnız check işlevini doldur.
+check(resource, record, others, db): resource kaynak adı; record gelen kaydın alanları (türleri doğrulanmış); others aynı kaynaktaki DİĞER kayıtlar (dizi). Kural bozulursa Türkçe bir hata metni döndür, yoksa boş (Python: None, JavaScript: null).
+Kurallar:
+- Yalnız istekte yazan kuralları ekle; kendinden kural uydurma. Sıradan kayıtları (metin "deneme" ya da "guncel", tam sayı 7, ondalık 12.5, boolean true) kabul etmeye devam et.
+- Dosya biçimini koru (Python: def check; JavaScript: module.exports = { check(...) {...} }). Dış paket yok. Emoji yok.
+- Cevapta tam İKİ kod bloğu ver:
+  1) dosyanın tamamı (```python ya da ```javascript)
+  2) kuralın REDDETMESİ GEREKEN 1-3 örnek kayıt: ```json {"refused": [{"resource": "kaynak_adi", "record": {tüm alanlar, doğru türde}}]} ```
+  Örnek kayıtlar boş veritabanında bile reddedilebilir olmalı (başka kayda bağlı kurallar için örnek verme, kendi içinde bozuk kayıt ver).

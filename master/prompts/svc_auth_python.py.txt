@@ -1,0 +1,51 @@
+"""Sign-up and sign-in: passwords are salted and hashed (PBKDF2), sessions are random tokens. Writing needs a token."""
+
+import hashlib
+import hmac
+import json
+import secrets
+import time
+
+TABLES = {"auth_users": {"username": "string", "salt": "string", "digest": "string"}, "auth_sessions": {"token": "string", "user_id": "string", "expires": "integer"}}
+_ROUNDS = 200_000
+_LIFETIME = 8 * 3600
+
+
+def _digest(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), _ROUNDS).hex()
+
+
+def _hashed(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def allowed(headers, db):
+    value = headers.get("authorization") or ""
+    if not value.startswith("Bearer "):
+        return False
+    found = db.find("auth_sessions", "token", _hashed(value[7:]))
+    return bool(found) and found[0]["expires"] > time.time()
+
+
+def handle(method, parts, raw, db):
+    if method != "POST" or parts not in (["auth", "register"], ["auth", "login"]):
+        return 404, {"error": "bulunamadı"}
+    try:
+        data = json.loads(raw or b"{}")
+        username, password = str(data["username"]).strip(), str(data["password"])
+    except (ValueError, KeyError, TypeError):
+        return 400, {"error": "username ve password zorunlu"}
+    if not username or len(password) < 8:
+        return 400, {"error": "parola en az 8 karakter olmalı"}
+    users = db.find("auth_users", "username", username)
+    if parts[1] == "register":
+        if users:
+            return 409, {"error": "bu kullanıcı adı alınmış"}
+        salt = secrets.token_hex(16)
+        db.insert("auth_users", {"username": username, "salt": salt, "digest": _digest(password, salt)})
+        return 201, {"username": username}
+    if not users or not hmac.compare_digest(users[0]["digest"], _digest(password, users[0]["salt"])):
+        return 401, {"error": "kullanıcı adı ya da parola yanlış"}
+    token = secrets.token_urlsafe(32)
+    db.insert("auth_sessions", {"token": _hashed(token), "user_id": users[0]["id"], "expires": int(time.time()) + _LIFETIME})
+    return 200, {"token": token}

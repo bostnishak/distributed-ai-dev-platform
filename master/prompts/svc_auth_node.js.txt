@@ -1,0 +1,43 @@
+// Sign-up and sign-in: passwords are salted and hashed (scrypt), sessions are random tokens. Writing needs a token.
+const crypto = require("node:crypto");
+
+const TABLES = { auth_users: { username: "string", salt: "string", digest: "string" }, auth_sessions: { token: "string", user_id: "string", expires: "integer" } };
+const LIFETIME = 8 * 3600;
+const digest = (password, salt) => crypto.scryptSync(password, Buffer.from(salt, "hex"), 32).toString("hex");
+const hashed = (token) => crypto.createHash("sha256").update(token).digest("hex");
+
+function allowed(headers, db) {
+  const value = headers.authorization || "";
+  if (!value.startsWith("Bearer ")) return false;
+  const found = db.find("auth_sessions", "token", hashed(value.slice(7)))[0];
+  return Boolean(found) && found.expires > Date.now() / 1000;
+}
+
+function handle(method, parts, raw, db) {
+  const action = parts[1];
+  if (method !== "POST" || parts.length !== 2 || (action !== "register" && action !== "login")) return [404, { error: "bulunamadı" }];
+  let data;
+  try {
+    data = JSON.parse(raw.toString("utf8") || "{}");
+  } catch {
+    data = null;
+  }
+  const username = String(data?.username ?? "").trim();
+  const password = String(data?.password ?? "");
+  if (!username || password.length < 8) return [400, { error: "username zorunlu; parola en az 8 karakter" }];
+  const user = db.find("auth_users", "username", username)[0];
+  if (action === "register") {
+    if (user) return [409, { error: "bu kullanıcı adı alınmış" }];
+    const salt = crypto.randomBytes(16).toString("hex");
+    db.insert("auth_users", { username, salt, digest: digest(password, salt) });
+    return [201, { username }];
+  }
+  if (!user || !crypto.timingSafeEqual(Buffer.from(user.digest, "hex"), Buffer.from(digest(password, user.salt), "hex"))) {
+    return [401, { error: "kullanıcı adı ya da parola yanlış" }];
+  }
+  const token = crypto.randomBytes(32).toString("base64url");
+  db.insert("auth_sessions", { token: hashed(token), user_id: user.id, expires: Math.floor(Date.now() / 1000) + LIFETIME });
+  return [200, { token }];
+}
+
+module.exports = { TABLES, allowed, handle };

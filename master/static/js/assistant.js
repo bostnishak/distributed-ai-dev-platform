@@ -1,4 +1,5 @@
 // Assistant tab: modularized core chat controller (UX-02 <= 400 lines).
+import { packHistory } from './assistant_pack.js';
 import { createMessageActions, renderHeroCards } from './assistant_hero.js';
 import {
   loadChats,
@@ -10,6 +11,7 @@ import {
 } from './assistant_history.js';
 import { matchPageRequest, pageLinkMessage } from './assistant_nav.js';
 import { buildInlineWorkspaceCard } from './assistant_ide_card.js';
+import { chatBus } from './assistant_ide_render.js';
 import { runAssistantStream } from './assistant_stream.js';
 import {
   handleRunCodeClick,
@@ -222,7 +224,7 @@ async function sendMessage(overridePrompt = null) {
   const fileToSend = isOverride ? null : selectedFile;
   addUserMessage(rawPrompt, fileToSend ? fileToSend.name : null);
   persistChatById(targetChatId, state.currentMessages);
-  const historySnapshot = state.currentMessages.slice(0, -1).slice(-40);
+  const historySnapshot = packHistory(state.currentMessages.slice(0, -1));
   const pageRequest = fileToSend ? null : matchPageRequest(prompt);
   if (pageRequest) {
     if (!isOverride) { els.promptInput.value = ''; els.promptInput.style.height = 'auto'; }
@@ -301,6 +303,15 @@ export function initAssistant() {
     selectedFile = null; els.fileInput.value = ''; els.fileChip.classList.remove('active');
   });
   els.sendBtn.addEventListener('click', () => sendMessage());
+  chatBus.addEventListener('chat-prefill', (event) => {
+    const { text, send } = event.detail || {};
+    if (!text) return;
+    if (send) { sendMessage(text); return; }
+    els.promptInput.value = text;
+    els.promptInput.dispatchEvent(new Event('input'));
+    els.promptInput.focus();
+    els.promptInput.setSelectionRange(text.length, text.length);
+  });
   els.promptInput.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey) return;
     if (getPrefs().send_with_enter !== false || e.ctrlKey || e.metaKey) { e.preventDefault(); sendMessage(); }

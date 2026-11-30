@@ -1,0 +1,76 @@
+/* Net calculator for a multiple-choice exam. The structure is in EXAM; the arithmetic is the same for every exam. */
+(() => {
+  const key = 'net:' + EXAM.exam;
+  const $ = (id) => document.getElementById(id);
+  const number = (value) => value.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+
+  const net = (right, wrong) => (EXAM.penalty > 0 ? right - wrong / EXAM.penalty : right);
+
+  const read = (input) => {
+    const value = Number(input.value || 0);
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  };
+
+  const rows = EXAM.sections.map((section, index) => {
+    const row = document.createElement('tr');
+    row.innerHTML = '<th></th><td class="count"></td><td><input type="number" min="0" inputmode="numeric"></td><td><input type="number" min="0" inputmode="numeric"></td><td class="blank"></td><td class="net"></td>';
+    row.querySelector('th').textContent = section.name;
+    row.querySelector('.count').textContent = section.questions + (section.unverified ? ' *' : '');
+    const [right, wrong] = row.querySelectorAll('input');
+    right.id = `d${index}`;
+    wrong.id = `y${index}`;
+    right.setAttribute('aria-label', `${section.name} doğru`);
+    wrong.setAttribute('aria-label', `${section.name} yanlış`);
+    right.max = wrong.max = section.questions;
+    $('rows').append(row);
+    return { section, row, right, wrong };
+  });
+
+  function update() {
+    let total = 0;
+    let problem = '';
+    for (const { section, row, right, wrong } of rows) {
+      const d = read(right);
+      const y = read(wrong);
+      const bad = d === null || y === null || d + y > section.questions;
+      row.classList.toggle('bad', bad);
+      if (bad) problem = `${section.name}: doğru ve yanlış tam sayı olmalı, toplamı ${section.questions} soruyu geçemez.`;
+      row.querySelector('.blank').textContent = bad ? '—' : section.questions - d - y;
+      row.querySelector('.net').textContent = bad ? '—' : number(net(d, y));
+      if (!bad) total += net(d, y);
+    }
+    $('total').textContent = problem ? '—' : number(total);
+    $('problem').textContent = problem;
+    $('save').disabled = Boolean(problem);
+  }
+
+  function history() {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(key)) || []; } catch (error) { console.warn(error); }
+    return saved;
+  }
+
+  function showHistory() {
+    $('history').replaceChildren(...history().map((item) => {
+      const line = document.createElement('li');
+      line.textContent = `${item.when} — ${item.total} net`;
+      return line;
+    }));
+  }
+
+  for (const { right, wrong } of rows) {
+    right.addEventListener('input', update);
+    wrong.addEventListener('input', update);
+  }
+  $('save').addEventListener('click', () => {
+    const items = [{ when: new Date().toLocaleString('tr-TR'), total: $('total').textContent }, ...history()].slice(0, 20);
+    try { localStorage.setItem(key, JSON.stringify(items)); } catch (error) { console.warn(error); }
+    showHistory();
+  });
+  $('clear').addEventListener('click', () => {
+    for (const { right, wrong } of rows) right.value = wrong.value = '';
+    update();
+  });
+  update();
+  showHistory();
+})();

@@ -1,0 +1,134 @@
+// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+mod http;
+mod sha;
+
+use http::{fail, new_id, Json, Request};
+use std::collections::BTreeMap;
+
+struct State {
+    payments: Vec<BTreeMap<String, Json>>,
+    keys: BTreeMap<String, Json>,
+}
+
+impl State {
+    fn find(&self, id: &str) -> Option<usize> {
+        self.payments.iter().position(|p| p.get("id").map(Json::str) == Some(id))
+    }
+    fn persist(&self) {
+        let payments = Json::List(self.payments.iter().cloned().map(Json::Map).collect());
+        http::save(&Json::object(vec![("payments", payments), ("keys", Json::Map(self.keys.clone()))]));
+    }
+}
+
+/// True when the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır.
+fn charge(_amount: i64, _currency: &str, token: &str) -> bool {
+    token != "tok_decline"
+}
+
+fn positive(data: &Json) -> Option<i64> {
+    data.get("amount").and_then(Json::int).filter(|amount| *amount > 0)
+}
+
+fn parse(raw: &[u8]) -> Option<Json> {
+    if raw.is_empty() {
+        return Some(Json::object(vec![]));
+    }
+    Json::parse(&String::from_utf8_lossy(raw)).filter(|value| matches!(value, Json::Map(_)))
+}
+
+fn create(state: &mut State, data: &Json, key: &str) -> (u16, Json) {
+    if key.is_empty() {
+        return fail(400, "Idempotency-Key başlığı zorunlu");
+    }
+    if data.get("card_number").is_some() || data.get("cvv").is_some() {
+        return fail(400, "kart verisi kabul edilmez; card_token gönder");
+    }
+    if let Some(index) = state.keys.get(key).and_then(|id| state.find(id.str())) {
+        return (200, Json::Map(state.payments[index].clone()));
+    }
+    let Some(amount) = positive(data) else { return fail(400, "amount kuruş cinsinden pozitif tam sayı olmalı") };
+    let currency = data.get("currency").map(Json::str).unwrap_or_default().to_string();
+    let token = data.get("card_token").map(Json::str).unwrap_or_default();
+    if !["TRY", "USD", "EUR"].contains(&currency.as_str()) || token.is_empty() {
+        return fail(400, "currency ya da card_token geçersiz");
+    }
+    if !charge(amount, &currency, token) {
+        return fail(402, "kart reddedildi");
+    }
+    let id = new_id();
+    let payment: BTreeMap<String, Json> = [("id", Json::Str(id.clone())), ("amount", Json::Int(amount)), ("currency", Json::Str(currency)), ("status", Json::text("authorized")), ("refunded_amount", Json::Int(0))]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+    state.payments.push(payment.clone());
+    state.keys.insert(key.to_string(), Json::Str(id));
+    state.persist();
+    (201, Json::Map(payment))
+}
+
+fn webhook(request: &Request) -> (u16, Json) {
+    let secret = std::env::var("WEBHOOK_SECRET").unwrap_or_else(|_| "test-secret".to_string());
+    let expected = sha::hmac_hex(secret.as_bytes(), &request.raw);
+    let given = request.headers.get("x-signature").cloned().unwrap_or_default();
+    if !sha::same(expected.as_bytes(), given.as_bytes()) {
+        return fail(401, "imza geçersiz");
+    }
+    (200, Json::object(vec![("received", Json::Bool(true))]))
+}
+
+fn handle(state: &mut State, request: &Request) -> (u16, Json) {
+    let parts: Vec<&str> = request.parts.iter().map(String::as_str).collect();
+    match (request.method.as_str(), parts.as_slice()) {
+        ("GET", ["health"]) => (200, Json::object(vec![("status", Json::text("ok"))])),
+        ("GET", ["payments"]) => (200, Json::object(vec![("items", Json::List(state.payments.iter().cloned().map(Json::Map).collect()))])),
+        ("GET", ["payments", id]) => match state.find(id) {
+            Some(index) => (200, Json::Map(state.payments[index].clone())),
+            None => fail(404, "bulunamadı"),
+        },
+        ("POST", ["webhooks"]) => webhook(request),
+        ("POST", ["payments"]) => match parse(&request.raw) {
+            Some(data) => create(state, &data, request.headers.get("idempotency-key").map(String::as_str).unwrap_or_default()),
+            None => fail(400, "gövde geçerli JSON değil"),
+        },
+        ("POST", ["payments", id, action]) => {
+            let Some(index) = state.find(id) else { return fail(404, "ödeme yok") };
+            let status = state.payments[index].get("status").map(Json::str).unwrap_or_default().to_string();
+            if *action == "capture" {
+                if status != "authorized" {
+                    return fail(409, "yalnız onaylanmış ödeme tahsil edilebilir");
+                }
+                state.payments[index].insert("status".to_string(), Json::text("captured"));
+            } else if *action == "refund" {
+                let Some(data) = parse(&request.raw) else { return fail(400, "gövde geçerli JSON değil") };
+                let Some(amount) = positive(&data) else { return fail(400, "amount pozitif tam sayı olmalı") };
+                let full = state.payments[index].get("amount").and_then(Json::int).unwrap_or(0);
+                let total = state.payments[index].get("refunded_amount").and_then(Json::int).unwrap_or(0).saturating_add(amount);
+                if status != "captured" || total > full {
+                    return fail(409, "bu ödeme bu tutarda iade edilemez");
+                }
+                state.payments[index].insert("refunded_amount".to_string(), Json::Int(total));
+                if total == full {
+                    state.payments[index].insert("status".to_string(), Json::text("refunded"));
+                }
+            } else {
+                return fail(404, "bulunamadı");
+            }
+            state.persist();
+            (200, Json::Map(state.payments[index].clone()))
+        }
+        _ => fail(404, "bulunamadı"),
+    }
+}
+
+fn main() {
+    let mut state = State { payments: Vec::new(), keys: BTreeMap::new() };
+    if let Some(saved) = http::load() {
+        if let Some(Json::List(list)) = saved.get("payments") {
+            state.payments = list.iter().filter_map(|p| match p { Json::Map(map) => Some(map.clone()), _ => None }).collect();
+        }
+        if let Some(Json::Map(keys)) = saved.get("keys") {
+            state.keys = keys.clone();
+        }
+    }
+    http::serve(state, handle);
+}

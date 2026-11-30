@@ -1,0 +1,108 @@
+"""Black-box checks of a payment service. Works against any language: only HTTP is used.
+
+Run: python test_api.py http://localhost:8080   (the webhook secret is read from WEBHOOK_SECRET, default "test-secret")
+"""
+
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
+SECRET = os.environ.get("WEBHOOK_SECRET", "test-secret").encode()
+results: list[tuple[str, bool, str]] = []
+
+
+def call(method, path, body=None, headers=None, raw=None):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            text = answer.read().decode()
+            status = answer.status
+    except urllib.error.HTTPError as error:
+        text, status = error.read().decode(), error.code
+    except OSError as error:
+        return 0, {"error": str(error)}
+    try:
+        return status, json.loads(text or "{}")
+    except ValueError:
+        return status, {"text": text[:200]}
+
+
+def check(name, condition, seen=""):
+    results.append((name, bool(condition), str(seen)[:200]))
+
+
+def pay(amount=1000, token="tok_visa", key=None, currency="TRY"):
+    return call("POST", "/payments", {"amount": amount, "currency": currency, "card_token": token}, {"Idempotency-Key": key or uuid.uuid4().hex})
+
+
+for _ in range(60):
+    if call("GET", "/health")[0] == 200:
+        break
+    time.sleep(0.5)
+
+status, body = call("GET", "/health")
+check("GET /health 200 doner", status == 200, (status, body))
+
+key = uuid.uuid4().hex
+status, first = pay(key=key)
+pid = first.get("id")
+check("POST /payments 201 ve id, status=authorized doner", status == 201 and pid and first.get("status") == "authorized", (status, first))
+status, again = pay(key=key)
+check("ayni Idempotency-Key ikinci kez cekim yapmaz (ayni id)", status in (200, 201) and again.get("id") == pid, (status, again))
+status, body = call("POST", "/payments", {"amount": 1000, "currency": "TRY", "card_token": "tok_visa"})
+check("Idempotency-Key olmadan 400", status == 400, (status, body))
+for bad in (0, -5, "on", 10.5):
+    status, body = pay(amount=bad)
+    check(f"gecersiz tutar {bad!r} 400 (tutar kurus cinsinden pozitif tam sayi)", status == 400, (status, body))
+status, body = pay(currency="XXX")
+check("desteklenmeyen para birimi 400", status == 400, (status, body))
+status, body = pay(token="tok_decline")
+check("tok_decline kart reddi 402", status == 402, (status, body))
+status, body = call("POST", "/payments", {"amount": 1000, "currency": "TRY", "card_token": "tok_visa", "card_number": "4242424242424242"}, {"Idempotency-Key": uuid.uuid4().hex})
+check("govdede kart numarasi gelirse 400 (kart verisi saklanmaz)", status == 400, (status, body))
+status, body = call("POST", "/payments", headers={"Idempotency-Key": uuid.uuid4().hex}, raw=b"{bozuk")
+check("bozuk JSON 400", status == 400, (status, body))
+
+status, body = call("GET", f"/payments/{pid}")
+check("GET /payments/{id} kaydi doner", status == 200 and body.get("amount") == 1000, (status, body))
+status, body = call("GET", "/payments/yok-boyle-bir-id")
+check("olmayan odeme 404", status == 404, (status, body))
+
+status, body = call("POST", f"/payments/{pid}/refund", {"amount": 100})
+check("tahsil edilmemis odeme iade edilemez 409", status == 409, (status, body))
+status, body = call("POST", f"/payments/{pid}/capture")
+check("capture: status=captured", status == 200 and body.get("status") == "captured", (status, body))
+status, body = call("POST", f"/payments/{pid}/capture")
+check("ikinci capture 409", status == 409, (status, body))
+status, body = call("POST", f"/payments/{pid}/refund", {"amount": 400})
+check("kismi iade 200 ve refunded_amount=400", status == 200 and body.get("refunded_amount") == 400, (status, body))
+status, body = call("POST", f"/payments/{pid}/refund", {"amount": 700})
+check("tutari asan iade 409", status == 409, (status, body))
+status, body = call("POST", f"/payments/{pid}/refund", {"amount": 600})
+check("kalan iade sonrasi status=refunded", status == 200 and body.get("status") == "refunded", (status, body))
+
+status, listed = call("GET", "/payments")
+check("GET /payments liste doner", status == 200 and any(p.get("id") == pid for p in listed.get("items", [])), (status, str(listed)[:150]))
+
+event = json.dumps({"type": "payment.settled", "payment_id": pid}).encode()
+signature = hmac.new(SECRET, event, hashlib.sha256).hexdigest()
+status, body = call("POST", "/webhooks", headers={"X-Signature": signature}, raw=event)
+check("dogru imzali webhook 200", status == 200, (status, body))
+status, body = call("POST", "/webhooks", headers={"X-Signature": "0" * 64}, raw=event)
+check("yanlis imzali webhook 401", status == 401, (status, body))
+status, body = call("POST", "/webhooks", raw=event)
+check("imzasiz webhook 401", status == 401, (status, body))
+
+for name, ok, seen in results:
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"  -> {seen}"))
+passed = sum(ok for _, ok, _ in results)
+print(f"SONUC {passed}/{len(results)}")
+sys.exit(0 if passed == len(results) else 1)

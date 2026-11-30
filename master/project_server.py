@@ -27,22 +27,23 @@ class _Running:
     ws_dir: Path
     server: live_server.LiveServer
     holder: contextlib.AbstractContextManager[Any]
+    lan: bool = False
 
 
 _running: dict[str, _Running] = {}
 
 
-def start(ws_dir: Path) -> str:
+def start(ws_dir: Path, *, lan: bool = False) -> str:
     """The URL of the project's server; OSError or ValueError says why it could not be opened."""
     ws_id = ws_dir.name
-    if ws_id in _running and _running[ws_id].server.alive():
+    if ws_id in _running and _running[ws_id].lan == lan and _running[ws_id].server.alive():
         return _running[ws_id].server.url
     stop(ws_id)
     while len(_running) >= _MAX_RUNNING:
         stop(next(iter(_running)))
-    holder = live_server.serve(ws_dir)
+    holder = live_server.serve(ws_dir, lan=lan)
     server = holder.__enter__()
-    _running[ws_id] = _Running(ws_dir, server, holder)
+    _running[ws_id] = _Running(ws_dir, server, holder, lan)
     event_log.record(ws_dir, "sunucu başladı", server.url)
     return server.url
 

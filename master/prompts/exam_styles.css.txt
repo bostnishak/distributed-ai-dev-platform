@@ -1,0 +1,20 @@
+:root { --bg: #f6f7fb; --card: #ffffff; --text: #1f2937; --main: #2563eb; --line: #e5e7eb; --bad: #b91c1c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f172a; --card: #1e293b; --text: #e5e7eb; --main: #60a5fa; --line: #334155; --bad: #fca5a5; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; background: var(--card); border-radius: 14px; padding: 20px; box-shadow: 0 8px 24px rgb(0 0 0 / 8%); }
+h1 { margin: 0 0 4px; font-size: 1.4rem; }
+.rule { margin: 0 0 16px; opacity: .8; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+input { width: 72px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+tr.bad input { border-color: var(--bad); }
+.total { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 8px; }
+.total strong { font-size: 2rem; color: var(--main); }
+#problem { color: var(--bad); min-height: 1.2em; margin: 0 0 8px; }
+button { padding: 8px 14px; border: 0; border-radius: 8px; background: var(--main); color: #fff; cursor: pointer; }
+button.ghost { background: transparent; color: var(--main); border: 1px solid var(--main); }
+button:disabled { opacity: .4; cursor: default; }
+footer { margin-top: 18px; font-size: .85rem; opacity: .85; }
+a { color: var(--main); overflow-wrap: anywhere; }

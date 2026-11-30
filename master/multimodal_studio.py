@@ -520,12 +520,12 @@ async def _flow_spec(prompt: str) -> dict[str, Any] | None:
     best, gaps, ask = None, [], prompt
     for _ in range(3):
         if flow := flowchart_studio.clean(await _llm_json_call(flowchart_studio.SYSTEM, ask, model, 900)):
-            absent, stuck = flowchart_studio.missing_steps(prompt, flow), flowchart_studio.stuck_steps(flow)
+            absent, stuck = flowchart_studio.missing_steps(prompt, flow), flowchart_studio.stuck_steps(flow) + flowchart_studio.broken_decisions(flow)
             if best is None or len(absent) + len(stuck) < len(gaps):
                 best, gaps = flow, absent + stuck
             if not absent and not stuck:
                 break
-            ask = f"{prompt}\nÖnceki çizimde eksik adımlar: {'; '.join(absent) or 'yok'}. Sona hiç ulaşamayan (çıkışsız döngüdeki) adımlar: {'; '.join(stuck) or 'yok'}. İkisini de düzelt."
+            ask = f"{prompt}\nÖnceki çizimde eksik adımlar: {'; '.join(absent) or 'yok'}. Sorunlu adımlar (sona ulaşamayan ya da iki farklı yanıtla iki farklı adıma gitmeyen soru): {'; '.join(stuck) or 'yok'}. İkisini de düzelt."
     return best
 
 
@@ -542,7 +542,9 @@ def _flow_extras(flow: dict[str, Any], out_svg: Path) -> dict[str, str]:
         page = out_svg.with_suffix(".html")
         page.write_text(interactive_artifacts.page("cytoscape", flow["title"], interactive_artifacts.graph_data(flow)), encoding="utf-8")
         extras["interactive_url"] = media + page.name
-    if clipped := flowchart_studio.clipped_labels(flow):
+    if unsure := flowchart_studio.broken_decisions(flow):
+        extras["warning"] = "Dikkat: akış mantığı eksik olabilir; iki yola ayrılmayan sorular: " + "; ".join(unsure[:3])
+    elif clipped := flowchart_studio.clipped_labels(flow):
         extras["warning"] = "Kutuya sığmayan etiket: " + "; ".join(clipped[:3])
     return extras
 

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --bg: #f5f6fa; --card: #fff; --text: #1f2937; --main: #2563eb; --line: #e5e7eb; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f172a; --card: #1e293b; --text: #e5e7eb; --main: #60a5fa; --line: #334155; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
+main { max-width: 760px; margin: 0 auto; background: var(--card); border-radius: 14px; padding: 20px; }
+form { display: grid; gap: 12px; margin: 16px 0; }
+.drop { border: 2px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; }
+textarea { width: 100%; min-height: 90px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
+button { padding: 10px 16px; border: 0; border-radius: 8px; background: var(--main); color: #fff; cursor: pointer; }
+button:disabled { opacity: .5; }
+img { max-width: 100%; border-radius: 10px; margin-top: 10px; }
+table { width: 100%; border-collapse: collapse; margin-top: 12px; display: block; overflow-x: auto; }
+th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+#error { color: #dc2626; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
+dt { font-weight: 600; }
+dd { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>__TITLE__</h1>
+<p>__ABOUT__</p>
+<form id="form">
+__FILE__
+__TEXT__
+<button id="go">__BUTTON__</button>
+</form>
+<p id="error" role="alert"></p>
+<section id="result" aria-live="polite"></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

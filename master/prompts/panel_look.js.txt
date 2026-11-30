@@ -1,0 +1,20 @@
+() => { const s = document.querySelector('section:not([hidden])'); const found = [];
+  if (/=>\s*\{|function\s*\(/.test(s.innerText)) found.push('ekrana kod metni basılıyor: root.append ya da ui araçlarına işlev verme, öğe ver');
+  const cells = [...s.querySelectorAll('tbody td:not(.actions)')].filter(c => !c.querySelector('*'));
+  if (cells.length > 6 && cells.filter(c => !c.textContent.trim()).length > cells.length / 3) found.push('tablo hücreleri boş: columns içindeki key adları veride yok');
+  if ([...s.querySelectorAll('form')].some(f => !f.querySelector('input, select, textarea'))) found.push('formda hiç alan yok: ui.form([{name, label}], düğme, işlev) biçiminde ver');
+  for (const c of s.querySelectorAll('canvas')) { const chart = window.Chart && window.Chart.getChart(c);
+    if (chart && ['line', 'bar'].includes(chart.config.type) && (chart.data.labels || []).length < 4) found.push('grafikte 4\'ten az nokta var: en az 7 noktalık bir dizi kullan, veride yoksa ekranda oluştur'); }
+  const board = s.querySelector('.board');
+  if (board && !board.querySelector('.column .card')) found.push('panoda hiç kart yok: sütun süzgeci veriyle uyuşmuyor; varsayılan süzgeç "Tümü" olmalı, alan adı ve değerleri veriden al');
+  for (const c of s.querySelectorAll('canvas')) { const chart = window.Chart && window.Chart.getChart(c);
+    if (chart && !chart.data.datasets.some(d => [].concat(d.data ?? []).some(v => Number(v && typeof v === 'object' ? v.y : v) > 0))) found.push('grafik boş: data dizisine veriden hesaplanan sayılar ver'); }
+  if (/<(input|div|span|button|img|label|i|b)[\s/>]/i.test(s.innerText)) found.push('ekrana HTML kodu yazı olarak basılıyor: HTML dizesi döndürme; ui.toggle, ui.badge ya da ui.h kullan');
+  for (const table of s.querySelectorAll('table')) { const rows = [...table.querySelectorAll('tbody tr')]; if (rows.length < 3) continue;
+    [...table.querySelectorAll('thead th')].forEach((th, i) => { const cells = rows.map(r => r.cells[i]).filter(Boolean);
+      const name = th.textContent.replace('↕', '').trim();
+      if (name && cells.length === rows.length && cells.every(c => !c.querySelector('input,button,.progress') && /^(|0|0 ₺|₺0|—|-)$/.test(c.textContent.trim()))) found.push(`"${name}" sütunu her satırda boş ya da 0: bu sütunun key adı veride yok, alanı veriden al ya da hesapla`); }); }
+  for (const grid of s.querySelectorAll('.gallery > .grid')) if (!grid.children.length) found.push('kart ızgarası boş: ui.gallery verilen dizide kayıt yok; veride olan dizinin adını kullan');
+  if ([...s.querySelectorAll('.tile')].filter(t => !(t.querySelector('h4') || {}).textContent?.trim()).length > 1) found.push('kartlar boş: ui.tile için title ve text alanlarını verideki gerçek alan adlarından ver');
+  if (Number(s.dataset.gaps || 0) > 0) found.push('ekranda undefined/NaN çıkıyor: kullanılan alan adı veride yok ya da sayı olmayan değer hesaplanıyor');
+  return [...new Set(found)]; }

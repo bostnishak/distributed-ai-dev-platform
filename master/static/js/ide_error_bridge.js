@@ -1,5 +1,7 @@
 // Errors thrown inside the sandboxed preview, shown in the IDE with a one-click "send to AI" action.
-export function attachErrorBridge(iframe, iterBar, card) {
+import { sendToChat } from './assistant_ide_render.js';
+
+export function attachErrorBridge(iframe, followBar, card) {
   const box = document.createElement('div');
   box.className = 'ide-error-box';
   box.hidden = true;
@@ -9,7 +11,7 @@ export function attachErrorBridge(iframe, iterBar, card) {
   fix.className = 'ide-btn primary';
   fix.textContent = 'Hatayı düzelttir';
   box.append(text, fix);
-  card.insertBefore(box, iterBar);
+  card.insertBefore(box, followBar);
   let errors = [];
 
   const onMessage = (event) => {
@@ -22,9 +24,7 @@ export function attachErrorBridge(iframe, iterBar, card) {
   addEventListener('message', onMessage);
 
   fix.addEventListener('click', () => {
-    const input = iterBar.querySelector('input');
-    input.value = `Önizlemede şu JavaScript hataları oluşuyor, düzelt: ${errors.join(' | ')}`.slice(0, 600);
-    iterBar.querySelector('button').click();
+    sendToChat(`Önizlemede şu JavaScript hataları oluşuyor, düzelt: ${errors.join(' | ')}`.slice(0, 600), true);
     box.hidden = true;
   });
 }

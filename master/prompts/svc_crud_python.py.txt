@@ -1,0 +1,85 @@
+"""CRUD rules for the resources in resources.json; data is stored by store.py. Business rules live in rules.py."""
+
+import json
+import pathlib
+
+import auth
+import extra
+import rules
+from store import Store
+
+_HERE = pathlib.Path(__file__).resolve().parent
+RESOURCES = {r["name"]: r["fields"] for r in json.loads((_HERE / "resources.json").read_text(encoding="utf-8"))}
+db = Store({**RESOURCES, **auth.TABLES})
+
+
+def _fits(value, kind):
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "boolean":
+        return isinstance(value, bool)
+    if kind == "integer":
+        return type(value) is int
+    return type(value) in (int, float)
+
+
+def _record(raw, fields):
+    """(record, "") or (None, why the body is not acceptable)."""
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        return None, "gövde geçerli JSON değil"
+    if not isinstance(data, dict):
+        return None, "gövde bir JSON nesnesi olmalı"
+    for name, kind in fields.items():
+        if name not in data:
+            return None, f"'{name}' alanı zorunlu"
+        if not _fits(data[name], kind):
+            return None, f"'{name}' alanının türü {kind} olmalı"
+    return {name: data[name] for name in fields}, ""
+
+
+def _write(resource, raw, record_id=None):
+    record, problem = _record(raw, RESOURCES[resource])
+    if problem:
+        return 400, {"error": problem}
+    others = [row for row in db.all(resource) if row["id"] != record_id]
+    broken = rules.check(resource, record, others, db)
+    if broken:
+        return 409, {"error": broken}
+    if record_id is None:
+        return 201, db.insert(resource, record)
+    return 200, db.update(resource, record_id, record)
+
+
+def handle(method, parts, headers, raw):
+    if method == "GET" and parts == ["health"]:
+        return 200, {"status": "ok"}
+    if parts[:1] == ["auth"]:
+        return auth.handle(method, parts, raw, db)
+    if parts and parts[0] not in RESOURCES:
+        if method != "GET" and not auth.allowed(headers, db):
+            return 401, {"error": "giriş gerekli"}
+        answer = extra.handle(method, parts, headers, raw, db)
+        if answer is not None:
+            return answer
+    if not parts or parts[0] not in RESOURCES or len(parts) > 2:
+        return 404, {"error": "bulunamadı"}
+    if method != "GET" and not auth.allowed(headers, db):
+        return 401, {"error": "giriş gerekli"}
+    resource = parts[0]
+    if len(parts) == 1:
+        if method == "GET":
+            return 200, {"items": db.all(resource)}
+        return _write(resource, raw) if method == "POST" else (405, {"error": "yöntem desteklenmiyor"})
+    record = db.get(resource, parts[1])
+    if record is None:
+        return 404, {"error": "kayıt yok"}
+    if method == "GET":
+        return 200, record
+    if method in ("PUT", "PATCH"):
+        return _write(resource, raw, parts[1])
+    if method == "DELETE":
+        db.delete(resource, parts[1])
+        return 200, {"deleted": parts[1]}
+    return 405, {"error": "yöntem desteklenmiyor"}

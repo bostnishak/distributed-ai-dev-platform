@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 from collections.abc import AsyncIterator
 
@@ -19,20 +20,27 @@ def waiting_message(ahead: int) -> str:
 
 
 async def with_queue_notice(source: AsyncIterator) -> AsyncIterator:
-    """Pass `source` through; if its first chunk takes long and others are active, emit one status line."""
+    """Pass `source` through; if its first chunk takes long and others are active, emit one status line.
+
+    Every step of the source runs in one context: a step that sets a context variable must be able to reset it later.
+    """
     ahead = _state["active"]
     _state["active"] += 1
+    step = None
     try:
         it = source.__aiter__()
-        first = asyncio.ensure_future(it.__anext__())
-        done, _ = await asyncio.wait({first}, timeout=_PATIENCE_S)
+        context, loop = contextvars.copy_context(), asyncio.get_running_loop()
+        step = loop.create_task(it.__anext__(), context=context)
+        done, _ = await asyncio.wait({step}, timeout=_PATIENCE_S)
         if not done and ahead > 0:
             yield _status(waiting_message(ahead))
-        try:
-            yield await first
-        except StopAsyncIteration:
-            return
-        async for chunk in it:
-            yield chunk
+        while True:
+            try:
+                yield await step
+            except StopAsyncIteration:
+                return
+            step = loop.create_task(it.__anext__(), context=context)
     finally:
         _state["active"] -= 1
+        if step is not None and not step.done():
+            step.cancel()

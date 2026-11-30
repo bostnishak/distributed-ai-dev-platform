@@ -1,0 +1,3 @@
+      - name: Sözdizimi denetimi
+        run: |
+          docker run --rm -v "$PWD:/app" -w /app __IMAGE__ sh -c '__COMMAND__'

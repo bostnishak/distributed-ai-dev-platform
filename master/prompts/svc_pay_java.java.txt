@@ -1,0 +1,147 @@
+// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+public class Handler {
+    private static final List<Map<String, Object>> PAYMENTS = new ArrayList<>();
+    private static final Map<String, Object> KEYS = new LinkedHashMap<>();
+
+    static {
+        load();
+    }
+
+    private static Path dataFile() {
+        String folder = System.getenv("DATA_DIR");
+        Path path = Path.of(folder == null ? "data" : folder);
+        try {
+            Files.createDirectories(path);
+        } catch (IOException error) {
+            throw new IllegalStateException(error);
+        }
+        return path.resolve("db.json");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void load() {
+        try {
+            if (!Files.exists(dataFile())) return;
+            var state = (Map<String, Object>) Json.parse(Files.readString(dataFile()));
+            PAYMENTS.addAll((List<Map<String, Object>>) state.get("payments"));
+            KEYS.putAll((Map<String, Object>) state.get("keys"));
+        } catch (IOException | IllegalArgumentException error) {
+            System.err.println("veri okunamadı: " + error.getMessage());
+        }
+    }
+
+    private static void save() throws IOException {
+        Path temporary = Path.of(dataFile() + ".tmp");
+        Files.writeString(temporary, Json.write(Map.of("payments", PAYMENTS, "keys", KEYS)));
+        Files.move(temporary, dataFile(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** True when the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır. */
+    private static boolean charge(long amount, String currency, String token) {
+        return !token.equals("tok_decline");
+    }
+
+    private static Result fail(int status, String message) {
+        return new Result(status, Map.of("error", message));
+    }
+
+    private static Map<String, Object> find(Object id) {
+        for (var payment : PAYMENTS) if (payment.get("id").equals(id)) return payment;
+        return null;
+    }
+
+    private static long positive(Object value) {
+        return value instanceof Long number && number > 0 ? number : -1;
+    }
+
+    private static Map<?, ?> parse(byte[] raw) {
+        if (raw.length == 0) return Map.of();
+        try {
+            return Json.parse(new String(raw, StandardCharsets.UTF_8)) instanceof Map<?, ?> map ? map : null;
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static Result create(Map<?, ?> data, String key) throws IOException {
+        if (key == null || key.isEmpty()) return fail(400, "Idempotency-Key başlığı zorunlu");
+        if (data.containsKey("card_number") || data.containsKey("cvv")) return fail(400, "kart verisi kabul edilmez; card_token gönder");
+        var earlier = find(KEYS.get(key));
+        if (earlier != null) return new Result(200, earlier);
+        long amount = positive(data.get("amount"));
+        if (amount < 0) return fail(400, "amount kuruş cinsinden pozitif tam sayı olmalı");
+        if (!(data.get("currency") instanceof String currency) || !List.of("TRY", "USD", "EUR").contains(currency)
+                || !(data.get("card_token") instanceof String token) || token.isEmpty()) return fail(400, "currency ya da card_token geçersiz");
+        if (!charge(amount, currency, token)) return fail(402, "kart reddedildi");
+        var payment = new LinkedHashMap<String, Object>();
+        payment.put("id", UUID.randomUUID().toString().replace("-", ""));
+        payment.put("amount", amount);
+        payment.put("currency", currency);
+        payment.put("status", "authorized");
+        payment.put("refunded_amount", 0L);
+        PAYMENTS.add(payment);
+        KEYS.put(key, payment.get("id"));
+        save();
+        return new Result(201, payment);
+    }
+
+    private static Result webhook(Map<String, String> headers, byte[] raw) throws Exception {
+        String secret = System.getenv("WEBHOOK_SECRET");
+        var mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec((secret == null ? "test-secret" : secret).getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] expected = HexFormat.of().formatHex(mac.doFinal(raw)).getBytes(StandardCharsets.UTF_8);
+        byte[] given = headers.getOrDefault("x-signature", "").getBytes(StandardCharsets.UTF_8);
+        return MessageDigest.isEqual(expected, given) ? new Result(200, Map.of("received", true)) : fail(401, "imza geçersiz");
+    }
+
+    static Result handle(String method, String[] parts, Map<String, String> headers, byte[] raw) throws Exception {
+        String path = String.join("/", parts);
+        if (method.equals("GET")) {
+            if (path.equals("health")) return new Result(200, Map.of("status", "ok"));
+            if (path.equals("payments")) return new Result(200, Map.of("items", PAYMENTS));
+            var found = parts.length == 2 && parts[0].equals("payments") ? find(parts[1]) : null;
+            return found != null ? new Result(200, found) : fail(404, "bulunamadı");
+        }
+        if (!method.equals("POST")) return fail(405, "yöntem desteklenmiyor");
+        if (path.equals("webhooks")) return webhook(headers, raw);
+        if (parts.length == 0 || !parts[0].equals("payments") || (parts.length != 1 && parts.length != 3)) return fail(404, "bulunamadı");
+        Map<String, Object> payment = null;
+        if (parts.length == 3) {
+            payment = find(parts[1]);
+            if (payment == null) return fail(404, "ödeme yok");
+            if (parts[2].equals("capture")) {
+                if (!payment.get("status").equals("authorized")) return fail(409, "yalnız onaylanmış ödeme tahsil edilebilir");
+                payment.put("status", "captured");
+                save();
+                return new Result(200, payment);
+            }
+        }
+        var data = parse(raw);
+        if (data == null) return fail(400, "gövde geçerli JSON değil");
+        if (parts.length == 1) return create(data, headers.get("idempotency-key"));
+        if (!parts[2].equals("refund")) return fail(404, "bulunamadı");
+        long amount = positive(data.get("amount"));
+        if (amount < 0) return fail(400, "amount pozitif tam sayı olmalı");
+        long total = (Long) payment.get("refunded_amount") + amount;
+        if (!payment.get("status").equals("captured") || total > (Long) payment.get("amount")) return fail(409, "bu ödeme bu tutarda iade edilemez");
+        payment.put("refunded_amount", total);
+        if (total == (Long) payment.get("amount")) payment.put("status", "refunded");
+        save();
+        return new Result(200, payment);
+    }
+}

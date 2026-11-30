@@ -1,0 +1,11 @@
+"""This service has no sign-in: everything is open."""
+
+TABLES = {}
+
+
+def allowed(headers, db):
+    return True
+
+
+def handle(method, parts, raw, db):
+    return 404, {"error": "bulunamadı"}

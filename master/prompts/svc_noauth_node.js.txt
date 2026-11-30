@@ -1,0 +1,6 @@
+// This service has no sign-in: everything is open.
+module.exports = {
+  TABLES: {},
+  allowed: () => true,
+  handle: () => [404, { error: "bulunamadı" }],
+};

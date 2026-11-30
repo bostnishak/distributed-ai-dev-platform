@@ -1,0 +1,28 @@
+// HTTP plumbing (fixed): reads the request, calls handle from handler.js one request at a time, writes JSON.
+const http = require("http");
+const handle = require("./handler");
+
+let queue = Promise.resolve(); // an async handle never runs for two requests at once
+
+http.createServer((request, response) => {
+  const chunks = [];
+  request.on("data", (c) => chunks.push(c));
+  request.on("end", () => {
+    const parts = request.url.split("?")[0].split("/").filter(Boolean);
+    queue = queue.then(async () => {
+      let status, body;
+      try {
+        [status, body] = await handle(request.method, parts, request.headers, Buffer.concat(chunks));
+      } catch (error) {
+        console.log(error.stack);
+        [status, body] = [500, { error: "internal error" }];
+      }
+      const data = JSON.stringify(body === undefined ? {} : body);
+      response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) });
+      response.end(data);
+    }).catch((error) => {
+      console.log(error.stack);
+      response.writeHead(500).end();
+    });
+  });
+}).listen(Number(process.env.PORT || 8080), "0.0.0.0");

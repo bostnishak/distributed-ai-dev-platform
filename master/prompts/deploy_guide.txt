@@ -1,0 +1,8 @@
+**Sunucuya dağıtım için sunucunun adresi gerekiyor.** Hazırlık (bir kez):
+
+1. Sunucuda Docker ve Compose kurulu olsun: https://docs.docker.com/engine/install/
+2. SSH anahtarın sunucuda tanımlı olsun (parola yazılmaz): https://docs.github.com/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent
+3. Kendi terminalinden bir kez bağlanıp sunucunun parmak izini onayla: `ssh kullanici@sunucu`
+
+Sonra sohbete yaz: `sunucuya dağıt: kullanici@sunucu`
+İsteğe bağlı: `sunucuya dağıt: kullanici@sunucu:2222 port 9000 herkese açık`

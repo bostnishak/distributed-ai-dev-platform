@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -19,19 +20,26 @@ import codeswitch
 import complexity_governor
 import config
 import design_system
+import device_app
 import doc_drift
 import docs_vault
 import done_gate
 import edit_guard
+import emoji_policy
+import exam_calc
 import failure_rules
+import file_app
 import glass_box
 import json_repair
 import ledger
+import panel_builder
+import panel_plan
 import plan_matrix
 import post_checks
 import preferences
 import req_ledger
 import security_scan
+import service_builder
 import skill_library
 import slice_build
 import spec_contract
@@ -41,6 +49,7 @@ from prompt_loader import load_prompt
 from workspace_batches import wants_single_html
 from workspace_checks import extract_file
 
+_log = logging.getLogger(__name__)
 _CODE_EXTS = (".js", ".html", ".py", ".css")
 _MAX_CODE_CHARS = 16000
 _EMPTY: dict[str, Any] = {"topic": "", "purpose": "", "features": [], "ui": [], "edge_cases": [], "source": ""}
@@ -265,7 +274,65 @@ def _with_plan(done: dict[str, Any], contract: Any) -> dict[str, Any]:
 
 
 async def stream_generate(prompt: str, project_type: str = "auto", model_override: str | None = None) -> AsyncIterator[dict[str, Any]]:
-    """Drop-in replacement for workspace_builder.stream_generate_project with research and a coverage pass."""
+    """Drop-in replacement for workspace_builder.stream_generate_project; several named screens are built one at a time."""
+    import workspace_builder as wb
+
+    if exam_calc.wants(prompt):
+        events = exam_calc.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif project_type in ("auto", "web") and device_app.wants(prompt):
+        events = device_app.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override))
+    elif project_type != "cli" and file_app.wants(prompt):
+        events = file_app.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif panel_builder.parse(prompt):
+        events = panel_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif project_type != "cli" and service_builder.wants_service(prompt):
+        events = service_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif project_type in ("auto", "web") and panel_plan.wants_pages(prompt):
+        events = _planned(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    else:
+        events = _researched(prompt, project_type, model_override)
+    emojis = emoji_policy.wanted(prompt)
+    async for evt in events:
+        if evt["type"] == "done" and _uses_devices(wb.safe_workspace_dir(evt["workspace"]["id"])):
+            evt = {**evt, "warnings": [*evt.get("warnings", []), "Not: önizleme penceresi kamera/mikrofona izin vermez. `projeyi çalıştır` yazıp verilen 127.0.0.1 adresinden aç ve izin ver."]}
+        if evt["type"] == "done" and not emojis and emoji_policy.clean_workspace(wb.safe_workspace_dir(evt["workspace"]["id"])):
+            _log.info("üretilen dosyalardan emoji temizlendi")
+        yield evt
+
+
+def _uses_devices(ws_dir: Path) -> bool:
+    return any("getUserMedia" in p.read_text(encoding="utf-8", errors="replace") for p in _code_files(ws_dir))
+
+
+async def _planned(prompt: str, model: str) -> AsyncIterator[dict[str, Any]]:
+    """A one-line wish: research the product, plan its pages, build them and say what was assumed."""
+    import workspace_builder as wb
+
+    async def think(system: str | None, user: str, tokens: int, temp: float) -> str:
+        return await wb._ollama_generate(model, system or "", user, num_predict=tokens, temperature=temp)
+
+    async def plan(system: str, user: str) -> str:
+        return await think(system, user, 1800, 0.3)
+
+    info = dict(_EMPTY)
+    async for evt in _research_events(prompt, think):
+        if evt["type"] == "info":
+            info = evt["info"]
+        else:
+            yield evt
+    yield {"type": "status", "message": "Sayfalar planlanıyor..."}
+    spec = await panel_plan.expand(prompt, info, plan)
+    screens = panel_builder.parse(spec).screens
+    yield {"type": "status", "message": "Planlanan sayfalar: " + " | ".join(f"{name} - {text}" for name, text in screens)}
+    assumed = f"Varsayım: istekte sayfalar yazılmadığı için şunları planladım: {', '.join(name for name, _ in screens)}. Farklı istersen sayfaları 'Ekranlar: ...' diye yaz."
+    if panel_plan.is_generic(spec):
+        assumed = "Varsayım: isteğine özel sayfa planı çıkarılamadı; genel üç sayfa kurdum (Ana Sayfa, Liste, Raporlar). Sayfaları 'Ekranlar: ...' diye yazarsan onları kurarım."
+    async for evt in panel_builder.stream_generate(spec, model):
+        yield {**evt, "warnings": [assumed, *evt.get("warnings", [])]} if evt["type"] == "done" else evt
+
+
+async def _researched(prompt: str, project_type: str, model_override: str | None) -> AsyncIterator[dict[str, Any]]:
+    """The ordinary path: research, build and a coverage pass."""
     import workspace_builder as wb
 
     prompt = security_scan.redact(prompt)  # before research, contract, notes and records

@@ -381,7 +381,7 @@ async def _try_media_doc_fastpath(
     import document_factory as df
     import multimodal_studio as mms
 
-    if chat_contracts.is_chart_generation_request(prompt, has_file):
+    if chat_contracts.is_chart_generation_request(prompt, has_file) and not _cad.is_project_build_request(prompt, file):
         async def _chart_gen():
             try:
                 res = chat_contracts.build_svg_bar_chart(prompt)
@@ -514,7 +514,7 @@ def _verdict(evt: dict[str, Any]) -> tuple[str, list[str]]:
     """(why the run test failed or "", extra chat notes) from the warnings of a finished generation."""
     warnings = [str(w) for w in evt.get("warnings") or []]
     failed = next((w[w.index("Otomatik çalıştırma"):] for w in warnings if "Otomatik çalıştırma testi hata" in w), "")
-    return failed, [f"\n> {w}\n" for w in warnings if w.startswith(("Teslim durumu", "Güvenlik taraması", "Görsel denetim", "Tasarım notu", "Görsel model"))]
+    return failed, [f"\n> {w}\n" for w in warnings if w.startswith(("Teslim durumu", "Güvenlik taraması", "Görsel denetim", "Tasarım notu", "Görsel model", "Not:", "Eksik", "Varsayım", "İş kuralları", "Çalıştırmak"))]
 
 
 def _try_project_build_fastpath(prompt: str, file: UploadFile | None, history: str, is_prompt_conv: bool) -> StreamingResponse | None:
@@ -569,12 +569,12 @@ async def dispatch_chat_fastpath(
 ) -> StreamingResponse | None:
     """Try deterministic/tool SSE fast paths before falling back to general LLM chat."""
     has_file = bool(file is not None and file.filename)
-    if (early := _try_guard_fastpaths(prompt, has_file) or revise_chat.fastpath(prompt, history, has_file) or chat_agents.fastpath(prompt, file, history)) is not None:
+    if (early := _try_guard_fastpaths(prompt, has_file) or revise_chat.fastpath(prompt, history, has_file) or chat_agents.fastpath(prompt, file, history) or _try_abstain_fastpath(prompt, history, has_file)) is not None:
         return early
-    if (res := _try_abstain_fastpath(prompt, history, has_file)) is not None:
-        return res
     if not is_prompt_conv and (question := _clarify.clarifying_question(prompt, history, has_file)):
         return single_token_stream(question, "clarify-policy", "clarify")
+    if not has_file and _cad.is_app_spec(prompt) and (built := _try_project_build_fastpath(prompt, file, history, is_prompt_conv)) is not None:
+        return built  # before the shortcuts that would answer one word of a specification
     if _cad.is_3d_cad_request(file):
         return single_token_stream(await _cad.run_3d_cad_cam_from_chat(file, prompt), "cnc-ballooner", "cad3d")  # type: ignore[arg-type]
     full = prompt if has_file or is_prompt_conv else followup.merged_request(prompt, history)

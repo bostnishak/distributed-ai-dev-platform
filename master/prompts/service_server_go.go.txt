@@ -1,0 +1,45 @@
+// HTTP plumbing (fixed): reads the request, calls handle from handler.go under one lock, writes JSON.
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+)
+
+var lock sync.Mutex
+
+func main() {
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		parts := []string{}
+		for _, p := range strings.Split(r.URL.Path, "/") {
+			if p != "" {
+				parts = append(parts, p)
+			}
+		}
+		headers := map[string]string{}
+		for k := range r.Header {
+			headers[strings.ToLower(k)] = r.Header.Get(k)
+		}
+		lock.Lock()
+		status, body := handle(r.Method, parts, headers, raw)
+		data, err := json.Marshal(body)
+		lock.Unlock()
+		if err != nil {
+			status, data = 500, []byte(`{"error":"internal error"}`)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write(data)
+	})
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	log.Fatal(http.ListenAndServe("0.0.0.0:"+port, nil))
+}

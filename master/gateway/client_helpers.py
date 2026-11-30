@@ -22,7 +22,8 @@ from prompt_loader import load_prompt
 
 DECODING_PROFILES: dict[str, dict[str, Any]] = {
     "factual": {"temperature": 0.1, "top_p": 0.8, "repeat_penalty": 1.08},
-    "code": {"temperature": 0.2, "top_p": 0.85, "repeat_penalty": 1.06},
+    # code repeats brackets by nature: any repetition or presence penalty (qwen3.5 ships presence_penalty 1.5) unbalances them
+    "code": {"temperature": 0.2, "top_p": 0.85, "repeat_penalty": 1.0, "presence_penalty": 0.0},
     "extract": {"temperature": 0.0, "top_p": 0.8, "repeat_penalty": 1.02},
     "creative": {"temperature": 0.8, "top_p": 0.92, "repeat_penalty": 1.05},
     "analytic": {"temperature": 0.3, "top_p": 0.85, "repeat_penalty": 1.08},

@@ -1,0 +1,280 @@
+// HTTP, JSON, random ids and persistence with the standard library only (fixed).
+#![allow(dead_code)]
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Num(f64),
+    Str(String),
+    List(Vec<Json>),
+    Map(BTreeMap<String, Json>),
+}
+
+impl Json {
+    pub fn object(pairs: Vec<(&str, Json)>) -> Json {
+        Json::Map(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    }
+    pub fn text(value: &str) -> Json {
+        Json::Str(value.to_string())
+    }
+    pub fn get(&self, key: &str) -> Option<&Json> {
+        match self {
+            Json::Map(map) => map.get(key),
+            _ => None,
+        }
+    }
+    pub fn str(&self) -> &str {
+        match self {
+            Json::Str(value) => value,
+            _ => "",
+        }
+    }
+    pub fn int(&self) -> Option<i64> {
+        match self {
+            Json::Int(value) => Some(*value),
+            _ => None,
+        }
+    }
+    pub fn write(&self) -> String {
+        match self {
+            Json::Null => "null".to_string(),
+            Json::Bool(value) => value.to_string(),
+            Json::Int(value) => value.to_string(),
+            Json::Num(value) => value.to_string(),
+            Json::Str(value) => {
+                let mut out = String::from("\"");
+                for c in value.chars() {
+                    match c {
+                        '"' => out.push_str("\\\""),
+                        '\\' => out.push_str("\\\\"),
+                        c if (c as u32) < 32 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                        c => out.push(c),
+                    }
+                }
+                out.push('"');
+                out
+            }
+            Json::List(items) => format!("[{}]", items.iter().map(Json::write).collect::<Vec<_>>().join(",")),
+            Json::Map(map) => format!("{{{}}}", map.iter().map(|(k, v)| format!("{}:{}", Json::text(k).write(), v.write())).collect::<Vec<_>>().join(",")),
+        }
+    }
+    pub fn parse(text: &str) -> Option<Json> {
+        let mut reader = Reader { chars: text.chars().collect(), at: 0, depth: 0 };
+        let value = reader.value()?;
+        reader.space();
+        if reader.at == reader.chars.len() { Some(value) } else { None }
+    }
+}
+
+struct Reader {
+    chars: Vec<char>,
+    at: usize,
+    depth: usize,
+}
+
+impl Reader {
+    fn space(&mut self) {
+        while self.at < self.chars.len() && self.chars[self.at].is_whitespace() {
+            self.at += 1;
+        }
+    }
+    fn peek(&mut self) -> Option<char> {
+        self.space();
+        self.chars.get(self.at).copied()
+    }
+    fn eat(&mut self, wanted: char) -> bool {
+        if self.peek() == Some(wanted) {
+            self.at += 1;
+            true
+        } else {
+            false
+        }
+    }
+    fn value(&mut self) -> Option<Json> {
+        self.depth += 1;
+        if self.depth > 64 {
+            return None;
+        }
+        let found = match self.peek()? {
+            '{' => {
+                self.at += 1;
+                let mut map = BTreeMap::new();
+                if !self.eat('}') {
+                    loop {
+                        let key = self.string()?;
+                        if !self.eat(':') {
+                            return None;
+                        }
+                        map.insert(key, self.value()?);
+                        if self.eat(',') {
+                            continue;
+                        }
+                        if !self.eat('}') {
+                            return None;
+                        }
+                        break;
+                    }
+                }
+                Json::Map(map)
+            }
+            '[' => {
+                self.at += 1;
+                let mut list = Vec::new();
+                if !self.eat(']') {
+                    loop {
+                        list.push(self.value()?);
+                        if self.eat(',') {
+                            continue;
+                        }
+                        if !self.eat(']') {
+                            return None;
+                        }
+                        break;
+                    }
+                }
+                Json::List(list)
+            }
+            '"' => Json::Str(self.string()?),
+            _ => self.word()?,
+        };
+        self.depth -= 1;
+        Some(found)
+    }
+    fn word(&mut self) -> Option<Json> {
+        let start = self.at;
+        while self.at < self.chars.len() && (self.chars[self.at].is_ascii_alphanumeric() || "+-.".contains(self.chars[self.at])) {
+            self.at += 1;
+        }
+        let word: String = self.chars[start..self.at].iter().collect();
+        match word.as_str() {
+            "true" => Some(Json::Bool(true)),
+            "false" => Some(Json::Bool(false)),
+            "null" => Some(Json::Null),
+            _ if word.contains(['.', 'e', 'E']) => word.parse().ok().map(Json::Num),
+            _ => word.parse().ok().map(Json::Int),
+        }
+    }
+    fn string(&mut self) -> Option<String> {
+        if !self.eat('"') {
+            return None;
+        }
+        let mut out = String::new();
+        loop {
+            let c = *self.chars.get(self.at)?;
+            self.at += 1;
+            match c {
+                '"' => return Some(out),
+                '\\' => {
+                    let escaped = *self.chars.get(self.at)?;
+                    self.at += 1;
+                    match escaped {
+                        'n' => out.push('\n'),
+                        't' => out.push('\t'),
+                        'r' => out.push('\r'),
+                        'b' => out.push('\u{8}'),
+                        'f' => out.push('\u{c}'),
+                        'u' => {
+                            let hex: String = self.chars.get(self.at..self.at + 4)?.iter().collect();
+                            self.at += 4;
+                            out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?).unwrap_or('\u{fffd}'));
+                        }
+                        other => out.push(other),
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+    }
+}
+
+pub fn new_id() -> String {
+    let mut raw = [0u8; 16];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut raw)).expect("random source");
+    raw.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn data_file() -> std::path::PathBuf {
+    let folder = std::env::var("DATA_DIR").unwrap_or_else(|_| "data".to_string());
+    std::fs::create_dir_all(&folder).ok();
+    std::path::Path::new(&folder).join("db.json")
+}
+
+pub fn load() -> Option<Json> {
+    Json::parse(&std::fs::read_to_string(data_file()).ok()?)
+}
+
+pub fn save(state: &Json) {
+    let target = data_file();
+    let temporary = target.with_extension("tmp");
+    if std::fs::write(&temporary, state.write()).is_ok() {
+        std::fs::rename(&temporary, &target).ok();
+    }
+}
+
+pub struct Request {
+    pub method: String,
+    pub parts: Vec<String>,
+    pub headers: BTreeMap<String, String>,
+    pub raw: Vec<u8>,
+}
+
+fn read_request(stream: &TcpStream) -> Option<Request> {
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let mut words = line.split_whitespace();
+    let method = words.next()?.to_string();
+    let path = words.next()?.split('?').next()?.to_string();
+    let mut headers = BTreeMap::new();
+    for _ in 0..100 {
+        let mut header = String::new();
+        reader.read_line(&mut header).ok()?;
+        if header.trim().is_empty() {
+            break;
+        }
+        if let Some((name, value)) = header.split_once(':') {
+            headers.insert(name.trim().to_lowercase(), value.trim().to_string());
+        }
+    }
+    let length: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if length > 1_000_000 {
+        return None;
+    }
+    let mut raw = vec![0; length];
+    reader.read_exact(&mut raw).ok()?;
+    let parts = path.split('/').filter(|p| !p.is_empty()).map(String::from).collect();
+    Some(Request { method, parts, headers, raw })
+}
+
+pub fn serve<S: Send + 'static>(state: S, handle: fn(&mut S, &Request) -> (u16, Json)) {
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
+    let listener = TcpListener::bind(format!("0.0.0.0:{port}")).expect("port");
+    let state = Arc::new(Mutex::new(state));
+    for stream in listener.incoming().flatten() {
+        let state = Arc::clone(&state);
+        std::thread::spawn(move || {
+            let mut stream = stream;
+            stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+            let Some(request) = read_request(&stream) else { return };
+            let (status, body) = {
+                let mut held = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                handle(&mut held, &request)
+            };
+            let data = body.write();
+            let head = format!("HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
+            stream.write_all(head.as_bytes()).ok();
+            stream.write_all(data.as_bytes()).ok();
+        });
+    }
+}
+
+pub fn fail(status: u16, message: &str) -> (u16, Json) {
+    (status, Json::object(vec![("error", Json::text(message))]))
+}

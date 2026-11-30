@@ -1,0 +1,134 @@
+/* Management screen of the service, built from resources.json: lists, adds, edits and deletes through the real API. */
+(async () => {
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((c) => c !== null && c !== undefined));
+    return node;
+  };
+  const load = async (name, fallback) => {
+    try {
+      const reply = await fetch(`ui/${name}`);
+      return reply.ok ? await reply.json() : fallback;
+    } catch { return fallback; }
+  };
+  const resources = await load('resources.json', []);
+  const actions = await load('actions.json', []);
+  const settings = await load('settings.json', {});
+  let token = '';
+  const status = document.getElementById('status');
+  const say = (text, bad) => { status.textContent = text; status.className = bad ? 'bad' : ''; };
+
+  async function call(method, path, body) {
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const reply = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const data = await reply.json().catch(() => ({}));
+    if (!reply.ok) throw new Error(data.error || `Hata ${reply.status}`);
+    return data;
+  }
+
+  const inputType = { integer: 'number', number: 'number', boolean: 'checkbox' };
+  const label = (name) => name.replace(/_/g, ' ').replace(/^./, (c) => c.toLocaleUpperCase('tr'));
+
+  function form(fields, submitText, onSubmit) {
+    const inputs = Object.entries(fields).map(([name, kind]) => {
+      const input = el('input', { name, type: inputType[kind] || 'text', required: kind !== 'boolean' });
+      if (kind === 'number') input.step = 'any';
+      return { name, kind, input };
+    });
+    const node = el('form', { className: 'entry' }, ...inputs.map((i) => el('label', {}, label(i.name), i.input)), el('button', { textContent: submitText }));
+    node.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const record = {};
+      for (const { name, kind, input } of inputs) {
+        record[name] = kind === 'boolean' ? input.checked : kind === 'string' ? input.value : Number(input.value);
+      }
+      try {
+        await onSubmit(record);
+        node.reset();
+      } catch (error) { say(error.message, true); }
+    });
+    node.fill = (row) => { for (const { name, kind, input } of inputs) { if (kind === 'boolean') input.checked = Boolean(row[name]); else input.value = row[name] ?? ''; } };
+    return node;
+  }
+
+  async function resourceView(root, resource) {
+    const columns = Object.keys(resource.fields);
+    const body = el('tbody');
+    const search = el('input', { type: 'search', placeholder: 'Ara...' });
+    let rows = [];
+    let editing = '';
+    const draw = () => {
+      const wanted = search.value.toLocaleLowerCase('tr');
+      body.replaceChildren(...rows.filter((r) => !wanted || Object.values(r).join(' ').toLocaleLowerCase('tr').includes(wanted)).map((row) => el('tr', {},
+        ...columns.map((c) => el('td', { textContent: typeof row[c] === 'boolean' ? (row[c] ? '✓' : '—') : row[c] ?? '—' })),
+        el('td', {},
+          el('button', { type: 'button', className: 'ghost', textContent: 'Düzenle', onclick: () => { editing = row.id; entry.fill(row); entry.querySelector('button').textContent = 'Güncelle'; } }),
+          el('button', { type: 'button', className: 'ghost', textContent: 'Sil', onclick: async () => { try { await call('DELETE', `${resource.name}/${row.id}`); await refresh(); say('Silindi.'); } catch (e) { say(e.message, true); } } })))));
+      if (!body.children.length) body.append(el('tr', {}, el('td', { colSpan: columns.length + 1, textContent: 'Kayıt yok' })));
+    };
+    const refresh = async () => { rows = (await call('GET', resource.name)).items; draw(); };
+    const entry = form(resource.fields, 'Ekle', async (record) => {
+      await call(editing ? 'PUT' : 'POST', editing ? `${resource.name}/${editing}` : resource.name, record);
+      say(editing ? 'Güncellendi.' : 'Eklendi.');
+      editing = '';
+      entry.querySelector('button').textContent = 'Ekle';
+      await refresh();
+    });
+    search.addEventListener('input', draw);
+    root.replaceChildren(el('h2', { textContent: label(resource.name) }), entry, search,
+      el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...columns.map((c) => el('th', { textContent: label(c) })), el('th', { textContent: 'İşlem' }))), body)));
+    await refresh();
+  }
+
+  function show(result) {
+    const rows = Array.isArray(result) ? result : Object.values(result).find(Array.isArray);
+    if (rows && rows.length && typeof rows[0] === 'object') {
+      const columns = Object.keys(rows[0]).filter((c) => c !== 'id');
+      const plain = Object.entries(result).filter(([, v]) => typeof v !== 'object');
+      return el('div', {}, ...plain.map(([k, v]) => el('p', { textContent: `${label(k)}: ${v}` })),
+        el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...columns.map((c) => el('th', { textContent: label(c) })))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...columns.map((c) => el('td', { textContent: r[c] ?? '—' }))))))));
+    }
+    return el('dl', {}, ...Object.entries(result).flatMap(([k, v]) => [el('dt', { textContent: label(k) }), el('dd', { textContent: typeof v === 'object' ? JSON.stringify(v) : v })]));
+  }
+
+  function actionView(root) {
+    const output = el('div');
+    root.replaceChildren(el('h2', { textContent: 'İşlemler' }), el('div', { className: 'row' }, ...actions.map((action) => el('button', {
+      type: 'button', textContent: action.label,
+      onclick: async () => {
+        try {
+          output.replaceChildren(show(await call(action.method || 'GET', action.path.replace(/^\//, ''), action.method === 'POST' ? action.body || {} : undefined)));
+          say(`${action.label} çalıştı.`);
+        } catch (error) { say(error.message, true); }
+      },
+    }))), output);
+  }
+
+  const nav = document.getElementById('menu');
+  const main = document.getElementById('content');
+  const views = [...resources.map((r) => ({ title: label(r.name), open: () => resourceView(main, r) })), ...(actions.length ? [{ title: 'İşlemler', open: () => actionView(main) }] : [])];
+  views.forEach((view, index) => {
+    const button = el('button', { type: 'button', textContent: view.title, onclick: async () => {
+      [...nav.children].forEach((b, i) => b.classList.toggle('active', i === index));
+      say('');
+      try { await view.open(); } catch (error) { say(error.message, true); }
+    } });
+    nav.append(button);
+  });
+
+  if (settings.sign_in) {
+    const box = document.getElementById('login');
+    box.hidden = false;
+    box.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const account = { username: box.username.value, password: box.password.value };
+      try {
+        if (event.submitter?.value === 'register') await call('POST', 'auth/register', account);
+        token = (await call('POST', 'auth/login', account)).token;
+        say('Giriş yapıldı.');
+      } catch (error) { say(error.message, true); }
+    });
+  }
+  if (nav.children.length) nav.children[0].click();
+})();

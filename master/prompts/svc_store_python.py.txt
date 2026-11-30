@@ -1,0 +1,111 @@
+"""Persistent tables: SQLite by default (data/app.db), PostgreSQL or MySQL when DATABASE_URL names one. Values are always bound, never pasted."""
+
+import os
+import pathlib
+import sqlite3
+import time
+import urllib.parse
+import uuid
+
+URL = os.environ.get("DATABASE_URL", "")
+_TYPES = {
+    "sqlite": {"string": "TEXT", "integer": "INTEGER", "number": "REAL", "boolean": "INTEGER"},
+    "postgres": {"string": "TEXT", "integer": "BIGINT", "number": "DOUBLE PRECISION", "boolean": "BOOLEAN"},
+    "mysql": {"string": "TEXT", "integer": "BIGINT", "number": "DOUBLE", "boolean": "BOOLEAN"},
+}
+
+
+def _q(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+class Store:
+    def __init__(self, tables):
+        self.tables = tables
+        self.kind = "postgres" if URL.startswith("postgres") else "mysql" if URL.startswith("mysql") else "sqlite"
+        self.mark = "?" if self.kind == "sqlite" else "%s"
+        self.conn = self._connect()
+        for table, fields in tables.items():
+            columns = ", ".join(f"{_q(name)} {_TYPES[self.kind][kind]}" for name, kind in fields.items())
+            key = "VARCHAR(64)" if self.kind == "mysql" else "TEXT"
+            self._run(f"CREATE TABLE IF NOT EXISTS {_q(table)} (id {key} PRIMARY KEY, {columns})")
+            self._add_columns(table, fields)
+
+    def _add_columns(self, table, fields):
+        """A field added to the service later gets its column; older rows keep it empty."""
+        known = {d[0] for d in self._run(f"SELECT * FROM {_q(table)} LIMIT 0").description}
+        for name, kind in fields.items():
+            if name not in known:
+                self._run(f"ALTER TABLE {_q(table)} ADD COLUMN {_q(name)} {_TYPES[self.kind][kind]}")
+
+    def _connect(self):
+        if self.kind == "sqlite":
+            folder = pathlib.Path(os.environ.get("DATA_DIR") or "data")
+            folder.mkdir(parents=True, exist_ok=True)
+            return sqlite3.connect(folder / "app.db", check_same_thread=False, isolation_level=None)
+        driver, options = self._driver()
+        for attempt in range(120):  # the database container may still be starting
+            try:
+                return driver.connect(**options)
+            except driver.OperationalError:
+                if attempt == 119:
+                    raise
+                time.sleep(0.5)
+
+    def _driver(self):
+        if self.kind == "postgres":
+            import psycopg
+
+            return psycopg, {"conninfo": URL, "autocommit": True}
+        import pymysql
+
+        at = urllib.parse.urlsplit(URL)
+        return pymysql, {"host": at.hostname, "port": at.port or 3306, "user": at.username, "password": at.password, "database": at.path.lstrip("/"),
+                         "autocommit": True, "charset": "utf8mb4", "init_command": "SET SESSION sql_mode=CONCAT(@@sql_mode, ',ANSI_QUOTES')"}
+
+    def _run(self, sql, values=()):
+        if self.kind != "mysql":
+            return self.conn.execute(sql, tuple(values))
+        self.conn.ping(reconnect=True)  # the server drops idle connections
+        cursor = self.conn.cursor()
+        cursor.execute(sql, tuple(values) or None)
+        return cursor
+
+    def _row(self, table, row):
+        fields = self.tables[table]
+        record = {"id": row[0]}
+        for (name, kind), value in zip(fields.items(), row[1:]):
+            record[name] = bool(value) if kind == "boolean" and value is not None else value
+        return record
+
+    def _select(self, table, where="", values=()):
+        columns = ", ".join(["id", *(_q(name) for name in self.tables[table])])
+        return [self._row(table, row) for row in self._run(f"SELECT {columns} FROM {_q(table)} {where}", values).fetchall()]
+
+    def all(self, table):
+        return self._select(table)
+
+    def find(self, table, field, value):
+        return self._select(table, f"WHERE {_q(field)} = {self.mark}", (value,))
+
+    def get(self, table, record_id):
+        found = self.find(table, "id", record_id)
+        return found[0] if found else None
+
+    def insert(self, table, record):
+        record_id = uuid.uuid4().hex
+        names = list(self.tables[table])
+        columns = ", ".join(["id", *(_q(name) for name in names)])
+        marks = ", ".join([self.mark] * (len(names) + 1))
+        self._run(f"INSERT INTO {_q(table)} ({columns}) VALUES ({marks})", [record_id, *(record.get(name) for name in names)])
+        return self.get(table, record_id)
+
+    def update(self, table, record_id, changes):
+        names = [name for name in self.tables[table] if name in changes]
+        if names:
+            sets = ", ".join(f"{_q(name)} = {self.mark}" for name in names)
+            self._run(f"UPDATE {_q(table)} SET {sets} WHERE id = {self.mark}", [*(changes[name] for name in names), record_id])
+        return self.get(table, record_id)
+
+    def delete(self, table, record_id):
+        return self._run(f"DELETE FROM {_q(table)} WHERE id = {self.mark}", (record_id,)).rowcount > 0

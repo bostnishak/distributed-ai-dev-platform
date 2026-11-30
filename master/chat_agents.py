@@ -14,6 +14,7 @@ import confidential
 import consistency
 import daemons
 import data_chart
+import data_report
 import decisions
 import dependency_audit
 import design_from_image
@@ -81,7 +82,7 @@ def _agents(prompt: str, history: str) -> StreamingResponse | None:
 
 def fastpath(prompt: str, file: UploadFile | None, history: str = "") -> StreamingResponse | None:
     if file is not None and file.filename:
-        return doc_tools.fastpath(prompt, file) or design_from_image.fastpath(prompt, file) or data_chart.fastpath(prompt, file) or eda.fastpath(prompt, file) or doc_reader.fastpath(prompt, file)
+        return doc_tools.fastpath(prompt, file) or design_from_image.fastpath(prompt, file) or data_report.fastpath(prompt, file) or data_chart.fastpath(prompt, file) or eda.fastpath(prompt, file) or doc_reader.fastpath(prompt, file)
     if reply := confidential.observe(prompt):
         import assistant_stream_fastpaths as fp
 

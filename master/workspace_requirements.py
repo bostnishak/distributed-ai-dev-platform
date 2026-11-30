@@ -14,7 +14,7 @@ import asset_vault
 from workspace_kit import inject_theme
 
 _PIP_NAMES = {
-    "cv2": "opencv-python", "PIL": "Pillow", "yaml": "PyYAML", "sklearn": "scikit-learn", "bs4": "beautifulsoup4",
+    "cv2": "opencv-python-headless", "PIL": "Pillow", "yaml": "PyYAML", "sklearn": "scikit-learn", "bs4": "beautifulsoup4",
     "dotenv": "python-dotenv", "flask_sqlalchemy": "Flask-SQLAlchemy", "flask_cors": "Flask-Cors", "flask_login": "Flask-Login",
     "flask_wtf": "Flask-WTF", "flask_migrate": "Flask-Migrate", "jose": "python-jose", "jwt": "PyJWT", "serial": "pyserial",
     "docx": "python-docx", "pptx": "python-pptx", "dateutil": "python-dateutil", "magic": "python-magic", "fitz": "PyMuPDF",
@@ -57,11 +57,39 @@ def fix_requirements(ws_dir: Path) -> bool:
 _TEMPLATE_CALL_RE = re.compile(r"render_template\(\s*['\"]([^'\"]+)['\"]")
 
 
+_POPULAR = frozenset({"httpx", "requests", "pytest", "numpy", "pandas", "scipy", "matplotlib", "openpyxl", "reportlab", "qrcode", "python-multipart",
+                      "jinja2", "aiofiles", "websockets", "redis", "pymongo", "psycopg", "pymysql", "bcrypt", "cryptography", "pytesseract"})
+_EXTRA_FILE = ".extra_packages"
+_PACKAGE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}(?:\[[A-Za-z0-9_,-]{1,40}\])?")
+
+
+def extra_packages(ws_dir: Path) -> list[str]:
+    """Packages the user asked for by name."""
+    listed = ws_dir / _EXTRA_FILE
+    return [p for p in listed.read_text(encoding="utf-8").split() if _PACKAGE_RE.fullmatch(p)] if listed.is_file() else []
+
+
+def add_package(ws_dir: Path, name: str) -> str:
+    """Record a package the user named; it is installed inside the project's container, never on the computer."""
+    if not _PACKAGE_RE.fullmatch(name):
+        return f"`{name}` geçerli bir paket adı değil."
+    if not (ws_dir / ".extra_packages").is_file() and not _py_files(ws_dir):
+        return "Paket ekleme şimdilik yalnız Python projelerinde var."
+    chosen = sorted({*extra_packages(ws_dir), name})
+    (ws_dir / _EXTRA_FILE).write_text("\n".join(chosen) + "\n", encoding="utf-8")
+    required = ws_dir / "requirements.txt"
+    lines = [line for line in required.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")] if required.is_file() else []
+    required.write_text("\n".join(sorted({*lines, name})) + "\n", encoding="utf-8")
+    return (f"`{name}` projeye eklendi (requirements.txt). Proje çalıştırılırken PyPI'den yalıtılmış kaba kurulur; bilgisayarına kurulmaz. "
+            "Adı doğru yazdığından emin ol, sonra `projeyi çalıştır` yaz.")
+
+
 def declared_packages(ws_dir: Path) -> list[str]:
-    """The known runtime packages the project imports (what a sandbox needs to run its tests)."""
-    known = set(_PIP_NAMES.values()) | {"httpx", "requests", "pytest"}
+    """What the project's container needs: popular packages it imports and the ones the user named."""
+    known = set(_PIP_NAMES.values()) | _POPULAR
     found = [_PIP_NAMES.get(m, m) for m in _third_party_imports(ws_dir)]
-    return sorted({*(p for p in found if p in known), "pytest", *(["httpx"] if "fastapi" in found else [])})
+    web = ["httpx", "python-multipart"] if "fastapi" in found else []
+    return sorted({*(p for p in found if p in known), *extra_packages(ws_dir), "pytest", *web})
 
 
 def _py_files(ws_dir: Path) -> list[Path]:

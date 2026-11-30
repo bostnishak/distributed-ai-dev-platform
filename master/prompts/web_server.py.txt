@@ -1,0 +1,119 @@
+"""Serves the app and keeps its data in SQLite (data/app.db): one table per list of records, readable with any SQLite tool."""
+
+import json
+import os
+import pathlib
+import re
+import sqlite3
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = pathlib.Path(__file__).resolve().parent
+DATA = pathlib.Path(os.environ.get("DATA_DIR") or ROOT / "data")
+PUBLIC = {".html", ".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".woff", ".woff2", ".mp3", ".wav", ".mp4", ".json"}
+_LIMIT = 5_000_000
+lock = threading.Lock()
+
+
+def connect():
+    DATA.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DATA / "app.db")
+    conn.execute("CREATE TABLE IF NOT EXISTS app_values (name TEXT PRIMARY KEY, value TEXT)")
+    return conn
+
+
+def quote(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+def table_name(key):
+    return "veri_" + re.sub(r"\W", "_", key)[:60]
+
+
+def save(state):
+    conn = connect()
+    with conn:
+        for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'veri\\_%' ESCAPE '\\'").fetchall():
+            conn.execute(f"DROP TABLE {quote(name)}")
+        conn.execute("DELETE FROM app_values")
+        for key, value in state.items():
+            records = isinstance(value, list) and value and all(isinstance(row, dict) for row in value)
+            if not records:
+                conn.execute("INSERT INTO app_values VALUES (?, ?)", (key, json.dumps(value, ensure_ascii=False)))
+                continue
+            seen = {}
+            for row in value:
+                for column in row:
+                    seen.setdefault(column.lower(), column)
+            columns = [c for c in seen.values() if c.lower() != "_row"][:60]
+            conn.execute(f"CREATE TABLE {quote(table_name(key))} ({', '.join([*map(quote, columns), '_row TEXT'])})")
+            conn.execute("INSERT INTO app_values VALUES (?, ?)", (key, json.dumps({"__table__": table_name(key)})))
+            for row in value:
+                cells = [row.get(c) if isinstance(row.get(c), (str, int, float, type(None))) else json.dumps(row.get(c), ensure_ascii=False) for c in columns]
+                conn.execute(f"INSERT INTO {quote(table_name(key))} VALUES ({', '.join('?' * (len(columns) + 1))})", [*cells, json.dumps(row, ensure_ascii=False)])
+    conn.close()
+
+
+def load():
+    conn = connect()
+    state = {}
+    for key, text in conn.execute("SELECT name, value FROM app_values").fetchall():
+        value = json.loads(text)
+        if isinstance(value, dict) and "__table__" in value:
+            value = [json.loads(row) for (row,) in conn.execute(f"SELECT _row FROM {quote(value['__table__'])}")]
+        state[key] = value
+    conn.close()
+    return state
+
+
+class Server(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def log_message(self, *args):
+        pass
+
+    def answer(self, status, body):
+        data = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def hidden(self):
+        parts = [p for p in self.path.split("?")[0].split("/") if p]
+        if not parts:
+            return False
+        suffix = pathlib.Path(parts[-1]).suffix.lower()
+        return any(p.startswith(".") or p in ("data", "db") for p in parts) or (suffix not in PUBLIC)
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/api/state":
+            with lock:
+                return self.answer(200, {"state": load()})
+        if self.path == "/health":
+            return self.answer(200, {"status": "ok"})
+        if self.hidden():
+            return self.answer(404, {"error": "bulunamadı"})
+        return super().do_GET()
+
+    def do_PUT(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        same = self.headers.get("Origin") in (None, f"http://{self.headers.get('Host')}")
+        if self.path != "/api/state" or not same or not 0 < length <= _LIMIT or "json" not in (self.headers.get("Content-Type") or ""):
+            return self.answer(400, {"error": "istek kabul edilmedi"})
+        try:
+            state = json.loads(self.rfile.read(length))["state"]
+            if not isinstance(state, dict):
+                raise ValueError
+            with lock:
+                save(state)
+        except (ValueError, KeyError, TypeError, sqlite3.Error) as error:
+            return self.answer(400, {"error": str(error)})
+        return self.answer(200, {"saved": True})
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT") or 8080)), Server).serve_forever()

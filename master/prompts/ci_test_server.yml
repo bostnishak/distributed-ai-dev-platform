@@ -1,0 +1,9 @@
+      - name: Servisi başlat
+        run: docker run -d --name app -p 8080:8080 -e WEBHOOK_SECRET=test-secret__OPTIONS__ app:ci
+      - name: Hazır olmasını bekle
+        run: 'for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/health && break; sleep 1; done'
+      - name: __NAME__
+        run: __COMMAND__
+      - name: Kayıtlar (hata olursa)
+        if: failure()
+        run: docker logs app
