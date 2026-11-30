@@ -13,6 +13,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import process_utils
 from sandbox import runner
 
 _DEPS_ROOT = Path(tempfile.gettempdir()) / "cm6453_sandbox_deps"
@@ -28,7 +29,7 @@ def _pip_install(deps: Path, pkgs: list[str]) -> None:
     if (deps / ".ok").exists() or not pkgs:
         return
     deps.mkdir(parents=True, exist_ok=True)
-    args = ["docker", "run", "--rm", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "1",
+    args = ["docker", "run", "--rm", *process_utils.container_user(), "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "1",
             "--pids-limit", "128", "-v", f"{deps.resolve()}:/deps", "-e", "PIP_DISABLE_PIP_VERSION_CHECK=1", "-e", "HOME=/tmp",
             "--entrypoint", "pip", runner.SANDBOX_IMAGE, "install", "-q", "--no-cache-dir", "--target", "/deps", *pkgs]
     proc = runner._run_docker_cmd(args, timeout_s=300)
