@@ -89,3 +89,14 @@ def test_database_words_choose_the_schema_files(tmp_path):
 def test_missing_sign_in_and_rules_are_said_for_other_languages():
     notes = service_builder._notes("go ile üyelik olan stok servisi, stok eksi olamaz", _STOCK, service_run.LANGUAGES["go"])
     assert len(notes) == 2 and all(n.startswith("Eksik") for n in notes)
+
+
+def test_a_gap_the_platform_fills_is_said():
+    async def nothing(_instruction, _ask):
+        return "{}"
+
+    contract = asyncio.run(service_builder.plan_contract("bir servis yaz", nothing))
+    assert contract.assumed.startswith("Varsayım") and "records" in contract.resources
+    import panel_plan
+
+    assert panel_plan.is_generic(panel_plan.compose("x sitesi", {})) and not panel_plan.is_generic("Ekranlar: A, B, C.")

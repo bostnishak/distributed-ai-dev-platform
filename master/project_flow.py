@@ -322,6 +322,8 @@ async def _planned(prompt: str, model: str) -> AsyncIterator[dict[str, Any]]:
     screens = panel_builder.parse(spec).screens
     yield {"type": "status", "message": "Planlanan sayfalar: " + " | ".join(f"{name} - {text}" for name, text in screens)}
     assumed = f"Varsayım: istekte sayfalar yazılmadığı için şunları planladım: {', '.join(name for name, _ in screens)}. Farklı istersen sayfaları 'Ekranlar: ...' diye yaz."
+    if panel_plan.is_generic(spec):
+        assumed = "Varsayım: isteğine özel sayfa planı çıkarılamadı; genel üç sayfa kurdum (Ana Sayfa, Liste, Raporlar). Sayfaları 'Ekranlar: ...' diye yazarsan onları kurarım."
     async for evt in panel_builder.stream_generate(spec, model):
         yield {**evt, "warnings": [assumed, *evt.get("warnings", [])]} if evt["type"] == "done" else evt
 

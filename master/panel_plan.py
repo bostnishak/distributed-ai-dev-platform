@@ -84,6 +84,7 @@ def compose(prompt: str, data: dict[str, Any]) -> str:
     """The plan written as a detailed request: title, palette, the user's own words, then the screens."""
     screens = _screens(data)
     if len(screens) < 3:
+        _log.warning("sayfa planı çıkarılamadı; genel üç sayfa kullanılıyor")
         screens = list(_DEFAULT_SCREENS)
     title = _clean(re.sub(r"[.\n]", " ", str(data.get("title") or "")), 50) or "Yeni Uygulama"
     colors = [c for c in data.get("colors") or [] if isinstance(c, str) and _COLOR_RE.match(c)]
@@ -91,6 +92,11 @@ def compose(prompt: str, data: dict[str, Any]) -> str:
     listed = ", ".join(name for name, _ in screens)
     body = "\n".join(f"{number}. {name}: {content}" for number, (name, content) in enumerate(screens, 1))
     return f"{title} adlı bir web uygulaması oluştur.\nKullanıcının isteği: {' '.join(prompt.split())}{palette}\nEkranlar: {listed}.\n\n{body}"
+
+
+def is_generic(spec: str) -> bool:
+    """The plan is the platform's own fallback, not one made for this request."""
+    return all(f"{name}: {content}" in spec for name, content in _DEFAULT_SCREENS)
 
 
 async def expand(prompt: str, info: dict[str, Any], generate: Any) -> str:

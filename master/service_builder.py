@@ -43,6 +43,7 @@ class Contract:
     text: str  # what the service must do
     test: str  # the black-box test's source
     resources: str = ""
+    assumed: str = ""  # said to the user when the platform had to fill a gap itself
 
 
 def _low(text: str) -> str:
@@ -80,7 +81,7 @@ def _resources(data: dict[str, Any]) -> list[dict[str, Any]]:
     return found[:4]
 
 
-def crud_contract(title: str, resources: list[dict[str, Any]]) -> Contract:
+def crud_contract(title: str, resources: list[dict[str, Any]], assumed: str = "") -> Contract:
     lines = ["REST SERVİSİ SÖZLEŞMESİ (testler birebir dener). Veri veritabanında saklanır.", '- GET /health -> 200 {"status":"ok"}']
     for resource in resources:
         base, fields = f"/{resource['name']}", ", ".join(f"{k}: {v}" for k, v in resource["fields"].items())
@@ -88,15 +89,17 @@ def crud_contract(title: str, resources: list[dict[str, Any]]) -> Contract:
                   f"- POST {base} -> 201 kayıt (alanlar + sunucunun verdiği id). Eksik alan, yanlış tür ya da bozuk JSON -> 400",
                   f'- GET {base} -> 200 {{"items":[...]}}', f"- GET {base}/{{id}} -> 200 kayıt; yoksa 404",
                   f"- PUT {base}/{{id}} -> 200 güncel kayıt (aynı doğrulama); yoksa 404", f"- DELETE {base}/{{id}} -> 200; yoksa 404"]
-    return Contract(title, "crud", "\n".join(lines), load_prompt("service_crud_test.py.txt"), json.dumps(resources, ensure_ascii=False, indent=1))
+    return Contract(title, "crud", "\n".join(lines), load_prompt("service_crud_test.py.txt"), json.dumps(resources, ensure_ascii=False, indent=1), assumed)
 
 
 async def plan_contract(prompt: str, ask_model: Any) -> Contract:
     if _PAYMENT_RE.search(prompt):
         return payment_contract()
     data = json_repair.loads_top(await ask_model(load_prompt("service_resources.txt"), prompt)) or {}
-    resources = _resources(data) or [{"name": "records", "fields": {"name": "string", "amount": "integer", "active": "boolean"}}]
-    return crud_contract(" ".join(str(data.get("title") or "REST Servisi").split())[:50], resources)
+    resources = _resources(data)
+    assumed = "" if resources else "Varsayım: istekten kaynak ve alanlar çıkarılamadı; genel bir `records` tablosu (name, amount, active) koydum. Hangi bilgileri tutacağını yazıp yeniden iste."
+    resources = resources or [{"name": "records", "fields": {"name": "string", "amount": "integer", "active": "boolean"}}]
+    return crud_contract(" ".join(str(data.get("title") or "REST Servisi").split())[:50], resources, assumed)
 
 
 def _code(raw: str) -> str:
@@ -207,7 +210,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     if dialects:
         service_kit.write_database_files(ws_dir, service_kit.tables_of(contract.kind, contract.resources), dialects, language.key)
     (ws_dir / ".gitignore").write_text("data/\n.env\n__pycache__/\nnode_modules/\nbin/\nobj/\n", encoding="utf-8")
-    warnings = _notes(prompt, contract, language)
+    warnings = [*_notes(prompt, contract, language), *([contract.assumed] if contract.assumed else [])]
     if note := _database_note(dialects, language.key):
         warnings.append(note)
     async for event in _prove(ws_dir, prompt, contract, language, generate):
