@@ -25,7 +25,7 @@ _WISH_RE = re.compile(r"istiyorum|isterim|istiyoruz|lazım|gerekiyor|\byap\w*|ha
 # one page, one tool, another kind of program, a question, or a change to something that exists
 _OTHER_RE = re.compile(
     r"tek (?:sayfa|dosya|html)|hesap makinesi|yapılacak|\btodo\b|sayaç|kronometre|\boyun\w*|\blanding\b|açılış sayfası|portfolyo|\bcv\b|özgeçmiş"
-    r"|\bpython\b|\bscript\b|\bbot\b|\bcli\b|\bapi\b|\bexe\b|masaüstü|\.(?:py|js|html|css)\b"
+    r"|kamera|mikrofon|webcam|ses kayd|barkod okut|konum|\bpython\b|\bscript\b|\bbot\b|\bcli\b|\bapi\b|\bexe\b|masaüstü|\.(?:py|js|html|css)\b"
     r"|nedir|nasıl|hakkında|\bödev|sunum|rapor yaz|e-?posta|\bmail\b|düzelt|değiştir|güncelle|\bekle\b|sitem(?:de|e|i)?\b|yapılır mı|mümkün mü|ne kadar",
 )
 # "15 dk'm var", "20 dakika içinde hazır olsun"; a feature such as "30 dakikalık randevu" is not a deadline

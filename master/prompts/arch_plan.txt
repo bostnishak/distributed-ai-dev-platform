@@ -9,4 +9,5 @@ Kurallar:
 - web ise 3-5 sayfa; backend ise screens boş dizi, data kaynakları ve alanları.
 - Kullanıcının yazdığı her istek bir yerde karşılık bulsun; yazmadığı ama gerekli olanları sen ekle.
 - Hesap gerektiren konuda (puan, net, ücret, vergi) kuralı formülüyle yaz; araştırma notu verilmişse ona uy, emin olmadığın sayıyı "doğrulanmalı" diye işaretle.
-- En fazla 3 soru. Emoji kullanma.
+- Kullanıcının vermediği fiyat, süre, oran ya da sınır sayısını kural olarak YAZMA (uydurma); onu soru olarak sor.
+- En fazla 3 soru; evet/hayır yerine sonucu belirleyen somut soru sor. Emoji kullanma.
