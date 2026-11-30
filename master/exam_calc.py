@@ -23,6 +23,7 @@ _ASK_RE = re.compile(r"\b(?:net|puan)\w*\s+hesap|hesap\w*\s+(?:net|puan)|(?:kpss
 _WISH_RE = re.compile(r"istiyorum|isterim|lazım|gerekiyor|\byap\w*|hazırla\w*|oluştur\w*|\bkur\w*|tasarla\w*|geliştir\w*|\bkodla\w*", re.IGNORECASE)
 _NOT_RE = re.compile(r"nasıl hesaplanır|nedir|kaç (?:net|puan)", re.IGNORECASE)
 _WORDS = {"üç": 3, "dört": 4, "beş": 5}
+_EXAM_RE = re.compile(r"\b(kpss|tyt|ayt|yks|lgs|ales|dgs|yds|yökdil|msü|öabt|ekpss|dus|tus|ehliyet)\w*", re.IGNORECASE)
 
 
 def wants(prompt: str) -> bool:
@@ -41,6 +42,37 @@ def penalty_in(text: str) -> int | None:
     return None
 
 
+def _queries(prompt: str) -> list[str]:
+    """Two short searches (the test layout, the penalty rule) work far better than the whole sentence."""
+    named = _EXAM_RE.search(prompt)
+    subject = named.group(0) if named else research_context._query(_ASK_RE.sub(" ", prompt))
+    return [f"{subject} sınavı soru sayısı test dağılımı", f"{subject} yanlış doğruyu götürür mü net hesaplama"]
+
+
+def _search(prompt: str) -> list[dict[str, str]]:
+    found: dict[str, dict[str, str]] = {}
+    for query in _queries(prompt):
+        for source in research_context.page_facts.enrich(research_context.web_search(query), query)[:4]:
+            found.setdefault(source.get("url", ""), source)
+    return list(found.values())[:7]
+
+
+def _shown(name: str, count: int, text: str) -> bool:
+    """A source puts this number next to this test ("Genel Yetenek 60", "30 Türkçe soru")."""
+    word = re.escape(name.split()[0])
+    return bool(re.search(rf"{word}[^.;]{{0,45}}?(?<!\d){count}(?!\d)|(?<!\d){count}(?!\d)\s*(?:soruluk\s+)?{word}", text, re.IGNORECASE))
+
+
+def _without_totals(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A row that only adds up the others ("GY ve GK 120" next to its two tests) would count questions twice."""
+    return [s for s in sections if not (len(sections) > 2 and any(s["questions"] == sum(x["questions"] for x in pair) for pair in _pairs(sections, s) if all(x["name"].lower() in s["name"].lower() for x in pair)))]
+
+
+def _pairs(sections: list[dict[str, Any]], skip: dict[str, Any]):
+    others = [s for s in sections if s is not skip]
+    return ([a, b] for i, a in enumerate(others) for b in others[i + 1 :])
+
+
 def spec_from(data: dict[str, Any], source_text: str, request: str) -> dict[str, Any] | None:
     """The validated structure; None when the model gave nothing usable."""
     sections = []
@@ -49,7 +81,8 @@ def spec_from(data: dict[str, Any], source_text: str, request: str) -> dict[str,
             continue
         name, count = " ".join(str(item.get("name") or "").split())[:60], item.get("questions")
         if name and type(count) is int and 0 < count <= 300:
-            sections.append({"name": name, "questions": count, "unverified": not re.search(rf"(?<![\d]){count}\s*(?:soru|adet)", source_text, re.IGNORECASE)})
+            sections.append({"name": name, "questions": count, "unverified": not _shown(name, count, source_text)})
+    sections = _without_totals(sections)
     if not sections:
         return None
     asked = penalty_in(request)  # what the user says wins, then the sources, then the model
@@ -98,10 +131,9 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     import workspace_builder as wb
 
     yield {"type": "status", "message": "Sınavın soru dağılımı ve puanlama kuralı web'de araştırılıyor..."}
-    query = f"{research_context._query(prompt)} soru dağılımı yanlış doğruyu götürür mü"
-    sources = await asyncio.to_thread(lambda: research_context.page_facts.enrich(research_context.web_search(query), query))
+    sources = await asyncio.to_thread(_search, prompt)
     source_text = "\n".join(f"{s.get('title', '')}: {s.get('snippet', '')} {s.get('facts', '')}" for s in sources)
-    ask = f"Kullanıcının isteği: {prompt}\n\nKaynaklar:\n{source_text[:7000] or 'kaynak bulunamadı'}"
+    ask = f"Kullanıcının isteği: {prompt}\n\nKaynaklar:\n{source_text[:9000] or 'kaynak bulunamadı'}"
     spec = None
     for _attempt in range(2):
         raw = await wb._ollama_generate(model, load_prompt("exam_spec.txt"), ask, num_predict=1200, temperature=0.0)
@@ -135,7 +167,7 @@ async def revise(ws_dir: Path, prompt: str) -> str:
     ask = f"Mevcut yapı: {json.dumps(old, ensure_ascii=False)}\nKullanıcının düzeltmesi: {prompt}\nDüzeltilmiş yapının tamamını aynı biçimde ver."
     raw = await wb._ollama_generate(await wb.pick_coder_model(None), load_prompt("exam_spec.txt"), ask, num_predict=1200, temperature=0.0)
     data = json_repair.loads_top(raw) or {}
-    new = spec_from(data, " ".join(f"{s['questions']} soru" for s in data.get("sections", []) if isinstance(s, dict) and "questions" in s), prompt)
+    new = spec_from(data, "", prompt)
     if new is None or (new["sections"], new["penalty"], new["exam"]) == (old["sections"], old["penalty"], old["exam"]):
         return "**Değişiklik UYGULANAMADI:** neyin değişeceğini anlayamadım. Örnek: \"Türkçe 30 soru olacak\" ya da \"3 yanlış 1 doğruyu götürsün\"."
     asked = penalty_in(prompt)
