@@ -12,7 +12,7 @@ import hashlib
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import dbconn
@@ -97,8 +97,12 @@ def snapshot(db_path: Path, directory: Path) -> Path | None:
     if not db_path.is_file() or db_path.stat().st_size == 0:
         return None
     directory.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
-    target = directory / f"pre-migrate-{db_path.stem}-{stamp}.db"
+    now = datetime.now(UTC)
+    target = directory / f"pre-migrate-{db_path.stem}-{now:%Y%m%dT%H%M%S%f}.db"
+    newest = max(directory.glob(f"pre-migrate-{db_path.stem}-*.db"), default=None)
+    while newest and target.name <= newest.name:  # a coarse clock gives two copies the same time: the later one must not overwrite the earlier
+        now += timedelta(microseconds=1)
+        target = directory / f"pre-migrate-{db_path.stem}-{now:%Y%m%dT%H%M%S%f}.db"
     source = sqlite3.connect(str(db_path))
     try:
         dest = sqlite3.connect(str(target))

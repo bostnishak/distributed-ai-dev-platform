@@ -28,7 +28,7 @@ _LABEL = "cm6453.run"
 _INSIDE = 8080
 _READY_S = 180  # compiled languages build while starting
 _WEB_IMAGE = "python:3.12-slim"
-_LIMITS = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "2", "--pids-limit", "256", "--restart", "no"]
+_LIMITS = [*process_utils.container_user(), "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "2", "--pids-limit", "256", "--restart", "no"]
 _SKIP = (".history", ".git", "data", ".data", "node_modules", "dist")
 
 

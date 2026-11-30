@@ -187,3 +187,13 @@ class SupervisedLoop:
 
 def all_supervisor_statuses() -> list[dict[str, Any]]:
     return [sup.status() for sup in _SUPERVISORS.values()]
+
+
+def container_user() -> list[str]:
+    """`docker run` options for a container that has to use this computer's files without any capability.
+
+    On Linux a root container without capabilities cannot open another user's folders, so it runs as their owner.
+    Windows has no such ids (Docker Desktop maps the ownership itself).
+    """
+    ids = [getattr(os, name, None) for name in ("getuid", "getgid")]
+    return ["--user", f"{ids[0]()}:{ids[1]()}"] if all(ids) else []

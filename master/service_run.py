@@ -16,12 +16,13 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import process_utils
 import service_database
 from workspace_builder_ops import META_FILENAME
 
 _log = logging.getLogger(__name__)
 TEST_IMAGE = "python:3.12-slim"
-_LIMITS = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "2", "--pids-limit", "256"]
+_LIMITS = [*process_utils.container_user(), "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "2", "--pids-limit", "256"]
 
 
 @dataclass(frozen=True)
