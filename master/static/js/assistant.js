@@ -1,4 +1,5 @@
 // Assistant tab: modularized core chat controller (UX-02 <= 400 lines).
+import { packHistory } from './assistant_pack.js';
 import { createMessageActions, renderHeroCards } from './assistant_hero.js';
 import {
   loadChats,
@@ -223,7 +224,7 @@ async function sendMessage(overridePrompt = null) {
   const fileToSend = isOverride ? null : selectedFile;
   addUserMessage(rawPrompt, fileToSend ? fileToSend.name : null);
   persistChatById(targetChatId, state.currentMessages);
-  const historySnapshot = state.currentMessages.slice(0, -1).slice(-40);
+  const historySnapshot = packHistory(state.currentMessages.slice(0, -1));
   const pageRequest = fileToSend ? null : matchPageRequest(prompt);
   if (pageRequest) {
     if (!isOverride) { els.promptInput.value = ''; els.promptInput.style.height = 'auto'; }

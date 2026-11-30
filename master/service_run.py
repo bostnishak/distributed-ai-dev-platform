@@ -16,6 +16,9 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import service_database
+from workspace_builder_ops import META_FILENAME
+
 _log = logging.getLogger(__name__)
 TEST_IMAGE = "python:3.12-slim"
 _LIMITS = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "768m", "--cpus", "2", "--pids-limit", "256"]
@@ -60,37 +63,25 @@ def available(language: Language) -> bool:
         return False
 
 
-POSTGRES_IMAGE = "postgres:16-alpine"
-
-
 def database_of(ws_dir: Path) -> str:
-    """"postgres" when the workspace's service was written for it."""
+    """"postgres" or "mysql" when the workspace's service was written for that server, "" for its own file."""
     try:
-        meta = json.loads((ws_dir / ".workspace_meta.json").read_text(encoding="utf-8"))
+        meta = json.loads((ws_dir / META_FILENAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ""
     return str((meta.get("service") or {}).get("database") or "")
 
 
-def start_database(network: str, name: str) -> list[str]:
-    """A PostgreSQL on the given network; the `docker run` options the service needs to reach it."""
+def start_database(network: str, name: str, kind: str) -> list[str]:
+    """The database server on the given network, ready; the `docker run` options the service needs to reach it."""
     password = secrets.token_hex(12)
-    started = _docker(["run", "-d", "--name", name, "--network", network, "--network-alias", "db", "--memory", "512m",
-                       "-e", f"POSTGRES_PASSWORD={password}", "-e", "POSTGRES_DB=app", POSTGRES_IMAGE], 120)
+    server = service_database.SERVERS[kind]
+    started = _docker(["run", "-d", "--name", name, "--network", network, "--network-alias", "db", "--memory", "768m",
+                       *service_database.server_options(kind, password), server.image], 240)
     if started.returncode != 0:
-        raise OSError(f"PostgreSQL açılamadı: {started.stderr[-300:]}")
-    return ["-e", f"DATABASE_URL=postgresql://postgres:{password}@db:5432/app", "-e", "PYTHONPATH=/app/.deps"]
-
-
-def install_driver(stage: Path) -> None:
-    """psycopg, installed by a separate container that never sees the generated code run."""
-    import workspace_docker
-
-    deps = Path(tempfile.gettempdir()) / "cm6453_service_deps" / "psycopg"
-    workspace_docker._pip_install(deps, ["psycopg[binary]"])
-    if not (deps / ".ok").exists():
-        raise OSError("psycopg kurulamadı (internet gerekir)")
-    shutil.copytree(deps, stage / ".deps", dirs_exist_ok=True)
+        raise OSError(f"{server.label} açılamadı: {started.stderr[-300:]}")
+    service_database.wait_ready(name, kind)
+    return service_database.app_options(kind, password)
 
 
 def verify(ws_dir: Path, language: Language, test_file: str = "test_api.py", port: int = 8080) -> tuple[bool, str]:
@@ -107,9 +98,9 @@ def verify(ws_dir: Path, language: Language, test_file: str = "test_api.py", por
                 return False, "DERLEME HATASI:\n" + (built.stderr or built.stdout)[-2500:]
             _docker(["network", "create", "--internal", name], 60)
             extra: list[str] = []
-            if database == "postgres":
-                install_driver(stage)
-                extra = start_database(name, f"{name}-db")
+            if database:
+                service_database.install_driver(stage, database)
+                extra = start_database(name, f"{name}-db", database)
             started = _docker(["run", "-d", "--name", name, "--network", name, "--network-alias", "service", *_LIMITS, *mount, *extra, language.image,
                                "sh", "-c", f"{language.build} && {language.start}"], 120)
             if started.returncode != 0:

@@ -15,6 +15,15 @@ This project follows [Semantic Versioning](https://semver.org/) and [Conventiona
 - Servislerde sohbetten dil değiştirme, yönetim ve ödeme ekranı, kanıtlanan yeni işlev, eksik alan ekleme.
 - Projeyi kendi isteklerle test etme, veritabanı durumu, salt okunur SQL, CI/CD dosyaları ve yerel pipeline.
 - GitHub'da depo yalnız açıkça istenince açılır.
+- Sohbetten terminal ve Git işi: komut gösterilir, değiştiren komut onaysız çalışmaz.
+- SSH ile kendi sunucuna dağıtım.
+- Python servisinde MySQL; FastAPI/Flask projelerini ağa açma.
+- Uzun sohbette proje ve eski istekler korunur.
+
+### Düzeltildi
+- Veritabanlı servis testlerinin SQLite ile koşması ve platform ayar dosyasının depoya girmesi.
+- Uzun süren kurulumun "different Context" hatasıyla kesilmesi; "Python ile servis" isteğinin yanlış kurucuya gitmesi.
+- Formu çalışmayan sayfanın "sorunsuz" sayılması; veri analizi yorumunun her seferinde atılması.
 
 ### Değişti
 - Ödeme ve kayıt servisleri modelin yazdığı koddan değil, altı dilde denenmiş iskeletlerden kurulur.

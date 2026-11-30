@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import service_database
 from prompt_loader import load_prompt
 
 # language -> {file: prompt file}
@@ -73,18 +74,18 @@ def schema(resources: list[dict[str, Any]], dialect: str) -> str:
 
 
 def compose(dialect: str, *, with_app: bool) -> str:
-    """docker-compose.yml that starts the database with the schema loaded (and the Python service for PostgreSQL)."""
-    mysql = dialect == "mysql"
-    image, user_env, target = ("mariadb:11", "MARIADB", 3306) if mysql else ("postgres:16-alpine", "POSTGRES", 5432)
-    password_env = "MARIADB_ROOT_PASSWORD" if mysql else "POSTGRES_PASSWORD"
-    database_env = "MARIADB_DATABASE" if mysql else f"{user_env}_DB"
-    lines = ["# Parola .env dosyasından ya da ortamdan okunur: DB_PASSWORD=...", "services:", "  db:", f"    image: {image}", "    environment:",
-             f"      {password_env}: ${{DB_PASSWORD:?DB_PASSWORD gerekli}}", f"      {database_env}: app", f"    ports: [\"127.0.0.1:{target}:{target}\"]",
-             "    volumes:", f"      - ./db/schema.{dialect}.sql:/docker-entrypoint-initdb.d/schema.sql:ro", f"      - dbdata:{'/var/lib/mysql' if mysql else '/var/lib/postgresql/data'}"]
+    """docker-compose.yml that starts the database (and the Python service, which creates its own tables)."""
+    server = service_database.SERVERS[dialect]
+    lines = ["# Parola .env dosyasından ya da ortamdan okunur: DB_PASSWORD=...", "services:", "  db:", f"    image: {server.image}", "    environment:",
+             f"      {server.password_env}: ${{DB_PASSWORD:?DB_PASSWORD gerekli}}", f"      {server.database_env}: app", f'    ports: ["127.0.0.1:{server.port}:{server.port}"]',
+             "    volumes:", f"      - dbdata:{server.folder}"]
     if with_app:
-        lines += ["  app:", "    image: python:3.12-slim", "    working_dir: /app", "    volumes: [\".:/app\"]", "    environment:",
-                  "      DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@db:5432/app", "      PORT: \"8080\"",
-                  "    command: sh -c \"pip install -q 'psycopg[binary]' && python server.py\"", "    ports: [\"127.0.0.1:8080:8080\"]", "    depends_on: [db]"]
+        lines += ["  app:", "    image: python:3.12-slim", "    working_dir: /app", '    volumes: [".:/app"]', "    environment:",
+                  f"      DATABASE_URL: {service_database.url(dialect, '${DB_PASSWORD}')}", '      PORT: "8080"',
+                  f"    command: sh -c \"pip install -q '{server.driver}' && python server.py\"", '    ports: ["127.0.0.1:8080:8080"]',
+                  "    depends_on: [db]", "    restart: on-failure"]
+    else:
+        lines.insert(-1, f"      - ./db/schema.{dialect}.sql:/docker-entrypoint-initdb.d/schema.sql:ro")
     return "\n".join([*lines, "volumes:", "  dbdata:"]) + "\n"
 
 
@@ -98,7 +99,7 @@ def write_database_files(ws_dir: Path, resources: list[dict[str, Any]], dialects
         written.append(f"db/schema.{dialect}.sql")
     server = next((d for d in dialects if d != "sqlite"), "")
     if server:
-        (ws_dir / "docker-compose.yml").write_text(compose(server, with_app=server == "postgres" and language == "python"), encoding="utf-8")
+        (ws_dir / "docker-compose.yml").write_text(compose(server, with_app=language == "python"), encoding="utf-8")
         written.append("docker-compose.yml")
     return written
 

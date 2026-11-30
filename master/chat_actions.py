@@ -8,6 +8,7 @@ the computer needs a request from its owner (host_gate).
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -16,8 +17,10 @@ from typing import Any
 from fastapi.responses import StreamingResponse
 
 import arch_plan
+import chat_shell
 import chat_stream
 import ci_flow
+import deploy_flow
 import github_flow
 import host_gate
 import machine
@@ -27,8 +30,10 @@ import project_server
 import web_database
 
 _MAX = 300
+_OWNER_ONLY = "Bu komut yalnız sunucunun çalıştığı bilgisayardan (ya da yönetici oturumuyla) verilebilir."
 _OBJECT = r"(?:projeyi|uygulamayı|siteyi|servisi|sunucuyu|bunu|oyunu|programı)"
 _PATTERNS: tuple[tuple[str, str], ...] = (
+    ("deploy", r"sunucu(?:ya|ma|muza|na)\s+(?:\S+\s+){0,2}?(?:dağıt|yükle|kur|gönder|deploy)\w*|^\s*deploy\b"),
     ("ci_run", r"(?:pipeline|boru hattı\w*|ci(?:\s*/\s*cd)?)\w*\s+(?:\S+\s+){0,2}?(?:çalıştır|koş|dene)\w*"),
     ("ci_status", r"(?:pipeline|boru hattı\w*|ci(?:\s*/\s*cd)?|actions)\w*\s+(?:durum\w*|sonuc\w*|sonuç\w*|ne oldu|geçti mi)"),
     ("ci_add", r"(?:ci\s*/\s*cd|cicd|\bci\b|pipeline|boru hattı|github actions|docker\s*file|dockerfile|docker dosya\w*|dağıtım)\w*[^.]{0,40}?(?:ekle|kur|yaz|oluştur|hazırla|yönet)\w*"),
@@ -53,7 +58,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("status", r"(?:docker|ollama|sistem|bilgisayar)\w*\s+(?:durumu|açık mı|çalışıyor mu|bağlı mı|hazır mı)"),
 )
 _NEW_RE = re.compile(r"\b(?:yeni bir|bir \w+ (?:sitesi|uygulaması|servisi))\b|\boluştur\w*|hazırla\w*", re.IGNORECASE)
-_NEEDS_PROJECT = {"ci_run", "ci_status", "ci_add", "smoke", "db_status", "sql", "create_repo", "publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
+_NEEDS_PROJECT = {"deploy", "ci_run", "ci_status", "ci_add", "smoke", "db_status", "sql", "create_repo", "publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
 _TOUCHES_MACHINE = _NEEDS_PROJECT | {"open_docker", "open_ollama", "status"}
 
 
@@ -95,14 +100,19 @@ def _has_server_code(ws_dir: Path) -> bool:
     return entry is not None and entry.suffix == ".py" and bool(re.search(r"FastAPI|Flask", entry.read_text(encoding="utf-8", errors="replace")))
 
 
+_SHARED = "**Aynı ağdaki cihazlardan:** {url}\nDikkat: ağdaki herkes erişebilir ve giriş yoksa veriyi değiştirebilir. Windows güvenlik duvarı sorarsa yalnız özel ağa izin ver."
+
+
 def _run(ws_dir: Path, meta: dict, *, lan: bool) -> str:
     if not meta.get("service") and not meta.get("web_database") and _has_server_code(ws_dir):
-        note = "\nNot: bu proje türü şimdilik yalnız bu bilgisayardan açılabiliyor." if lan else ""
-        return f"Proje çalışıyor: {project_server.start(ws_dir)}{note}\nKapatmak için: `projeyi durdur`."
+        url = project_server.start(ws_dir, lan=lan)
+        address = project_run.lan_address() if lan else ""
+        shared = _SHARED.format(url=f"http://{address}:{url.rsplit(':', 1)[1]}") + "\n" if address else "Yerel ağ adresi bulunamadı (ağa bağlı değilsin).\n" if lan else ""
+        return f"Proje çalışıyor: {url}\n{shared}Kapatmak için: `projeyi durdur`."
     info = project_run.start(ws_dir, meta, lan=lan)
     lines = [f"**Proje çalışıyor:** {info['url']}"]
     if info["lan_url"]:
-        lines.append(f"**Aynı ağdaki cihazlardan:** {info['lan_url']}\nDikkat: ağdaki herkes erişebilir ve giriş yoksa veriyi değiştirebilir. Windows güvenlik duvarı sorarsa yalnız özel ağa izin ver.")
+        lines.append(_SHARED.format(url=info["lan_url"]))
         lines.append("Kamera ve mikrofon IP adresinden açılmaz (tarayıcılar HTTPS ister); bu bilgisayardaki adresten çalışır.")
     elif lan:
         lines.append("Yerel ağ adresi bulunamadı (ağa bağlı değilsin).")
@@ -194,7 +204,7 @@ def _smoke(ws_dir: Path, meta: dict, _prompt: str) -> str:
 
 _HANDLERS: dict[str, Callable[..., str]] = {
     "ci_add": _ci_add, "ci_run": lambda ws, meta, prompt: ci_flow.run(ws, meta), "ci_status": lambda ws, meta, prompt: ci_flow.status(ws),
-    "smoke": _smoke, "db_status": lambda ws, meta, prompt: project_check.database_report(ws),
+    "deploy": deploy_flow.deploy, "smoke": _smoke, "db_status": lambda ws, meta, prompt: project_check.database_report(ws),
     "sql": lambda ws, meta, prompt: project_check.query(ws, prompt.split(":", 1)[1]),
     "run": lambda ws, meta, prompt: _run(ws, meta, lan=False), "lan": lambda ws, meta, prompt: _run(ws, meta, lan=True),
     "stop": _stop, "logs": _logs, "command": _command, "publish": _publish, "create_repo": _create_repo, "commit": _commit, "auto_on": _auto(True),
@@ -218,6 +228,8 @@ def perform(action: str, prompt: str, history: str) -> str:
 
 
 async def _answer(action: str, prompt: str, history: str) -> AsyncIterator[str]:
+    if action == "deploy" and deploy_flow.target_of(prompt)[0]:
+        yield "Sunucuya bağlanılıyor; proje gönderilip orada kuruluyor (ilk seferde birkaç dakika sürebilir)...\n\n"
     if action == "ci_run":
         yield "Boru hattının adımları çalıştırılıyor...\n\n"
     if action in ("run", "lan", "smoke"):
@@ -249,14 +261,45 @@ async def _events(source: AsyncIterator[dict[str, Any]]) -> AsyncIterator[Any]:
         yield f"{event['message']}\n\n" if event["type"] == "status" else event["content"] if event["type"] == "token" else event
 
 
+def _conversation_key(ws_dir: Path | None, history: str, prompt: str) -> str:
+    """Which conversation a waiting command belongs to: its project, else its opening message."""
+    if ws_dir is not None:
+        return ws_dir.name
+    try:
+        items = json.loads(history or "[]")
+        return "sohbet:" + str(items[0].get("text", ""))[:200] if items else "sohbet:" + prompt[:200]
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return "sohbet:"
+
+
+def _last_answer(history: str) -> str:
+    try:
+        items = json.loads(history or "[]")
+        return next((str(i.get("text", "")) for i in reversed(items) if i.get("role") == "assistant"), "")
+    except (ValueError, TypeError, AttributeError):
+        return ""
+
+
+def _terminal(prompt: str, history: str) -> StreamingResponse | None:
+    ws_dir, _ = _project(history)
+    key = _conversation_key(ws_dir, history, prompt)
+    if not (kind := chat_shell.kind_of(prompt, key, _last_answer(history))):
+        return None
+    if not host_gate.OPERATOR.get():
+        return chat_stream.reply(_say(_OWNER_ONLY), "terminal", "proje")
+    return chat_stream.reply(chat_shell.answer(kind, prompt, key, chat_shell.folder(ws_dir)), "terminal", "proje")
+
+
 def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | None:
     if has_file:
         return None
+    if (terminal := _terminal(prompt, history)) is not None:
+        return terminal
     action = parse(prompt)
     if not action:
         return _plan_reply(prompt, history)
     if action in _TOUCHES_MACHINE and not host_gate.OPERATOR.get():
-        return chat_stream.reply(_say("Bu komut yalnız sunucunun çalıştığı bilgisayardan (ya da yönetici oturumuyla) verilebilir."), "proje-komut", "proje")
+        return chat_stream.reply(_say(_OWNER_ONLY), "proje-komut", "proje")
     return chat_stream.reply(_answer(action, prompt, history), "proje-komut", "proje")
 
 

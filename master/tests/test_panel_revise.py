@@ -104,6 +104,10 @@ def test_the_visible_state_of_a_screen_is_read_in_a_real_browser(tmp_path):
 
 def test_a_page_described_by_what_it_does_is_a_new_page():
     have = ["Üye Listesi", "Gösterge Paneli"]
-    assert panel_revise.new_page_name("ödemesi geciken üyeleri listeleyen bir sayfa ekle", have) == "Geciken Üyeleri"
+    assert panel_revise.new_page_name("ödemesi geciken üyeleri listeleyen bir sayfa ekle", have) == "Geciken Üyeler"
     assert panel_revise.new_page_name("yorumlar sayfası ekle", have) == "Yorumlar"
     assert panel_revise.new_page_name("bir sayfa ekle", have) == "" and panel_revise.new_page_name("bu sayfaya buton ekle", have) == ""
+
+
+def test_the_words_that_describe_a_page_are_not_its_name():
+    assert panel_revise.new_page_name("antrenör ekleme formu olan bir sayfa ekle", ["Üye Listesi"]) == "Antrenör Ekleme"

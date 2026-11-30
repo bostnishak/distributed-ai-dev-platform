@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import service_builder
+import service_database
 import service_kit
 from prompt_loader import load_prompt
 
@@ -23,9 +24,9 @@ def _service_answer(ws_dir: Path, meta: dict, prompt: str) -> str:
     uses = "SQLite (data/app.db)" if service["language"] in ("python", "node") else "data/db.json dosyası"
     lines = [f"Servisin verisi zaten kalıcı: {uses}.", f"Şema dosyaları yazıldı: {', '.join(f'`{w}`' for w in written)}."]
     server = [d for d in dialects if d != "sqlite"]
-    if server == ["postgres"] and service["language"] == "python":
-        service["database"] = "postgres"
-        lines.append("Servis artık PostgreSQL kullanacak; `projeyi çalıştır` yazınca veritabanı da açılır.")
+    if len(server) == 1 and service["language"] == "python":
+        service["database"] = server[0]
+        lines.append(f"Servis artık {service_database.SERVERS[server[0]].label} kullanacak; `projeyi çalıştır` yazınca veritabanı da açılır.")
     elif server:
         lines.append(f"Dikkat: servis kodu {', '.join(server)} sunucusuna bağlanmıyor; şema ve docker-compose.yml hazır.")
     return "\n".join(lines)

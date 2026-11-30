@@ -15,6 +15,8 @@ from typing import Any
 import httpx
 
 import project_run
+import service_database
+import service_run
 
 _SAMPLES = {"string": "deneme", "integer": 3, "number": 4.5, "boolean": True}
 _READ_RE = re.compile(r"^\s*(?:select|with|pragma\s+(?:table_info|integrity_check))\b", re.IGNORECASE)
@@ -114,6 +116,8 @@ def _open(path: Path) -> sqlite3.Connection:
 
 
 def database_report(ws_dir: Path) -> str:
+    if server := service_run.database_of(ws_dir):
+        return service_database.report(project_run.database_container(ws_dir.name), server)
     path = _database(ws_dir)
     if path is None:
         documents = ws_dir / ".data" / "db.json"
@@ -134,11 +138,13 @@ def database_report(ws_dir: Path) -> str:
 
 
 def query(ws_dir: Path, sql: str) -> str:
-    path = _database(ws_dir)
-    if path is None:
-        return "Bu projede henüz bir SQLite veritabanı yok. Önce `projeyi çalıştır` yaz."
+    server, path = service_run.database_of(ws_dir), _database(ws_dir)
+    if not server and path is None:
+        return "Bu projede henüz bir SQL veritabanı yok. Önce `projeyi çalıştır` yaz."
     if not _READ_RE.match(sql) or "auth_" in sql.lower():
         return "Yalnız okuma sorguları (SELECT) çalıştırılır; parola ve oturum tabloları gösterilmez."
+    if server:
+        return service_database.query(project_run.database_container(ws_dir.name), server, sql)
     try:
         with closing(_open(path)) as conn:  # opened read-only: a query cannot change anything
             cursor = conn.execute(sql.strip().rstrip(";"))

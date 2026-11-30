@@ -90,6 +90,28 @@ def _dead(page: Any) -> list[str]:
     return dead
 
 
+def _forms(page: Any, errors: list[str]) -> list[str]:
+    """Fill in and send the screen's forms the way a user would: a page that only opens has proven nothing about them."""
+    from playwright.sync_api import Error
+
+    found: list[str] = []
+    for index in range(2):
+        forms = page.locator("section:not([hidden]) form:visible")
+        if index >= forms.count():
+            break
+        known = len(errors)
+        try:
+            result = forms.nth(index).evaluate(_FILL)
+        except Error:
+            continue  # an earlier submit redrew the screen
+        if raised := errors[known:]:
+            found.append(f"form gönderilince hata çıkıyor: {raised[0][:160]}")
+            del errors[known:]
+        elif result["saves"] and not result["changed"]:
+            found.append("form kaydetmiyor: alanlar doldurulup gönderildi, ne veri ne ekran değişti; gönderilen değerleri db'deki listeye ekle")
+    return found
+
+
 def screen(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
     return _isolated(ws_dir, index, wanted)
 
@@ -119,6 +141,7 @@ def schema(ws_dir: Path) -> str:
     return "\n".join(_isolated(ws_dir, -2))
 
 
+_FILL = load_prompt("panel_fill.js.txt")
 _LOOK = load_prompt("panel_look.js.txt")  # what only the drawn page can tell: code or HTML as text, empty parts
 
 
@@ -165,7 +188,7 @@ def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> 
     if index < 0:
         return _visit(ws_dir, lambda page, _errors: short_lists(page.evaluate(_LISTS)))
 
-    def act(page: Any, _errors: list[str]) -> list[str]:
+    def act(page: Any, errors: list[str]) -> list[str]:
         page.locator("header nav button").nth(index).click()
         page.wait_for_timeout(600)
         text = page.locator("section:not([hidden])").inner_text()
@@ -180,6 +203,7 @@ def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> 
             found.append("ekranda 'undefined', 'NaN' ya da '[object ...]' yazıyor: veri alan adları yanlış")
         if dead := _dead(page):
             found.append(f"basınca hiçbir şey yapmayan düğmeler: {', '.join(dead[:5])}")
+        found += _forms(page, errors)
         return found
 
     others = tuple(f"{ERROR}ekran {n}:" for n in range(12) if n != index)  # the first screen is drawn on load: its error is its own

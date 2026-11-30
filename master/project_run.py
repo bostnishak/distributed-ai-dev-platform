@@ -19,6 +19,7 @@ import httpx
 
 import process_registry
 import process_utils
+import service_database
 import service_run
 from prompt_loader import load_prompt
 
@@ -47,7 +48,7 @@ def docker_ready() -> bool:
 
 def _names(ws_id: str) -> dict[str, str]:
     base = f"cm6453-run-{ws_id.lower()}"
-    return {"app": base, "gate": f"{base}-gate", "db": f"{base}-db", "net": f"{base}-net", "volume": f"{base}-pg"}
+    return {"app": base, "gate": f"{base}-gate", "db": f"{base}-db", "net": f"{base}-net", "volume": f"{base}-data"}
 
 
 def lan_address() -> str:
@@ -74,25 +75,31 @@ def plan(ws_dir: Path, meta: dict) -> tuple[str, str, str]:
     raise ValueError("Bu projede açılacak bir web sayfası ya da servis yok. Komut satırı programlarını `terminalde: python main.py` ile deneyebilirsin.")
 
 
-def _postgres(ws_dir: Path, names: dict[str, str]) -> list[str]:
-    secret = ws_dir / ".data" / "pg_password"
+def _database(ws_dir: Path, names: dict[str, str], kind: str) -> list[str]:
+    secret = ws_dir / ".data" / f"{kind}_password"
     if not secret.is_file():
         secret.write_text(secrets.token_hex(12), encoding="utf-8")
     password = secret.read_text(encoding="utf-8").strip()
+    server = service_database.SERVERS[kind]
     started = _docker("run", "-d", "--name", names["db"], "--label", f"{_LABEL}={ws_dir.name}", "--network", names["net"], "--network-alias", "db",
-                      "--memory", "512m", "-v", f"{names['volume']}:/var/lib/postgresql/data", "-e", f"POSTGRES_PASSWORD={password}",
-                      "-e", "POSTGRES_DB=app", service_run.POSTGRES_IMAGE, timeout_s=180)
+                      "--memory", "768m", "-v", f"{names['volume']}-{kind}:{server.folder}", *service_database.server_options(kind, password),
+                      server.image, timeout_s=240)
     if started.returncode != 0:
-        raise OSError(f"PostgreSQL açılamadı: {started.stderr[-300:]}")
-    return ["-e", f"DATABASE_URL=postgresql://postgres:{password}@db:5432/app", "-e", "PYTHONPATH=/app/.deps"]
+        raise OSError(f"{server.label} açılamadı: {started.stderr[-300:]}")
+    service_database.wait_ready(names["db"], kind)
+    return service_database.app_options(kind, password)
+
+
+def database_container(ws_id: str) -> str:
+    return _names(ws_id)["db"]
 
 
 def _stage(ws_dir: Path, database: str) -> Path:
     stage = Path(tempfile.gettempdir()) / "cm6453_run" / ws_dir.name
     shutil.rmtree(stage, ignore_errors=True)
     shutil.copytree(ws_dir, stage, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*_SKIP))
-    if database == "postgres":
-        service_run.install_driver(stage)
+    if database:
+        service_database.install_driver(stage, database)
     return stage
 
 
@@ -129,7 +136,7 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
     try:
         if _docker("network", "create", "--internal", "--label", label, names["net"]).returncode != 0:
             raise OSError("Docker ağı kurulamadı")
-        extra = _postgres(ws_dir, names) if database == "postgres" else []
+        extra = _database(ws_dir, names, database) if database else []
         app = _docker("run", "-d", "--name", names["app"], "--label", label, "--network", names["net"], "--network-alias", "app", *_LIMITS,
                       "-v", f"{stage.resolve()}:/app", "-v", f"{(ws_dir / '.data').resolve()}:/data", "-w", "/app", "-e", f"PORT={_INSIDE}",
                       "-e", "DATA_DIR=/data", "-e", "HOME=/tmp", *extra, image, "sh", "-c", command, timeout_s=180)

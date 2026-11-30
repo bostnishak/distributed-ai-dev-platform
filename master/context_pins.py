@@ -23,6 +23,19 @@ def from_older_turns(items: list, window: int) -> str:
     return f"KULLANICININ BU SOHBETİN BAŞINDA SÖYLEDİKLERİ (aynen geçerli, sorulursa bunlardan yanıtla):\n{rules}" if rules else ""
 
 
+def journal(items: list, window: int, budget: int = 8000) -> str:
+    """Every earlier request of this conversation, in order and shortened to fit ('' while all turns are still in the window)."""
+    older = [" ".join(str(i.get("text", "")).split()) for i in items[:-window] if isinstance(i, dict) and i.get("role") == "user"]
+    asked = [text for text in older if text]
+    if not asked:
+        return ""
+    width = max(40, min(200, budget // len(asked) - 8))
+    lines = [f"{number}. {text[:width]}" for number, text in enumerate(asked, 1)]
+    if sum(map(len, lines)) > budget:  # far too many for one page: the beginning and the latest ones
+        lines = [*lines[:10], "...", *lines[-(budget // (width + 8) - 11) :]]
+    return "BU SOHBETTE DAHA ÖNCE SIRAYLA İSTENENLER (hepsi bu sohbetin parçası; sorulursa bunlardan yanıtla):\n" + "\n".join(lines)
+
+
 def pinned(messages: list[dict[str, str]], budget: int = 3000) -> str:
     """Constraint sentences of the user's messages, newest wording first when the budget is short."""
     found: list[str] = []

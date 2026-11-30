@@ -64,3 +64,9 @@ def test_the_cause_is_the_column_the_request_names():
     assert data_report.named_causes("reklamın satışa etkisini bul", columns) == ["reklam_gideri"]
     assert data_report.named_causes("sicaklikin etkisi ne", columns) == ["sicaklik"]
     assert data_report.named_causes("veriyi analiz et", columns) == []
+
+
+def test_a_rounded_measurement_is_accepted_and_an_invented_number_is_not():
+    facts = "Toplam %53,13 artış; Kampus %69,77; ciro 86.284"
+    assert data_report.grounded("Satış %53 arttı, Kampus %69,8; ciro 86.284.", facts)
+    assert not data_report.grounded("Satış %61 arttı.", facts) and not data_report.grounded("ciro 90.000 oldu", facts)

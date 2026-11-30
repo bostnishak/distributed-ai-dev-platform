@@ -12,8 +12,10 @@ from pathlib import Path
 
 import github_flow
 import process_utils
+import service_database
 import service_run
 from prompt_loader import load_prompt
+from workspace_builder_ops import META_FILENAME
 
 _PYTHON_APP = "python:3.12-slim"
 
@@ -22,7 +24,8 @@ def plan(ws_dir: Path, meta: dict) -> dict[str, str]:
     """{"image","build","start","test","kind"} of the project; ValueError when there is nothing to pipeline."""
     if service := meta.get("service"):
         language = service_run.LANGUAGES[service["language"]]
-        return {"kind": "service", "image": language.image, "build": language.build, "start": language.start, "test": "python test_api.py http://127.0.0.1:8080"}
+        return {"kind": "service", "image": language.image, "build": language.build, "start": language.start, "test": "python test_api.py http://127.0.0.1:8080",
+                "database": str(service.get("database") or "")}
     if meta.get("file_app"):
         return {"kind": "fileapp", "image": _PYTHON_APP, "build": "pip install -r requirements.txt", "start": "uvicorn app:app --host 0.0.0.0 --port 8080",
                 "test": f"python check.py {meta['file_app']}"}
@@ -39,6 +42,8 @@ def dockerfile(steps: dict[str, str]) -> str:
     if steps["kind"] == "static":
         return "FROM nginx:1.27-alpine\nCOPY . /usr/share/nginx/html\nEXPOSE 80\n"
     run = "pip install --no-cache-dir -r requirements.txt" if steps["kind"] == "fileapp" else steps["build"]
+    if database := steps.get("database"):
+        run = f"pip install --no-cache-dir '{service_database.SERVERS[database].driver}' && {run}"
     quoted = steps["start"].replace('"', '\\"')
     return f'FROM {steps["image"]}\nWORKDIR /app\nCOPY . .\nRUN {run}\nENV PORT=8080 DATA_DIR=/data\nVOLUME ["/data"]\nEXPOSE 8080\nCMD ["sh", "-c", "{quoted}"]\n'
 
@@ -50,6 +55,13 @@ def compose(steps: dict[str, str]) -> str:
     return f'services:\n  app:\n    build: .\n    ports: ["127.0.0.1:8080:{inside}"]\n{data}    restart: unless-stopped\n{tail}'
 
 
+def _database_step(kind: str) -> str:
+    """The database server the workflow starts before the service; its password exists only for that run."""
+    server = service_database.SERVERS[kind]
+    options = " ".join(f'-e "{option}"' for option in service_database.server_options(kind, "$DB_PASSWORD")[1::2])
+    return load_prompt("ci_database.yml").replace("__OPTIONS__", options).replace("__IMAGE__", server.image).replace("__PING__", server.ping)
+
+
 def workflow(steps: dict[str, str]) -> str:
     quoted = f"{steps['build']} && {steps['test']}".replace("'", '"')
     if steps["kind"] == "static":
@@ -58,14 +70,17 @@ def workflow(steps: dict[str, str]) -> str:
         test = load_prompt("ci_test_build.yml") + load_prompt("ci_test_fileapp.yml").replace("__COMMAND__", steps["test"])
     else:
         name, command = ("Davranış testleri", steps["test"]) if steps["kind"] == "service" else ("Sağlık denetimi", "curl -fs http://127.0.0.1:8080/health")
-        test = load_prompt("ci_test_build.yml") + load_prompt("ci_test_server.yml").replace("__NAME__", name).replace("__COMMAND__", command)
+        server = load_prompt("ci_test_server.yml").replace("__NAME__", name).replace("__COMMAND__", command)
+        database = steps.get("database") or ""
+        test = load_prompt("ci_test_build.yml") + (_database_step(database) if database else "")
+        test += server.replace("__OPTIONS__", ' --network appnet -e "DATABASE_URL=' + service_database.url(database, "$DB_PASSWORD") + '"' if database else "")
     return load_prompt("ci_workflow.yml").replace("__TEST__", test)
 
 
 def write(ws_dir: Path, meta: dict) -> str:
     steps = plan(ws_dir, meta)
     (ws_dir / "Dockerfile").write_text(dockerfile(steps), encoding="utf-8")
-    (ws_dir / ".dockerignore").write_text(".git\n.data\n.history\ndata\n.workspace_meta.json\n.env\n", encoding="utf-8")
+    (ws_dir / ".dockerignore").write_text(f".git\n.data\n.history\ndata\n{META_FILENAME}\n.env\n", encoding="utf-8")
     if not (ws_dir / "docker-compose.yml").is_file():
         (ws_dir / "docker-compose.yml").write_text(compose(steps), encoding="utf-8")
     folder = ws_dir / ".github" / "workflows"
@@ -73,7 +88,7 @@ def write(ws_dir: Path, meta: dict) -> str:
     (folder / "ci.yml").write_text(workflow(steps), encoding="utf-8")
     return ("**CI/CD dosyaları yazıldı:** `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `.github/workflows/ci.yml`.\n"
             "- Her gönderimde: derle, çalıştır, test et.\n- `main` dalında testler geçerse imaj GitHub kayıt deposuna (ghcr.io) gönderilir; ek anahtar gerekmez.\n"
-            "- Kendi sunucuna otomatik dağıtım için sunucu bilgisi ve anahtarı gerekir; onu ben koymam.\n\n`pipeline çalıştır` yazarsan aynı adımları bu bilgisayarda koşarım.")
+            "- Kendi sunucuna kurmak için: `sunucuya dağıt: kullanici@sunucu` (SSH anahtarın tanımlı olmalı).\n\n`pipeline çalıştır` yazarsan aynı adımları bu bilgisayarda koşarım.")
 
 
 def _docker(*args: str, timeout_s: float = 600) -> process_utils.ProcessResult:

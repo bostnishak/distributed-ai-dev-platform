@@ -106,20 +106,24 @@ def _command(ws_dir: Path, entry: Path) -> list[str]:
 
 
 @contextlib.contextmanager
-def serve(ws_dir: Path) -> Iterator[LiveServer]:
-    """The running server of a copy of the project; removed afterwards, the project itself is never written to."""
+def serve(ws_dir: Path, *, lan: bool = False) -> Iterator[LiveServer]:
+    """The running server of a copy of the project; removed afterwards, the project itself is never written to.
+
+    The port is on 127.0.0.1 unless the user asked to open the project to the local network.
+    """
     entry = workspace_smoke._find_entry(ws_dir)
     if entry is None:
         raise ValueError("çalıştırılacak bir sunucu giriş noktası yok")
     command = _command(ws_dir, entry)
     packages = sorted({*workspace_requirements.declared_packages(ws_dir), "uvicorn", "fastapi"} if "uvicorn" in command else {*workspace_requirements.declared_packages(ws_dir), "flask"})
     port = process_registry.lease_port()
+    bind = "0.0.0.0" if lan else "127.0.0.1"  # noqa: S104, RUF100  # every address only when the user asks for it
     name = f"cm6453-live-{uuid.uuid4().hex[:8]}"
     stage = Path(tempfile.mkdtemp(prefix="cm6453_live_"))
     try:
         workspace_docker._stage(ws_dir, packages, stage)
         args = ["run", "-d", "--name", name, "--user", runner.SANDBOX_UID_GID, "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-                "--memory", "512m", "--cpus", "1", "--pids-limit", "128", "-p", f"127.0.0.1:{port}:{_INSIDE}", "-v", f"{stage.resolve()}:/sandbox", "-w", "/sandbox",
+                "--memory", "512m", "--cpus", "1", "--pids-limit", "128", "-p", f"{bind}:{port}:{_INSIDE}", "-v", f"{stage.resolve()}:/sandbox", "-w", "/sandbox",
                 "-e", "PYTHONPATH=/sandbox/.deps:/sandbox", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "HOME=/tmp", runner.SANDBOX_IMAGE, *command]
         started = _docker(*args, timeout_s=120)
         if started.returncode != 0:

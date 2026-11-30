@@ -285,7 +285,7 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
         events = file_app.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif panel_builder.parse(prompt):
         events = panel_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
-    elif project_type in ("auto", "web", "fullstack") and service_builder.wants_service(prompt):
+    elif project_type != "cli" and service_builder.wants_service(prompt):
         events = service_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif project_type in ("auto", "web") and panel_plan.wants_pages(prompt):
         events = _planned(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))

@@ -19,6 +19,7 @@ from typing import Any
 
 import emoji_policy
 import json_repair
+import service_database
 import service_kit
 import service_run
 from prompt_loader import load_prompt
@@ -28,7 +29,7 @@ _RULE_ATTEMPTS = 3
 _PAYMENT_RE = re.compile(r"ödeme|odeme|payment|tahsilat|checkout|sanal pos", re.IGNORECASE)
 _BACKEND_RE = re.compile(r"back[\s-]?end|\bap[iı](?:\b|['\u2019]?(?:s[iı]|ler))|\bservis\w*|\bsunucu\w*|mikroservis|microservice|altyapı\w*|altyapi\w*|\brest\b|\bendpoint|veri ?tabanı\w*|veritabani\w*|\bdatabase\b|\bsqlite\b|\bpostgres\w*|\bmysql\b")
 _WISH_RE = re.compile(r"istiyorum|isterim|lazım|gerekiyor|\byap\w*|hazırla\w*|oluştur\w*|\bkur\w*|tasarla\w*|geliştir\w*|\bkodla\w*|\byaz\w*")
-_NOT_RE = re.compile(r"nedir|nasıl|açıkla|hakkında|sitesi|web ?site|arayüz|frontend|\bpanel|ekran|sayfa|pdf|word|excel|sunum|düzelt|güncelle|değiştir|servis saati|servis aracı")
+_NOT_RE = re.compile(r"nedir|nasıl|açıkla|hakkında|sitesi|web ?site|arayüz|frontend|\bpanel|ekran|sayfa|pdf|word|excel|sunum|düzelt|güncelle|değiştir|servis saati|servis aracı|masaüstü|masaustu|tkinter|pygame|\.exe\b|\boyun|komut satır|\bcli\b")
 _SIGN_IN_RE = re.compile(r"kullanıcı girişi|giriş yap|üyelik|üye ol|\blogin\b|\bregister\b|kimlik doğrulama|şifre|parola|\bauth|\bjwt\b|oturum", re.IGNORECASE)
 _RULE_RE = re.compile(r"olamaz|olmasın|düşmesin|çakış|\ben fazla|\ben az|büyük olmalı|küçük olmalı|izin verme|engelle|\bkural|negatif|benzersiz|tekrar edemez|geçemez|aşamaz|aşmasın", re.IGNORECASE)
 _DIALECTS = (("postgres", r"postgres\w*|\bpsql\b"), ("mysql", r"\bmysql\b|mariadb"), ("sqlite", r"sqlite|veri ?tabanı|veritaban|database|\bsql\b"))
@@ -172,7 +173,7 @@ def _notes(prompt: str, contract: Contract, language: service_run.Language) -> l
 
 def _database_note(dialects: list[str], language: str) -> str:
     server = [d for d in dialects if d != "sqlite"]
-    if not server or (server == ["postgres"] and language == "python"):
+    if not server or (len(server) == 1 and language == "python"):
         return ""
     return f"Not: {', '.join(server)} için şema ve docker-compose.yml yazıldı; servisin kendisi {_STORED.get(language, 'dosya deposu')} kullanıyor."
 
@@ -195,7 +196,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     ws_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC).isoformat()
     dialects = dialects_of(prompt)
-    database = "postgres" if "postgres" in dialects and language.key == "python" else ""
+    database = next((d for d in dialects if d in service_database.SERVERS), "") if language.key == "python" else ""
     meta = {"id": ws_id, "name": contract.title, "project_type": "fullstack", "description": prompt[:180], "entry_point": language.source,
             "requested_dirs": [], "model": model, "prompt": prompt, "created_at": now, "updated_at": now,
             "service": {"language": language.key, "kind": contract.kind, "database": database}}

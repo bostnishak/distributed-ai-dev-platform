@@ -1,0 +1,164 @@
+"""Terminal and Git work on this computer, when its owner asks for it in the chat.
+
+Three rules. The command that runs is the one shown to the user: what the model proposes waits for a "evet" unless it
+only reads. What the user types themself runs at once unless it can destroy something. Some commands never run here
+(wiping disks, reading credentials, downloading a script into a shell), whoever wrote them.
+
+Only the computer's owner reaches this (host_gate, checked by the caller).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import security_scan
+from prompt_loader import load_prompt
+
+_TIMEOUT_S = 180
+_SHOWN = 4000
+_WAIT_S = 900
+_MAX_COMMANDS = 6
+_SECRET_ENV = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", re.IGNORECASE)
+_READS = re.compile(
+    r"^(?:git (?:status|log|diff|show|shortlog|blame|remote -v$|branch(?: -a| -v| -vv| --list)?$|tag$|stash list$)"
+    r"|gh (?:run (?:list|view)|pr (?:list|view|status|checks)|repo view|issue list)"
+    r"|docker (?:ps|images|version|compose ps)|(?:python|node|npm|git|docker|gh) (?:--version|-v)$|dir|ls|pwd|tree)(?:\s|$)",
+    re.IGNORECASE,
+)
+_CHAINING = re.compile(r"[;&|<>`]|\$\(|\n|--output")
+_RISKY = re.compile(
+    r"reset\s+--hard|push\b.*(?:\s--force|\s-f\b|\s--delete|\s--mirror|\s:)|clean\s+-\w*f|branch\s+-D|filter-branch|filter-repo|rebase|checkout\s+(?:--|\.)|\brestore\b"
+    r"|\b(?:rm|rmdir|rd|del|erase|remove-item|ri|clear-content|drop|truncate|kill|taskkill|stop-process)\b|\bprune\b|\bdown\b.*-v|repo\s+delete|stash\s+(?:drop|clear)",
+    re.IGNORECASE,
+)
+_NEVER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(pattern, re.IGNORECASE), why) for pattern, why in (
+    (r"\b(?:format(?:-volume)?\s+[a-z]:|mkfs|diskpart|bcdedit|cipher\s+/w|clear-disk|shutdown|restart-computer|stop-computer)", "diski ya da bilgisayarı etkiliyor"),
+    (r"\b(?:rm|rmdir|rd|del|remove-item|ri)\b[^\n]*(?:\s[a-z]:[\\/]?\*?(?=\s|$|\")|\s/\*?(?=\s|$)|\$home\b|\$env:userprofile|%userprofile%|\s~[\\/]?(?=\s|$))", "bütün bir sürücüyü ya da kullanıcı klasörünü siliyor"),
+    (r"gh\s+auth\s+(?:token|login|logout|refresh)|git\s+credential|\bcmdkey\b|vaultcmd|[\\/]\.ssh[\\/]|\bid_(?:rsa|ed25519)\b", "parola ya da anahtarlara dokunuyor"),
+    (r"\b(?:iex|invoke-expression)\b|-e(?:nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{20,}|\b(?:curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)\b[^\n]*\|\s*(?:sh|bash|powershell|pwsh|python|cmd)\b",
+     "indirileni ya da gizlenmiş bir kodu doğrudan çalıştırıyor"),
+    (r"set-mppreference|add-mppreference|netsh\s+advfirewall|set-netfirewall|set-executionpolicy|\bnet\s+(?:user|localgroup)\b|\breg\s+(?:add|delete)\b|\bschtasks\b|\btakeown\b|\bicacls\b",
+     "güvenlik ya da sistem ayarlarını değiştiriyor"),
+))
+
+_pending: dict[str, tuple[float, list[str]]] = {}
+
+
+def refusal(command: str) -> str:
+    """Why this command never runs here, or ""."""
+    return next((why for pattern, why in _NEVER if pattern.search(command)), "")
+
+
+def only_reads(command: str) -> bool:
+    return bool(_READS.match(command.strip())) and not _CHAINING.search(command)
+
+
+def _environment(cwd: Path) -> dict[str, str]:
+    """The platform's own keys stay here; Git cannot climb out of the folder into another repository."""
+    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GH_PROMPT_DISABLED="1", GIT_CEILING_DIRECTORIES=str(cwd.parent), GIT_PAGER="cat", PAGER="cat",
+               GIT_EDITOR="true", PYTHONIOENCODING="utf-8")
+    return env
+
+
+def run(command: str, cwd: Path) -> str:
+    """One command in the folder, in PowerShell on Windows and sh elsewhere; the chat shows exactly what ran."""
+    if why := refusal(command):
+        return f"✗ `{command}` — **çalıştırmadım**: {why}. Gerekiyorsa kendi terminalinde sen çalıştır."
+    if os.name == "nt":
+        args = [shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $PSDefaultParameterValues['Out-File:Encoding']='utf8'; " + command + "; if (-not $?) { exit 1 }"]
+    else:
+        args = ["/bin/sh", "-c", command]
+    try:
+        done = subprocess.run(args, cwd=cwd, env=_environment(cwd), stdin=subprocess.DEVNULL, capture_output=True, timeout=_TIMEOUT_S, check=False)  # noqa: S603, RUF100  # the owner's own command, shown to them
+    except subprocess.TimeoutExpired:
+        return f"✗ `{command}` — {_TIMEOUT_S} sn içinde bitmedi, durdurdum."
+    output = security_scan.redact((done.stdout + done.stderr).decode("utf-8", errors="replace").strip())
+    if len(output) > _SHOWN:
+        output = "...\n" + output[-_SHOWN:]
+    return f"{'✓' if done.returncode == 0 else '✗'} `{command}` (çıkış kodu {done.returncode})\n```\n{output or '(çıktı yok)'}\n```"
+
+
+def run_all(commands: list[str], cwd: Path) -> str:
+    """In order; the first failure stops the rest."""
+    replies = []
+    for number, command in enumerate(commands):
+        replies.append(run(command, cwd))
+        if replies[-1].startswith("✗") and (left := commands[number + 1 :]):
+            replies.append("Önceki komut başarısız olduğu için şunları çalıştırmadım: " + ", ".join(f"`{c}`" for c in left))
+            break
+    return "\n\n".join(replies)
+
+
+def _ask(key: str, commands: list[str], cwd: Path, note: str) -> str:
+    _pending[key] = (time.time(), commands)
+    listing = "\n".join(commands)
+    warning = "\n**Dikkat:** bunlardan biri bir şeyleri silebilir ya da geri alınamaz." if any(_RISKY.search(c) for c in commands) else ""
+    return f"{note}Şu klasörde: `{cwd}`\n```\n{listing}\n```{warning}\nÇalıştırmamı istiyorsan **evet**, istemiyorsan **vazgeç** yaz."
+
+
+def typed(key: str, command: str, cwd: Path) -> str:
+    """A command the user wrote: it runs unless it is destructive, which is asked about first."""
+    if refusal(command):
+        return run(command, cwd)
+    if _RISKY.search(command) and not only_reads(command):
+        return _ask(key, [command], cwd, "")
+    return run(command, cwd)
+
+
+_COMMAND_WORD = re.compile(r"^(?:git|gh|docker|python|py|pip|npm|npx|node|cargo|go|dotnet|javac?|mvn|echo|mkdir|cp|mv|rm|cd|dir|ls|cat|type|copy|move|del|tar|curl|ssh|[A-Z][a-z]+-[A-Za-z]+)(?:\s|$)")
+
+
+def parse_plan(raw: str) -> list[str]:
+    """The commands of the model's answer: the lines of its code block, or a bare answer made of commands only."""
+    block = re.search(r"```[a-zA-Z]*\s*\n(.*?)```", raw, re.DOTALL)
+    lines = [line.strip() for line in (block.group(1) if block else raw).splitlines()]
+    lines = [line for line in lines if line and not line.startswith("#")]
+    if not block and not all(_COMMAND_WORD.match(line) for line in lines):
+        return []  # prose, not commands
+    return lines[:_MAX_COMMANDS]
+
+
+def _branches(cwd: Path) -> str:
+    """"şu anki: x; hepsi: x, y" so the model names real branches."""
+    git = shutil.which("git")
+    if not git or not (cwd / ".git").is_dir():
+        return "yok (önce `git init -b main`)"
+    done = subprocess.run([git, "branch", "--format=%(HEAD)%(refname:short)"], cwd=cwd, env=_environment(cwd), capture_output=True, text=True, encoding="utf-8", timeout=20, check=False)  # noqa: S603, RUF100  # fixed command
+    names = done.stdout.split()
+    current = next((n[1:] for n in names if n.startswith("*")), "")
+    return f"var; şu anki dal: {current or 'henüz yok'}; dallar: {', '.join(n.lstrip('*') for n in names) or 'henüz yok'}"
+
+
+def instruction(cwd: Path) -> str:
+    names = ", ".join(sorted(p.name for p in cwd.iterdir() if not p.name.startswith(".workspace"))[:60]) or "(boş)"
+    shell = "Windows PowerShell 5.1 (&& kullanma)" if os.name == "nt" else "sh"
+    return load_prompt("shell_plan.txt").replace("__SHELL__", shell).replace("__FILES__", names).replace("__GIT__", _branches(cwd))
+
+
+def propose(key: str, raw: str, cwd: Path) -> str:
+    """The model's commands: read-only ones run, anything else waits for the user's yes."""
+    commands = parse_plan(raw)
+    if not commands:
+        return "Bunu komutlara çeviremedim. Ne yapılacağını biraz daha açık yaz ya da komutu kendin ver: `komut çalıştır: git status`."
+    if blocked := [f"`{c}` ({why})" for c in commands if (why := refusal(c))]:
+        return "**Çalıştırmayacağım:** " + ", ".join(blocked) + "."
+    if all(only_reads(c) for c in commands):
+        return run_all(commands, cwd)
+    return _ask(key, commands, cwd, "Bunun için şu komutları öneriyorum. ")
+
+
+def waiting(key: str) -> bool:
+    entry = _pending.get(key)
+    return entry is not None and time.time() - entry[0] < _WAIT_S
+
+
+def answer(key: str, cwd: Path, *, yes: bool) -> str:
+    _, commands = _pending.pop(key)
+    return run_all(commands, cwd) if yes else "Vazgeçtim, hiçbir komut çalışmadı."

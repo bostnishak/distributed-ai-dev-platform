@@ -14,8 +14,9 @@ from pathlib import Path
 import process_utils
 import security_scan
 from prompt_loader import load_prompt
+from workspace_builder_ops import META_FILENAME
 
-_IGNORE = ("data/", ".data/", ".history/", ".env", "__pycache__/", "node_modules/", "bin/", "obj/", "dist/", "build/", ".workspace_meta.json", ".deps/")
+_IGNORE = ("data/", ".data/", ".history/", ".env", "__pycache__/", "node_modules/", "bin/", "obj/", "dist/", "build/", META_FILENAME, ".deps/")
 _URL_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+|git@github\.com:[\w.-]+/[\w.-]+")
 
 
@@ -62,6 +63,7 @@ def _prepare(ws_dir: Path) -> str:
     missing = [entry for entry in _IGNORE if entry not in lines]
     if missing:
         ignore.write_text("\n".join([*lines, *missing]) + "\n", encoding="utf-8")
+    _git(ws_dir, "rm", "--cached", "--quiet", "--ignore-unmatch", META_FILENAME)  # the platform's own notes never go to the project's history
     shared_name = _run("git", ["config", "--global", "user.name"], timeout_s=15).stdout.strip()
     if shared_name:  # earlier studio snapshots set a placeholder author; the user's own identity is used instead
         for key in ("user.name", "user.email"):

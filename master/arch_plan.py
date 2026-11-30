@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import emoji_policy
 import json_repair
 import panel_plan
 import wiki_ground
@@ -119,6 +120,8 @@ async def stream(request: str, ws_dir: Path | None = None, change: str = "") -> 
     meta["plan_only"] = True
     meta["updated_at"] = now
     text = document(request, data, sources)
+    if not emoji_policy.wanted(request + " " + change):
+        text = emoji_policy.clean(text)
     (ws_dir / "ARCHITECTURE.md").write_text(text, encoding="utf-8")
     (ws_dir / "plan.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     wb.save_workspace_meta(ws_dir, meta)

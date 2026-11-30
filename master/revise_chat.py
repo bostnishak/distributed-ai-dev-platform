@@ -27,7 +27,6 @@ import service_revise
 import spec_contract
 import tier0_edit
 
-_RECENT_TURNS = 40  # as many turns as the page sends: command replies carry no project, the one before them still counts
 _MAX_CHARS = 1500
 _CHANGE_RE = re.compile(
     r"\b(?:düzelt\w*|duzelt\w*|değiştir\w*|degistir\w*|geliştir\w*|gelistir\w*|güncelle\w*|guncelle\w*|düzenle\w*|duzenle\w*|"
@@ -53,12 +52,12 @@ def is_revision(prompt: str) -> bool:
 
 
 def last_workspace_id(history: str) -> str:
-    """Id of the project shown in one of the latest replies of this conversation."""
+    """Id of the project last shown in this conversation, however many messages ago."""
     try:
         items = json.loads(history or "[]")
     except (json.JSONDecodeError, TypeError):
         return ""
-    for item in reversed(items[-_RECENT_TURNS:] if isinstance(items, list) else []):
+    for item in reversed(items if isinstance(items, list) else []):
         box: Any = item.get("workspace") if isinstance(item, dict) else None
         if isinstance(box, dict):
             meta = box.get("workspace") if isinstance(box.get("workspace"), dict) else box

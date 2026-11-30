@@ -34,6 +34,7 @@ _ELSEWHERE_RE = re.compile(r"nedir|ne demek|nasıl yapılır|açıkla|yeni (?:bi
 _NEW_PAGE_RE = re.compile(r"((?:[^\W\d_]{2,}\s+){1,5})(?:sayfa(?:sı)?|sekme(?:si)?|ekran(?:ı)?)\s+(?:da\s+|de\s+)?(?:ekle|olsun|koy|yap|lazım|aç)")
 _DOES_RE = re.compile(r"(?:yen|yan|eren|iren|sunan|tutan)$")  # "listeleyen", "gösteren": what the page does, not its name
 _NOT_A_NAME = {"bir", "yeni", "ayrı", "bir de", "de yeni", "bir yeni", "şu", "bu", "de", "da", "ayrıca", "ek", "mevcut", "lütfen", "bana"}
+_NOT_PART = {"olan", "bulunan", "içeren", "icin", "için", "formu", "formlu", "listesi olan"}  # how the page is described, not what it is called
 _COLOR_WORDS = {"mavi": "#2563eb", "lacivert": "#1e3a8a", "yeşil": "#16a34a", "kırmızı": "#dc2626", "turuncu": "#ea580c", "mor": "#7c3aed", "pembe": "#db2777",
                 "sarı": "#eab308", "turkuaz": "#0d9488", "gri": "#475569", "siyah": "#111827", "bordo": "#9f1239", "kahverengi": "#92400e"}
 _DARK = ("#0f172a", "#1e293b")
@@ -77,8 +78,11 @@ def new_page_name(prompt: str, existing: list[str]) -> str:
     if not found:
         return ""
     words = [w for w in found.group(1).split() if w not in _NOT_A_NAME]
-    while words and _DOES_RE.search(words[-1]):
+    does = bool(words) and bool(_DOES_RE.search(words[-1]))
+    while words and (_DOES_RE.search(words[-1]) or words[-1] in _NOT_PART):
         words.pop()
+    if does and words and words[-1].endswith(("leri", "ları")):  # "üyeleri listeleyen": the object's suffix is not part of the name
+        words[-1] = words[-1][:-1]
     name = " ".join(words[-2:]).title()
     return "" if not name or any(_low(name) in _low(e) or _low(e) in _low(name) for e in existing) else name
 
@@ -172,6 +176,7 @@ async def stream(ws_id: str, prompt: str) -> AsyncIterator[dict[str, Any]]:
         yield {"type": "done", "applied": False, "lines": ["Bu projenin sayfa planı okunamadı; değişiklik yapılmadı."], "workspace": meta, "tree": wb.build_file_tree(ws_dir)}
         return
     wb.create_snapshot(ws_dir, "Değişiklikten önce")
+    (ws_dir / "js" / "ui.js").write_text(load_prompt("panel_ui.js.txt") + "\n", encoding="utf-8")  # the platform's own helpers, as they are now
     model = await wb.pick_coder_model(panel_builder.MODEL)
     system = load_prompt("panel_system.txt")
 

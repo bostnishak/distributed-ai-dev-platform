@@ -147,7 +147,8 @@
         search ? h('input', { type: 'search', placeholder: 'Ara...', value: view.query, onInput: e => { view.query = e.target.value.toLocaleLowerCase('tr'); fill(); } }) : null,
         h('div', { class: 'scroll' }, h('table', null, h('thead', null, head), body)));
     },
-    form(fields, submitLabel, onSubmit) {
+    form(fields, submitLabel, ...rest) {
+      const onSubmit = rest.find(item => typeof item === 'function') || (() => 'Bu formun kaydetme işlevi yazılmamış');  // models also pass the initial values
       const inputs = fields.map(f => f.options
         ? h('select', { name: f.name }, f.options.map(option))
         : h('input', { name: f.name, type: f.type || 'text', placeholder: f.label, required: f.required !== false }));

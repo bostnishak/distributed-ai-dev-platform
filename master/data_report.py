@@ -208,10 +208,25 @@ def named_causes(prompt: str, columns: list[str]) -> list[str]:
     return [c for c in columns if stem and c.lower().startswith(stem)]
 
 
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _value(number: str) -> tuple[float, int]:
+    """(value, decimals) of a number written the Turkish way: 53.602 is a whole number, 53,13 has two decimals."""
+    whole, _, decimals = number.replace(".", "").partition(",")
+    return float(f"{whole}.{decimals.replace(',', '') or '0'}"), len(decimals)
+
+
 def grounded(text: str, facts: str) -> bool:
-    """Every number in the interpretation appears in the measurements."""
-    known = set(re.findall(r"\d+(?:[.,]\d+)*", facts)) | {str(n) for n in range(13)} | {"0,05", "0,001"}  # list numbers, months, the usual thresholds
-    return all(n in known for n in re.findall(r"\d+(?:[.,]\d+)*", re.sub(r"(?m)^\s*\d\.\s", "", text)))
+    """Every number in the interpretation is one of the measurements, as written or with fewer decimals (53,13 -> 53)."""
+    known = set(_NUMBER_RE.findall(facts)) | {str(n) for n in range(13)} | {"0,05", "0,001"}  # list numbers, months, the usual thresholds
+    values = [_value(n)[0] for n in known]
+
+    def measured(number: str) -> bool:
+        value, decimals = _value(number)
+        return number in known or any(abs(value - exact) < 10.0**-decimals for exact in values if abs(exact) >= 20)
+
+    return all(measured(n) for n in _NUMBER_RE.findall(re.sub(r"(?m)^\s*\d\.\s", "", text)))
 
 
 async def _answer(text: str, prompt: str) -> AsyncIterator[str]:
@@ -226,7 +241,7 @@ async def _answer(text: str, prompt: str) -> AsyncIterator[str]:
         ask = f"Kullanıcının isteği: {prompt}\n\nÖlçülen bulgular:\n{facts}"
         note = ""
         for _attempt in range(2):
-            note = (await wb._ollama_generate(model, load_prompt("data_conclusion.txt"), ask, num_predict=700, temperature=0.1)).strip()
+            note = (await wb._ollama_generate(model, load_prompt("data_conclusion.txt"), ask, num_predict=1000, temperature=0.1)).strip()
             if note and grounded(note, facts):
                 break
             note = ""
