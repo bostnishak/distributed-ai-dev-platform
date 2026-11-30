@@ -1,0 +1,130 @@
+// CRUD rules for the resources in resources.json. Records are kept in data/db.json and survive restarts.
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class Handler {
+    private static final Map<String, Map<String, Object>> FIELDS = loadResources();
+    private static final Map<String, List<Map<String, Object>>> TABLES = loadData();
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Map<String, Object>> loadResources() {
+        try {
+            var found = new LinkedHashMap<String, Map<String, Object>>();
+            for (Object item : (List<Object>) Json.parse(Files.readString(Path.of("resources.json")))) {
+                var resource = (Map<String, Object>) item;
+                found.put((String) resource.get("name"), (Map<String, Object>) resource.get("fields"));
+            }
+            return found;
+        } catch (IOException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static Path dataFile() {
+        String folder = System.getenv("DATA_DIR");
+        Path path = Path.of(folder == null ? "data" : folder);
+        try {
+            Files.createDirectories(path);
+        } catch (IOException error) {
+            throw new IllegalStateException(error);
+        }
+        return path.resolve("db.json");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, List<Map<String, Object>>> loadData() {
+        var found = new LinkedHashMap<String, List<Map<String, Object>>>();
+        try {
+            if (Files.exists(dataFile())) {
+                ((Map<String, Object>) Json.parse(Files.readString(dataFile()))).forEach((name, rows) -> found.put(name, new ArrayList<>((List<Map<String, Object>>) rows)));
+            }
+        } catch (IOException | IllegalArgumentException error) {
+            System.err.println("veri okunamadı: " + error.getMessage());
+        }
+        return found;
+    }
+
+    private static void save() throws IOException {
+        Path temporary = Path.of(dataFile() + ".tmp");
+        Files.writeString(temporary, Json.write(TABLES));
+        Files.move(temporary, dataFile(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static boolean fits(Object value, Object kind) {
+        if ("string".equals(kind)) return value instanceof String;
+        if ("boolean".equals(kind)) return value instanceof Boolean;
+        if ("integer".equals(kind)) return value instanceof Long;
+        return value instanceof Long || value instanceof Double;
+    }
+
+    private static Result fail(int status, String message) {
+        return new Result(status, Map.of("error", message));
+    }
+
+    /** The accepted record, or null after putting the reason into problem[0]. */
+    private static Map<String, Object> read(byte[] raw, Map<String, Object> wanted, String[] problem) {
+        Object data;
+        try {
+            data = Json.parse(new String(raw, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (RuntimeException error) {
+            data = null;
+        }
+        if (!(data instanceof Map<?, ?> map)) {
+            problem[0] = "gövde geçerli bir JSON nesnesi olmalı";
+            return null;
+        }
+        var found = new LinkedHashMap<String, Object>();
+        for (var field : wanted.entrySet()) {
+            if (!map.containsKey(field.getKey()) || !fits(map.get(field.getKey()), field.getValue())) {
+                problem[0] = "'" + field.getKey() + "' alanı zorunlu ve türü " + field.getValue() + " olmalı";
+                return null;
+            }
+            found.put(field.getKey(), map.get(field.getKey()));
+        }
+        return found;
+    }
+
+    static Result handle(String method, String[] parts, Map<String, String> headers, byte[] raw) throws Exception {
+        if (method.equals("GET") && parts.length == 1 && parts[0].equals("health")) return new Result(200, Map.of("status", "ok"));
+        if (parts.length < 1 || parts.length > 2 || !FIELDS.containsKey(parts[0])) return fail(404, "bulunamadı");
+        var rows = TABLES.computeIfAbsent(parts[0], name -> new ArrayList<>());
+        var problem = new String[1];
+        if (parts.length == 1) {
+            if (method.equals("GET")) return new Result(200, Map.of("items", rows));
+            if (!method.equals("POST")) return fail(405, "yöntem desteklenmiyor");
+            var made = read(raw, FIELDS.get(parts[0]), problem);
+            if (made == null) return fail(400, problem[0]);
+            made.put("id", UUID.randomUUID().toString().replace("-", ""));
+            rows.add(made);
+            save();
+            return new Result(201, made);
+        }
+        int index = -1;
+        for (int i = 0; i < rows.size(); i++) if (parts[1].equals(rows.get(i).get("id"))) index = i;
+        if (index < 0) return fail(404, "kayıt yok");
+        switch (method) {
+            case "GET":
+                return new Result(200, rows.get(index));
+            case "PUT", "PATCH":
+                var changed = read(raw, FIELDS.get(parts[0]), problem);
+                if (changed == null) return fail(400, problem[0]);
+                changed.put("id", parts[1]);
+                rows.set(index, changed);
+                save();
+                return new Result(200, changed);
+            case "DELETE":
+                rows.remove(index);
+                save();
+                return new Result(200, Map.of("deleted", parts[1]));
+            default:
+                return fail(405, "yöntem desteklenmiyor");
+        }
+    }
+}

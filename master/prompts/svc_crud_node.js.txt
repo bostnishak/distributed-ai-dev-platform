@@ -1,0 +1,62 @@
+// CRUD rules for the resources in resources.json; data is stored by store.js. Business rules live in rules.js.
+const fs = require("node:fs");
+const path = require("node:path");
+const Store = require("./store");
+const auth = require("./auth");
+const rules = require("./rules");
+
+const RESOURCES = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(__dirname, "resources.json"), "utf8")).map((r) => [r.name, r.fields]));
+const db = new Store({ ...RESOURCES, ...auth.TABLES });
+
+function fits(value, kind) {
+  if (kind === "string") return typeof value === "string";
+  if (kind === "boolean") return typeof value === "boolean";
+  if (kind === "integer") return Number.isInteger(value);
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function read(raw, fields) {
+  let data;
+  try {
+    data = JSON.parse(raw.toString("utf8") || "{}");
+  } catch {
+    return { problem: "gövde geçerli JSON değil" };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { problem: "gövde bir JSON nesnesi olmalı" };
+  const record = {};
+  for (const [name, kind] of Object.entries(fields)) {
+    if (!(name in data)) return { problem: `'${name}' alanı zorunlu` };
+    if (!fits(data[name], kind)) return { problem: `'${name}' alanının türü ${kind} olmalı` };
+    record[name] = data[name];
+  }
+  return { record };
+}
+
+function write(resource, raw, id) {
+  const { record, problem } = read(raw, RESOURCES[resource]);
+  if (problem) return [400, { error: problem }];
+  const broken = rules.check(resource, record, db.all(resource).filter((row) => row.id !== id), db);
+  if (broken) return [409, { error: broken }];
+  return id ? [200, db.update(resource, id, record)] : [201, db.insert(resource, record)];
+}
+
+module.exports = function handle(method, parts, headers, raw) {
+  const [resource, id] = parts;
+  if (method === "GET" && parts.length === 1 && resource === "health") return [200, { status: "ok" }];
+  if (resource === "auth") return auth.handle(method, parts, raw, db);
+  if (!Object.hasOwn(RESOURCES, resource) || parts.length > 2) return [404, { error: "bulunamadı" }];
+  if (method !== "GET" && !auth.allowed(headers, db)) return [401, { error: "giriş gerekli" }];
+  if (parts.length === 1) {
+    if (method === "GET") return [200, { items: db.all(resource) }];
+    return method === "POST" ? write(resource, raw) : [405, { error: "yöntem desteklenmiyor" }];
+  }
+  const record = db.get(resource, id);
+  if (!record) return [404, { error: "kayıt yok" }];
+  if (method === "GET") return [200, record];
+  if (method === "PUT" || method === "PATCH") return write(resource, raw, id);
+  if (method === "DELETE") {
+    db.delete(resource, id);
+    return [200, { deleted: id }];
+  }
+  return [405, { error: "yöntem desteklenmiyor" }];
+};

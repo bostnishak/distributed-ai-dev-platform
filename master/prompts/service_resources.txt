@@ -1,0 +1,2 @@
+Yalnız JSON döndür: {"title": "servis adı", "resources": [{"name": "kucuk_harf_cogul_ingilizce", "fields": {"alan_adi": "string|integer|number|boolean"}}]}
+İstekteki konunun gerçek bir serviste tutacağı 1-4 kaynağı ve her biri için 3-6 alanı yaz. İstekte adı geçen her kaynak ve alan listede olsun. Alan adlarında Türkçe harf kullanma. id yazma. Tarih ve saat alanları "string" olur.

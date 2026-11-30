@@ -1,0 +1,85 @@
+"""Persistent tables: SQLite by default (data/app.db), PostgreSQL when DATABASE_URL is set. Values are always bound, never pasted."""
+
+import os
+import pathlib
+import sqlite3
+import time
+import uuid
+
+URL = os.environ.get("DATABASE_URL", "")
+_TYPES = {
+    "sqlite": {"string": "TEXT", "integer": "INTEGER", "number": "REAL", "boolean": "INTEGER"},
+    "postgres": {"string": "TEXT", "integer": "BIGINT", "number": "DOUBLE PRECISION", "boolean": "BOOLEAN"},
+}
+
+
+def _q(name):
+    return '"' + name.replace('"', '""') + '"'
+
+
+class Store:
+    def __init__(self, tables):
+        self.tables = tables
+        self.kind = "postgres" if URL.startswith("postgres") else "sqlite"
+        self.mark = "%s" if self.kind == "postgres" else "?"
+        self.conn = self._connect()
+        for table, fields in tables.items():
+            columns = ", ".join(f"{_q(name)} {_TYPES[self.kind][kind]}" for name, kind in fields.items())
+            self._run(f"CREATE TABLE IF NOT EXISTS {_q(table)} (id TEXT PRIMARY KEY, {columns})")
+
+    def _connect(self):
+        if self.kind == "sqlite":
+            folder = pathlib.Path(os.environ.get("DATA_DIR") or "data")
+            folder.mkdir(parents=True, exist_ok=True)
+            return sqlite3.connect(folder / "app.db", check_same_thread=False, isolation_level=None)
+        import psycopg
+
+        for attempt in range(60):  # the database container may still be starting
+            try:
+                return psycopg.connect(URL, autocommit=True)
+            except psycopg.OperationalError:
+                if attempt == 59:
+                    raise
+                time.sleep(0.5)
+
+    def _run(self, sql, values=()):
+        return self.conn.execute(sql, tuple(values))
+
+    def _row(self, table, row):
+        fields = self.tables[table]
+        record = {"id": row[0]}
+        for (name, kind), value in zip(fields.items(), row[1:]):
+            record[name] = bool(value) if kind == "boolean" and value is not None else value
+        return record
+
+    def _select(self, table, where="", values=()):
+        columns = ", ".join(["id", *(_q(name) for name in self.tables[table])])
+        return [self._row(table, row) for row in self._run(f"SELECT {columns} FROM {_q(table)} {where}", values).fetchall()]
+
+    def all(self, table):
+        return self._select(table)
+
+    def find(self, table, field, value):
+        return self._select(table, f"WHERE {_q(field)} = {self.mark}", (value,))
+
+    def get(self, table, record_id):
+        found = self.find(table, "id", record_id)
+        return found[0] if found else None
+
+    def insert(self, table, record):
+        record_id = uuid.uuid4().hex
+        names = list(self.tables[table])
+        columns = ", ".join(["id", *(_q(name) for name in names)])
+        marks = ", ".join([self.mark] * (len(names) + 1))
+        self._run(f"INSERT INTO {_q(table)} ({columns}) VALUES ({marks})", [record_id, *(record.get(name) for name in names)])
+        return self.get(table, record_id)
+
+    def update(self, table, record_id, changes):
+        names = [name for name in self.tables[table] if name in changes]
+        if names:
+            sets = ", ".join(f"{_q(name)} = {self.mark}" for name in names)
+            self._run(f"UPDATE {_q(table)} SET {sets} WHERE id = {self.mark}", [*(changes[name] for name in names), record_id])
+        return self.get(table, record_id)
+
+    def delete(self, table, record_id):
+        return self._run(f"DELETE FROM {_q(table)} WHERE id = {self.mark}", (record_id,)).rowcount > 0

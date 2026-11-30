@@ -1,48 +1,64 @@
-"""The black-box payment test passes a correct service, fails a wrong one, and compile errors are reported."""
+"""Every service skeleton passes the black-box test in Docker; wrong code and compile errors are reported."""
 
 import shutil
 from pathlib import Path
 
 import pytest
 
+import service_builder
+import service_kit
 import service_run
-from prompt_loader import load_prompt
 
 pytestmark = pytest.mark.integration
 
-_REFERENCE = Path(__file__).parent / "fixtures" / "payment_reference.py"
+_RESOURCES = [{"name": "products", "fields": {"name": "string", "stock": "integer", "price": "number", "active": "boolean"}}]
 
 
-def _workspace(tmp_path, code: str) -> Path:
-    (tmp_path / "handler.py").write_text(code, encoding="utf-8")
-    (tmp_path / "server.py").write_text(load_prompt("service_server_python.py.txt"), encoding="utf-8")
-    (tmp_path / "test_api.py").write_text(load_prompt("service_payment_test.py.txt"), encoding="utf-8")
-    return tmp_path
+def _workspace(ws: Path, language: str, kind: str, *, sign_in: bool = False) -> Path:
+    contract = service_builder.payment_contract() if kind == "payment" else service_builder.crud_contract("Stok", _RESOURCES)
+    service_kit.install(ws, language, kind, sign_in=sign_in)
+    (ws / "test_api.py").write_text(contract.test, encoding="utf-8")
+    if contract.resources:
+        (ws / "resources.json").write_text(contract.resources, encoding="utf-8")
+    return ws
 
 
-def _need_docker() -> service_run.Language:
-    language = service_run.LANGUAGES["python"]
+def _need_docker(key: str) -> service_run.Language:
+    language = service_run.LANGUAGES[key]
     if not shutil.which("docker") or not service_run.available(language):
         pytest.skip("Docker ya da imaj yok")
     return language
 
 
-def test_a_correct_service_passes_every_check(tmp_path):
-    language = _need_docker()
-    ok, report = service_run.verify(_workspace(tmp_path, _REFERENCE.read_text(encoding="utf-8")), language)
+@pytest.mark.parametrize("kind", ["payment", "crud"])
+@pytest.mark.parametrize("key", list(service_run.LANGUAGES))
+def test_every_skeleton_passes_its_black_box_test(tmp_path, key, kind):
+    language = _need_docker(key)
+    ok, report = service_run.verify(_workspace(tmp_path, key, kind), language)
     assert ok, report
 
 
+@pytest.mark.parametrize("key", ["python", "node"])
+def test_sign_in_protects_writing(tmp_path, key):
+    language = _need_docker(key)
+    ok, report = service_run.verify(_workspace(tmp_path, key, "crud", sign_in=True), language)
+    assert ok and "PASS giris yapmadan yazma 401" in report, report
+
+
 def test_a_double_charging_service_is_caught(tmp_path):
-    language = _need_docker()
-    wrong = _REFERENCE.read_text(encoding="utf-8").replace("    if key in keys:\n", "    if False:\n")
-    ok, report = service_run.verify(_workspace(tmp_path, wrong), language)
+    language = _need_docker("python")
+    ws = _workspace(tmp_path, "python", "payment")
+    code = (ws / "handler.py").read_text(encoding="utf-8")
+    (ws / "handler.py").write_text(code.replace("    if earlier:\n", "    if False:\n"), encoding="utf-8")
+    ok, report = service_run.verify(ws, language)
     assert not ok and "FAIL ayni Idempotency-Key" in report and service_run.score(report) > 15
 
 
 def test_a_compile_error_is_reported(tmp_path):
-    language = _need_docker()
-    ok, report = service_run.verify(_workspace(tmp_path, "def broken(:\n"), language)
+    language = _need_docker("python")
+    ws = _workspace(tmp_path, "python", "payment")
+    (ws / "handler.py").write_text("def broken(:\n", encoding="utf-8")
+    ok, report = service_run.verify(ws, language)
     assert not ok and report.startswith("DERLEME HATASI") and service_run.score(report) == -1
 
 

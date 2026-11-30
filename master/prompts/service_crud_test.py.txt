@@ -16,9 +16,14 @@ SAMPLES = {"string": "deneme", "integer": 7, "number": 12.5, "boolean": True}
 results = []
 
 
+_HERE = pathlib.Path(__file__).parent
+AUTH = any("auth_users" in p.read_text(encoding="utf-8") for p in _HERE.glob("auth.*"))
+SESSION = {}
+
+
 def call(method, path, body=None, raw=None):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json", **SESSION})
     try:
         with urllib.request.urlopen(request, timeout=10) as answer:
             text, status = answer.read().decode(), answer.status
@@ -42,6 +47,22 @@ for _ in range(60):
     time.sleep(0.5)
 status, body = call("GET", "/health")
 check("GET /health 200", status == 200, (status, body))
+
+if AUTH:
+    status, body = call("POST", "/" + RESOURCES[0]["name"], {})
+    check("giris yapmadan yazma 401", status == 401, (status, body))
+    account = {"username": f"deneme{time.time_ns()}", "password": "cok-gizli-parola"}
+    status, body = call("POST", "/auth/register", {"username": "x", "password": "kisa"})
+    check("kisa parola 400", status == 400, (status, body))
+    status, body = call("POST", "/auth/register", account)
+    check("POST /auth/register 201", status == 201, (status, body))
+    status, body = call("POST", "/auth/register", account)
+    check("ayni kullanici ikinci kez 409", status == 409, (status, body))
+    status, body = call("POST", "/auth/login", {**account, "password": "yanlis-parola-1"})
+    check("yanlis parola 401", status == 401, (status, body))
+    status, body = call("POST", "/auth/login", account)
+    check("POST /auth/login 200 ve token", status == 200 and body.get("token"), (status, body))
+    SESSION["Authorization"] = f"Bearer {body.get('token')}"
 
 for resource in RESOURCES:
     base = "/" + resource["name"]
@@ -69,6 +90,11 @@ for resource in RESOURCES:
     check(f"DELETE {base}/{{id}} 200 ya da 204", status in (200, 204), (status, body))
     status, body = call("GET", f"{base}/{rid}")
     check(f"silinen kayit 404", status == 404, (status, body))
+
+refused = _HERE / "refused.json"
+for example in json.loads(refused.read_text(encoding="utf-8")) if refused.is_file() else []:
+    status, body = call("POST", "/" + example["resource"], example["record"])
+    check(f"is kurali ihlali reddedilir: {json.dumps(example['record'], ensure_ascii=False)[:80]}", status == 409, (status, body))
 
 for name, ok, seen in results:
     print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"  -> {seen}"))

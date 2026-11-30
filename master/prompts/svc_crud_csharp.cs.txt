@@ -1,0 +1,111 @@
+// CRUD rules for the resources in resources.json. Records are kept in data/db.json and survive restarts.
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+var folder = Environment.GetEnvironmentVariable("DATA_DIR") ?? "data";
+Directory.CreateDirectory(folder);
+var dataFile = Path.Combine(folder, "db.json");
+var fields = JsonNode.Parse(File.ReadAllText("resources.json"))!.AsArray()
+    .ToDictionary(r => (string)r!["name"]!, r => r!["fields"]!.AsObject().ToDictionary(f => f.Key, f => (string)f.Value!));
+var tables = File.Exists(dataFile) ? JsonNode.Parse(File.ReadAllText(dataFile))!.AsObject() : new JsonObject();
+foreach (var name in fields.Keys) if (tables[name] is null) tables[name] = new JsonArray();
+var gate = new object();
+
+void Save()
+{
+    File.WriteAllText(dataFile + ".tmp", tables.ToJsonString());
+    File.Move(dataFile + ".tmp", dataFile, true);
+}
+
+IResult Fail(int status, string message) => Results.Json(new { error = message }, statusCode: status);
+
+bool Fits(JsonNode value, string kind)
+{
+    if (value is not JsonValue) return false;
+    var element = value.GetValue<JsonElement>();
+    return kind switch
+    {
+        "string" => element.ValueKind == JsonValueKind.String,
+        "boolean" => element.ValueKind is JsonValueKind.True or JsonValueKind.False,
+        "integer" => element.ValueKind == JsonValueKind.Number && element.GetRawText().IndexOfAny(new[] { '.', 'e', 'E' }) < 0,
+        _ => element.ValueKind == JsonValueKind.Number,
+    };
+}
+
+async Task<(JsonObject Record, string Problem)> Read(HttpRequest request, Dictionary<string, string> wanted)
+{
+    using var reader = new StreamReader(request.Body);
+    var text = await reader.ReadToEndAsync();
+    JsonObject data;
+    try { data = JsonNode.Parse(text) as JsonObject; }
+    catch (JsonException) { data = null; }
+    if (data is null) return (null, "gövde geçerli bir JSON nesnesi olmalı");
+    var record = new JsonObject();
+    foreach (var (name, kind) in wanted)
+    {
+        if (data[name] is null || !Fits(data[name], kind)) return (null, $"'{name}' alanı zorunlu ve türü {kind} olmalı");
+        record[name] = data[name]!.DeepClone();
+    }
+    return (record, null);
+}
+
+int IndexOf(JsonArray rows, string id)
+{
+    for (var i = 0; i < rows.Count; i++) if ((string)rows[i]!["id"]! == id) return i;
+    return -1;
+}
+
+var app = WebApplication.Create();
+app.MapGet("/health", () => Results.Json(new { status = "ok" }));
+
+app.MapGet("/{resource}", (string resource) =>
+{
+    if (!fields.ContainsKey(resource)) return Fail(404, "bulunamadı");
+    lock (gate) return Results.Content("{\"items\":" + tables[resource]!.ToJsonString() + "}", "application/json");
+});
+
+app.MapPost("/{resource}", async (string resource, HttpRequest request) =>
+{
+    if (!fields.TryGetValue(resource, out var wanted)) return Fail(404, "bulunamadı");
+    var (record, problem) = await Read(request, wanted);
+    if (problem is not null) return Fail(400, problem);
+    lock (gate)
+    {
+        record["id"] = Guid.NewGuid().ToString("N");
+        tables[resource]!.AsArray().Add(record);
+        Save();
+        return Results.Content(record.ToJsonString(), "application/json", null, 201);
+    }
+});
+
+app.MapMethods("/{resource}/{id}", new[] { "GET", "PUT", "PATCH", "DELETE" }, async (string resource, string id, HttpRequest request) =>
+{
+    if (!fields.TryGetValue(resource, out var wanted)) return Fail(404, "bulunamadı");
+    JsonObject changed = null;
+    var rows = tables[resource]!.AsArray();
+    lock (gate) if (IndexOf(rows, id) < 0) return Fail(404, "kayıt yok");
+    if (request.Method is "PUT" or "PATCH")
+    {
+        var (record, problem) = await Read(request, wanted);
+        if (problem is not null) return Fail(400, problem);
+        changed = record;
+    }
+    lock (gate)
+    {
+        var index = IndexOf(rows, id);
+        if (index < 0) return Fail(404, "kayıt yok");
+        if (request.Method == "GET") return Results.Content(rows[index]!.ToJsonString(), "application/json");
+        if (request.Method == "DELETE")
+        {
+            rows.RemoveAt(index);
+            Save();
+            return Results.Json(new { deleted = id });
+        }
+        changed!["id"] = id;
+        rows[index] = changed;
+        Save();
+        return Results.Content(changed.ToJsonString(), "application/json");
+    }
+});
+
+app.Run("http://0.0.0.0:" + (Environment.GetEnvironmentVariable("PORT") ?? "8080"));

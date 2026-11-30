@@ -1,0 +1,97 @@
+"""Payment rules (TEST MODE). Payments are stored by store.py; card numbers are never accepted or stored."""
+
+import hashlib
+import hmac
+import json
+import os
+
+from store import Store
+
+SECRET = os.environ.get("WEBHOOK_SECRET", "test-secret").encode()
+CURRENCIES = ("TRY", "USD", "EUR")
+db = Store({"payments": {"amount": "integer", "currency": "string", "status": "string", "refunded_amount": "integer", "idempotency_key": "string"}})
+
+
+def charge(amount, currency, card_token):
+    """True when the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır."""
+    return card_token != "tok_decline"
+
+
+def _public(payment):
+    return {name: value for name, value in payment.items() if name != "idempotency_key"}
+
+
+def _create(data, key):
+    if not key:
+        return 400, {"error": "Idempotency-Key başlığı zorunlu"}
+    if "card_number" in data or "cvv" in data:
+        return 400, {"error": "kart verisi kabul edilmez; card_token gönder"}
+    earlier = db.find("payments", "idempotency_key", key)
+    if earlier:
+        return 200, _public(earlier[0])
+    amount, currency, token = data.get("amount"), data.get("currency"), data.get("card_token")
+    if type(amount) is not int or amount <= 0:
+        return 400, {"error": "amount kuruş cinsinden pozitif tam sayı olmalı"}
+    if currency not in CURRENCIES or not isinstance(token, str) or not token:
+        return 400, {"error": "currency ya da card_token geçersiz"}
+    if not charge(amount, currency, token):
+        return 402, {"error": "kart reddedildi"}
+    return 201, _public(db.insert("payments", {"amount": amount, "currency": currency, "status": "authorized", "refunded_amount": 0, "idempotency_key": key}))
+
+
+def _capture(payment):
+    if payment["status"] != "authorized":
+        return 409, {"error": "yalnız onaylanmış ödeme tahsil edilebilir"}
+    return 200, _public(db.update("payments", payment["id"], {"status": "captured"}))
+
+
+def _refund(payment, data):
+    amount = data.get("amount")
+    if type(amount) is not int or amount <= 0:
+        return 400, {"error": "amount pozitif tam sayı olmalı"}
+    total = payment["refunded_amount"] + amount
+    if payment["status"] != "captured" or total > payment["amount"]:
+        return 409, {"error": "bu ödeme bu tutarda iade edilemez"}
+    status = "refunded" if total == payment["amount"] else "captured"
+    return 200, _public(db.update("payments", payment["id"], {"refunded_amount": total, "status": status}))
+
+
+def _webhook(headers, raw):
+    expected = hmac.new(SECRET, raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected.encode(), (headers.get("x-signature") or "").encode()):
+        return 401, {"error": "imza geçersiz"}
+    return 200, {"received": True}
+
+
+def _read(parts):
+    if parts == ["health"]:
+        return 200, {"status": "ok"}
+    if parts == ["payments"]:
+        return 200, {"items": [_public(p) for p in db.all("payments")]}
+    payment = db.get("payments", parts[1]) if len(parts) == 2 and parts[0] == "payments" else None
+    return (200, _public(payment)) if payment else (404, {"error": "bulunamadı"})
+
+
+def handle(method, parts, headers, raw):
+    if method == "GET":
+        return _read(parts)
+    if method != "POST":
+        return 405, {"error": "yöntem desteklenmiyor"}
+    if parts == ["webhooks"]:
+        return _webhook(headers, raw)
+    if parts[:1] != ["payments"] or len(parts) not in (1, 3):
+        return 404, {"error": "bulunamadı"}
+    payment = db.get("payments", parts[1]) if len(parts) == 3 else None
+    if len(parts) == 3 and payment is None:
+        return 404, {"error": "ödeme yok"}
+    if len(parts) == 3 and parts[2] == "capture":
+        return _capture(payment)
+    try:
+        data = json.loads(raw or b"{}")
+        if not isinstance(data, dict):
+            raise ValueError
+    except ValueError:
+        return 400, {"error": "gövde geçerli JSON değil"}
+    if len(parts) == 1:
+        return _create(data, headers.get("idempotency-key"))
+    return _refund(payment, data) if parts[2] == "refund" else (404, {"error": "bulunamadı"})

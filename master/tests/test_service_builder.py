@@ -1,4 +1,4 @@
-"""Backend requests are recognised, get a contract with the platform's own test, and attempts are repaired."""
+"""Backend requests are recognised, get a contract, a skeleton with a database, and only proven business rules."""
 
 import asyncio
 
@@ -6,6 +6,7 @@ import pytest
 
 import assistant_cad_cnc as cad
 import service_builder
+import service_kit
 import service_run
 
 pytestmark = pytest.mark.integration
@@ -33,97 +34,58 @@ def test_payment_requests_get_the_fixed_contract_and_others_a_resource_list():
     assert "POST /products" in stock.text
 
 
-def test_a_failing_attempt_is_sent_back_with_the_report_and_the_best_one_stays(tmp_path, monkeypatch):
-    reports = iter([(False, "FAIL a\nSONUC 10/20"), (False, "DERLEME HATASI:\nx"), (True, "SONUC 20/20")])
-    monkeypatch.setattr(service_run, "verify", lambda *_a: next(reports))
-    asked, codes = [], iter(["```py\nbir\n```", "```py\niki\n```", "```py\nuc\n```"])
-
-    async def generate(ask):
-        asked.append(ask)
-        return next(codes)
-
-    async def run():
-        return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
-
-    events = asyncio.run(run())
-    assert events[-1]["passed"] and (tmp_path / "handler.py").read_text(encoding="utf-8") == "uc\n" and (tmp_path / "server.py").is_file()
-    assert "SONUC 10/20" in asked[1] and "bir" in asked[2] and "SONUC 10/20" in asked[2]  # the best attempt is what gets repaired
+_STOCK = service_builder.crud_contract("Stok", [{"name": "products", "fields": {"name": "string", "stock": "integer"}}])
+_ANSWER = (
+    "```python\ndef check(resource, record, others, db):\n    return 'eksi' if record['stock'] < 0 else None\n```\n"
+    '```json\n{"refused": [{"resource": "products", "record": {"name": "a", "stock": -1}}]}\n```'
+)
 
 
-def test_two_methods_with_one_name_are_named_and_a_stuck_score_starts_over(tmp_path, monkeypatch):
-    """The failure the live run found: do_POST three times, and the same 16/24 for four attempts."""
-    assert "do_POST" in service_builder._redefined("class H:\n    def do_POST(self): pass\n    def do_POST(self): pass\n")
-    assert service_builder._redefined("def a(): pass\ndef b(): pass\n") == "" and service_builder._redefined("def (") == ""
-    monkeypatch.setattr(service_run, "verify", lambda *_a: (False, "FAIL x\nSONUC 16/24"))
-    asked = []
+def _rules(tmp_path, monkeypatch, reports, answer=_ANSWER):
+    service_kit.install(tmp_path, "python", "crud")
+    results = iter(reports)
+    monkeypatch.setattr(service_run, "verify", lambda *_a: next(results))
 
-    async def generate(ask):
-        asked.append(ask)
-        return "```py\nkod = 1\n```"
+    async def generate(_ask):
+        return answer
 
     async def run():
-        return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
+        return [e async for e in service_builder.write_rules(tmp_path, "stok eksi olamaz", _STOCK, service_run.LANGUAGES["python"], generate)]
 
-    asyncio.run(run())
-    assert "Önceki kod" in asked[1] and "baştan" in asked[2] and "kod = 1" not in asked[2]
-
-
-def test_the_routing_is_shown_with_a_placeholder_resource():
-    ask = service_builder._ask("ödeme", service_builder.payment_contract(), service_run.LANGUAGES["go"], "", "")
-    assert 'parts[0] == "health"' in ask and "KAYNAK" in ask
+    return asyncio.run(run())[-1]
 
 
-_OWN = {
-    "go": 'package main\n\nimport (\n\t"net/http"\n\t"strings"\n)\n\nfunc handle(p string) string { return strings.ToUpper(p) }\n\nfunc main() {\n\thttp.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("}")) })\n\thttp.ListenAndServe(":8080", nil)\n}\n',
-    "node": 'const http = require(\'http\');\nfunction handle() { return [200, {}]; }\nconst server = http.createServer(async (req, res) => {\n  res.end(")");\n});\nserver.listen(8080, () => {\n  console.log("x");\n});\nmodule.exports = handle;\n',
-    "python": 'from http.server import BaseHTTPRequestHandler, HTTPServer\n\ndef handle(m, p, h, r):\n    return 200, {}\n\nclass H(BaseHTTPRequestHandler):\n    def do_GET(self):\n        pass\n\nif __name__ == "__main__":\n    HTTPServer(("", 8080), H).serve_forever()\n',
-}
+def test_a_rule_is_kept_only_when_the_checks_pass(tmp_path, monkeypatch):
+    last = _rules(tmp_path, monkeypatch, [(False, "FAIL x"), (True, "SONUC 20/20")])
+    assert last["kept"] and "eksi" in (tmp_path / "rules.py").read_text(encoding="utf-8") and (tmp_path / "refused.json").is_file()
 
 
-@pytest.mark.parametrize("language", ["go", "node", "python"])
-def test_a_server_written_by_the_model_is_cut_out_and_the_rules_stay(language):
-    """The failure the live run found: five attempts refused because the model kept adding a server."""
-    import service_trim
-
-    trimmed = service_trim.trim(_OWN[language], language)
-    assert "handle" in trimmed and not any(word in trimmed for word in ("func main", "createServer", "listen(", "serve_forever", "BaseHTTPRequestHandler,)", "class H", "net/http"))
-    assert service_trim.trim(trimmed, language) == trimmed
-    if language == "go":
-        assert '"strings"' in trimmed
+def test_a_rule_that_never_passes_is_removed(tmp_path, monkeypatch):
+    last = _rules(tmp_path, monkeypatch, [(False, "FAIL x")] * 3)
+    assert not last["kept"] and "return None" in (tmp_path / "rules.py").read_text(encoding="utf-8") and not (tmp_path / "refused.json").exists()
 
 
-def test_more_attempts_are_given_only_while_the_score_rises(tmp_path, monkeypatch):
-    async def generate(_ask_text):
-        return "```py\nkod\n```"
-
-    def run_with(reports):
-        calls = iter(reports)
-        monkeypatch.setattr(service_run, "verify", lambda *_a: (False, f"FAIL x\nSONUC {next(calls)}/24"))
-
-        async def run():
-            return [e async for e in service_builder.write_service(tmp_path, "ödeme", service_builder.payment_contract(), service_run.LANGUAGES["python"], generate)]
-
-        asyncio.run(run())
-        return 20 - len(list(calls))
-
-    assert run_with([5, 5, 5, 5, 5] + [5] * 15) == 5
-    assert run_with([5, 6, 10, 14, 17, 20, 22, 23, 23] + [23] * 11) == 9
+def test_an_answer_without_examples_proves_nothing(tmp_path, monkeypatch):
+    last = _rules(tmp_path, monkeypatch, [], answer="```python\ndef check(*_a):\n    return None\n```")
+    assert not last["kept"]
 
 
-def test_java_gets_its_imports_and_loses_a_second_result_type():
-    import service_trim
+def test_database_words_choose_the_schema_files(tmp_path):
+    assert service_builder.dialects_of("PostgreSQL ile stok servisi") == ["postgres"]
+    assert service_builder.dialects_of("mysql veritabanı olsun") == ["mysql", "sqlite"]
+    assert service_builder.dialects_of("stok servisi") == []
+    assert service_builder.wants_service("kütüphane için sqlite veritabanı oluştur")
+    written = service_kit.write_database_files(tmp_path, service_kit.tables_of("crud", _STOCK.resources), ["postgres", "mysql", "sqlite"], "python")
+    assert written == ["db/schema.postgres.sql", "db/schema.mysql.sql", "db/schema.sqlite.sql", "docker-compose.yml"]
+    import sqlite3
 
-    code = "public class Handler {\n    record Result(int status, Object body) {}\n    static int f() { Map<String,Object> m = null; return 1; }\n}\n"
-    fixed = service_trim.trim(code, "java")
-    assert fixed.startswith("import java.util.*;") and "record Result" not in fixed and "static int f()" in fixed
-    assert service_trim.trim(fixed, "java") == fixed
+    connection = sqlite3.connect(":memory:")
+    connection.executescript((tmp_path / "db/schema.sqlite.sql").read_text(encoding="utf-8"))
+    assert connection.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall() == [("products",)]
+    assert "BIGINT" in (tmp_path / "db/schema.postgres.sql").read_text(encoding="utf-8")
+    assert "DB_PASSWORD" in (tmp_path / "docker-compose.yml").read_text(encoding="utf-8")
 
 
-def test_go_imports_are_made_to_match_what_is_used():
-    """The failure the live run found: one unused import, five attempts, never compiled."""
-    import service_trim
-
-    code = 'package main\n\nimport (\n\t"strings"\n)\n\nfunc handle() string {\n\treturn strconv.Itoa(len("strings."))\n}\n'
-    fixed = service_trim.trim(code, "go")
-    assert '"strconv"' in fixed and '"strings"' not in fixed.split("func")[0]
-    assert service_trim.trim(fixed, "go") == fixed
+def test_missing_sign_in_and_rules_are_said_for_other_languages():
+    notes = service_builder._notes("go ile üyelik olan stok servisi, stok eksi olamaz", _STOCK, service_run.LANGUAGES["go"])
+    assert len(notes) == 2 and all(n.startswith("Eksik") for n in notes)

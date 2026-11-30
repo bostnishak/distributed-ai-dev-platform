@@ -1,0 +1,6 @@
+// Business rules of this service. check() returns an error text to refuse a record, or null to accept it.
+module.exports = {
+  check(resource, record, others, db) {
+    return null;
+  },
+};

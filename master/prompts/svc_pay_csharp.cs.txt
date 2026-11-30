@@ -1,0 +1,127 @@
+// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+var folder = Environment.GetEnvironmentVariable("DATA_DIR") ?? "data";
+Directory.CreateDirectory(folder);
+var dataFile = Path.Combine(folder, "db.json");
+var state = File.Exists(dataFile) ? JsonNode.Parse(File.ReadAllText(dataFile))!.AsObject() : new JsonObject();
+state["payments"] ??= new JsonArray();
+state["keys"] ??= new JsonObject();
+var payments = state["payments"]!.AsArray();
+var keys = state["keys"]!.AsObject();
+var gate = new object();
+
+void Save()
+{
+    File.WriteAllText(dataFile + ".tmp", state.ToJsonString());
+    File.Move(dataFile + ".tmp", dataFile, true);
+}
+
+IResult Fail(int status, string message) => Results.Json(new { error = message }, statusCode: status);
+IResult Show(JsonNode node, int status = 200) => Results.Content(node.ToJsonString(), "application/json", null, status);
+
+// True when the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır.
+bool Charge(long amount, string currency, string token) => token != "tok_decline";
+
+JsonObject Find(string id) => payments.Select(p => p!.AsObject()).FirstOrDefault(p => (string)p["id"]! == id);
+
+long Number(JsonNode value) => JsonSerializer.Deserialize<long>(value.ToJsonString());
+
+long Positive(JsonNode value)
+{
+    if (value is not JsonValue) return -1;
+    var element = value.GetValue<JsonElement>();
+    return element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out var amount) && element.GetRawText().IndexOf('.') < 0 && amount > 0 ? amount : -1;
+}
+
+string Text(JsonNode value) => value is JsonValue && value.GetValue<JsonElement>().ValueKind == JsonValueKind.String ? value.GetValue<JsonElement>().GetString() : "";
+
+async Task<byte[]> Body(HttpRequest request)
+{
+    using var buffer = new MemoryStream();
+    await request.Body.CopyToAsync(buffer);
+    return buffer.ToArray();
+}
+
+JsonObject Parse(byte[] raw)
+{
+    if (raw.Length == 0) return new JsonObject();
+    try { return JsonNode.Parse(Encoding.UTF8.GetString(raw)) as JsonObject; }
+    catch (JsonException) { return null; }
+}
+
+var app = WebApplication.Create();
+app.MapGet("/health", () => Results.Json(new { status = "ok" }));
+app.MapGet("/payments", () => { lock (gate) return Results.Content("{\"items\":" + payments.ToJsonString() + "}", "application/json"); });
+app.MapGet("/payments/{id}", (string id) => { lock (gate) { var p = Find(id); return p is null ? Fail(404, "bulunamadı") : Show(p); } });
+
+app.MapPost("/payments", async (HttpRequest request) =>
+{
+    var data = Parse(await Body(request));
+    var key = request.Headers["Idempotency-Key"].ToString();
+    if (data is null) return Fail(400, "gövde geçerli JSON değil");
+    if (key.Length == 0) return Fail(400, "Idempotency-Key başlığı zorunlu");
+    if (data.ContainsKey("card_number") || data.ContainsKey("cvv")) return Fail(400, "kart verisi kabul edilmez; card_token gönder");
+    lock (gate)
+    {
+        if (keys[key] is JsonNode earlier) return Show(Find((string)earlier!)!);
+        var amount = Positive(data["amount"]);
+        if (amount < 0) return Fail(400, "amount kuruş cinsinden pozitif tam sayı olmalı");
+        var currency = Text(data["currency"]);
+        var token = Text(data["card_token"]);
+        if (currency is not ("TRY" or "USD" or "EUR") || token.Length == 0) return Fail(400, "currency ya da card_token geçersiz");
+        if (!Charge(amount, currency, token)) return Fail(402, "kart reddedildi");
+        var payment = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["amount"] = amount, ["currency"] = currency, ["status"] = "authorized", ["refunded_amount"] = 0L };
+        payments.Add(payment);
+        keys[key] = (string)payment["id"]!;
+        Save();
+        return Show(payment, 201);
+    }
+});
+
+app.MapPost("/payments/{id}/capture", (string id) =>
+{
+    lock (gate)
+    {
+        var payment = Find(id);
+        if (payment is null) return Fail(404, "ödeme yok");
+        if ((string)payment["status"]! != "authorized") return Fail(409, "yalnız onaylanmış ödeme tahsil edilebilir");
+        payment["status"] = "captured";
+        Save();
+        return Show(payment);
+    }
+});
+
+app.MapPost("/payments/{id}/refund", async (string id, HttpRequest request) =>
+{
+    var data = Parse(await Body(request));
+    if (data is null) return Fail(400, "gövde geçerli JSON değil");
+    lock (gate)
+    {
+        var payment = Find(id);
+        if (payment is null) return Fail(404, "ödeme yok");
+        var amount = Positive(data["amount"]);
+        if (amount < 0) return Fail(400, "amount pozitif tam sayı olmalı");
+        var total = Number(payment["refunded_amount"]!) + amount;
+        var full = Number(payment["amount"]!);
+        if ((string)payment["status"]! != "captured" || total > full) return Fail(409, "bu ödeme bu tutarda iade edilemez");
+        payment["refunded_amount"] = total;
+        if (total == full) payment["status"] = "refunded";
+        Save();
+        return Show(payment);
+    }
+});
+
+app.MapPost("/webhooks", async (HttpRequest request) =>
+{
+    var raw = await Body(request);
+    var secret = Environment.GetEnvironmentVariable("WEBHOOK_SECRET") ?? "test-secret";
+    var expected = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), raw)).ToLowerInvariant();
+    var ok = CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(request.Headers["X-Signature"].ToString()));
+    return ok ? Results.Json(new { received = true }) : Fail(401, "imza geçersiz");
+});
+
+app.Run("http://0.0.0.0:" + (Environment.GetEnvironmentVariable("PORT") ?? "8080"));

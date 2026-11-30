@@ -1,0 +1,170 @@
+// CRUD rules for the resources in resources.json. Records are kept in data/db.json and survive restarts.
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type record = map[string]any
+
+var (
+	fields = loadResources()
+	tables = loadData()
+)
+
+func loadResources() map[string]map[string]string {
+	text, err := os.ReadFile("resources.json")
+	if err != nil {
+		panic(err)
+	}
+	var list []struct {
+		Name   string            `json:"name"`
+		Fields map[string]string `json:"fields"`
+	}
+	if err := json.Unmarshal(text, &list); err != nil {
+		panic(err)
+	}
+	found := map[string]map[string]string{}
+	for _, item := range list {
+		found[item.Name] = item.Fields
+	}
+	return found
+}
+
+func dataFile() string {
+	folder := os.Getenv("DATA_DIR")
+	if folder == "" {
+		folder = "data"
+	}
+	os.MkdirAll(folder, 0o755)
+	return filepath.Join(folder, "db.json")
+}
+
+func decode(raw []byte, into any) error {
+	reader := json.NewDecoder(bytes.NewReader(raw))
+	reader.UseNumber()
+	return reader.Decode(into)
+}
+
+func loadData() map[string][]record {
+	found := map[string][]record{}
+	if text, err := os.ReadFile(dataFile()); err == nil {
+		decode(text, &found)
+	}
+	return found
+}
+
+func save() {
+	text, err := json.Marshal(tables)
+	if err != nil {
+		return
+	}
+	temporary := dataFile() + ".tmp"
+	if os.WriteFile(temporary, text, 0o600) == nil {
+		os.Rename(temporary, dataFile())
+	}
+}
+
+func newID() string {
+	raw := make([]byte, 16)
+	rand.Read(raw)
+	return hex.EncodeToString(raw)
+}
+
+func fits(value any, kind string) bool {
+	switch kind {
+	case "string":
+		_, ok := value.(string)
+		return ok
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	}
+	number, ok := value.(json.Number)
+	if !ok {
+		return false
+	}
+	return kind != "integer" || !strings.ContainsAny(number.String(), ".eE")
+}
+
+func read(raw []byte, wanted map[string]string) (record, string) {
+	var data record
+	if err := decode(raw, &data); err != nil || data == nil || !json.Valid(raw) {
+		return nil, "gövde geçerli bir JSON nesnesi olmalı"
+	}
+	found := record{}
+	for name, kind := range wanted {
+		value, ok := data[name]
+		if !ok {
+			return nil, "'" + name + "' alanı zorunlu"
+		}
+		if !fits(value, kind) {
+			return nil, "'" + name + "' alanının türü " + kind + " olmalı"
+		}
+		found[name] = value
+	}
+	return found, ""
+}
+
+func fail(status int, message string) (int, any) {
+	return status, record{"error": message}
+}
+
+func handle(method string, parts []string, headers map[string]string, raw []byte) (int, any) {
+	if method == "GET" && len(parts) == 1 && parts[0] == "health" {
+		return 200, record{"status": "ok"}
+	}
+	if len(parts) < 1 || len(parts) > 2 || fields[parts[0]] == nil {
+		return fail(404, "bulunamadı")
+	}
+	name := parts[0]
+	if len(parts) == 1 {
+		if method == "GET" {
+			return 200, record{"items": append([]record{}, tables[name]...)}
+		}
+		if method != "POST" {
+			return fail(405, "yöntem desteklenmiyor")
+		}
+		made, problem := read(raw, fields[name])
+		if problem != "" {
+			return fail(400, problem)
+		}
+		made["id"] = newID()
+		tables[name] = append(tables[name], made)
+		save()
+		return 201, made
+	}
+	index := -1
+	for i, row := range tables[name] {
+		if row["id"] == parts[1] {
+			index = i
+		}
+	}
+	if index < 0 {
+		return fail(404, "kayıt yok")
+	}
+	switch method {
+	case "GET":
+		return 200, tables[name][index]
+	case "PUT", "PATCH":
+		changed, problem := read(raw, fields[name])
+		if problem != "" {
+			return fail(400, problem)
+		}
+		changed["id"] = parts[1]
+		tables[name][index] = changed
+		save()
+		return 200, changed
+	case "DELETE":
+		tables[name] = append(tables[name][:index], tables[name][index+1:]...)
+		save()
+		return 200, record{"deleted": parts[1]}
+	}
+	return fail(405, "yöntem desteklenmiyor")
+}

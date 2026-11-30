@@ -1,0 +1,110 @@
+// CRUD rules for the resources in resources.json. Records are kept in data/db.json and survive restarts.
+mod http;
+
+use http::{fail, new_id, Json, Request};
+use std::collections::BTreeMap;
+
+struct State {
+    fields: BTreeMap<String, BTreeMap<String, String>>,
+    tables: BTreeMap<String, Json>,
+}
+
+fn fits(value: &Json, kind: &str) -> bool {
+    match kind {
+        "string" => matches!(value, Json::Str(_)),
+        "boolean" => matches!(value, Json::Bool(_)),
+        "integer" => matches!(value, Json::Int(_)),
+        _ => matches!(value, Json::Int(_) | Json::Num(_)),
+    }
+}
+
+fn read(raw: &[u8], wanted: &BTreeMap<String, String>) -> Result<BTreeMap<String, Json>, String> {
+    let Some(Json::Map(data)) = Json::parse(&String::from_utf8_lossy(raw)) else {
+        return Err("gövde geçerli bir JSON nesnesi olmalı".to_string());
+    };
+    let mut record = BTreeMap::new();
+    for (name, kind) in wanted {
+        match data.get(name) {
+            Some(value) if fits(value, kind) => record.insert(name.clone(), value.clone()),
+            _ => return Err(format!("'{name}' alanı zorunlu ve türü {kind} olmalı")),
+        };
+    }
+    Ok(record)
+}
+
+fn persist(tables: &BTreeMap<String, Json>) {
+    http::save(&Json::Map(tables.clone()));
+}
+
+fn handle(state: &mut State, request: &Request) -> (u16, Json) {
+    let parts: Vec<&str> = request.parts.iter().map(String::as_str).collect();
+    let method = request.method.as_str();
+    if method == "GET" && parts == ["health"] {
+        return (200, Json::object(vec![("status", Json::text("ok"))]));
+    }
+    if parts.is_empty() || parts.len() > 2 || !state.fields.contains_key(parts[0]) {
+        return fail(404, "bulunamadı");
+    }
+    let wanted = state.fields[parts[0]].clone();
+    let mut rows = match state.tables.get(parts[0]) {
+        Some(Json::List(rows)) => rows.clone(),
+        _ => Vec::new(),
+    };
+    if parts.len() == 1 {
+        if method == "GET" {
+            return (200, Json::object(vec![("items", Json::List(rows))]));
+        }
+        if method != "POST" {
+            return fail(405, "yöntem desteklenmiyor");
+        }
+        let mut record = match read(&request.raw, &wanted) {
+            Ok(record) => record,
+            Err(problem) => return fail(400, &problem),
+        };
+        record.insert("id".to_string(), Json::Str(new_id()));
+        rows.push(Json::Map(record.clone()));
+        state.tables.insert(parts[0].to_string(), Json::List(rows));
+        persist(&state.tables);
+        return (201, Json::Map(record));
+    }
+    let Some(index) = rows.iter().position(|row| row.get("id").map(Json::str) == Some(parts[1])) else {
+        return fail(404, "kayıt yok");
+    };
+    let answer = match method {
+        "GET" => return (200, rows[index].clone()),
+        "PUT" | "PATCH" => {
+            let mut record = match read(&request.raw, &wanted) {
+                Ok(record) => record,
+                Err(problem) => return fail(400, &problem),
+            };
+            record.insert("id".to_string(), Json::text(parts[1]));
+            rows[index] = Json::Map(record);
+            rows[index].clone()
+        }
+        "DELETE" => {
+            rows.remove(index);
+            Json::object(vec![("deleted", Json::text(parts[1]))])
+        }
+        _ => return fail(405, "yöntem desteklenmiyor"),
+    };
+    state.tables.insert(parts[0].to_string(), Json::List(rows));
+    persist(&state.tables);
+    (200, answer)
+}
+
+fn main() {
+    let text = std::fs::read_to_string("resources.json").expect("resources.json");
+    let Some(Json::List(list)) = Json::parse(&text) else { panic!("resources.json okunamadı") };
+    let mut fields = BTreeMap::new();
+    for resource in list {
+        let name = resource.get("name").map(Json::str).unwrap_or_default().to_string();
+        if let Some(Json::Map(found)) = resource.get("fields") {
+            fields.insert(name, found.iter().map(|(k, v)| (k.clone(), v.str().to_string())).collect());
+        }
+    }
+    let tables = match http::load() {
+        Some(Json::Map(found)) => found,
+        _ => BTreeMap::new(),
+    };
+    http::serve(State { fields, tables }, handle);
+}

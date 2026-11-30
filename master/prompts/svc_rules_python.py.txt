@@ -1,0 +1,5 @@
+"""Business rules of this service. check() returns an error text to refuse a record, or None to accept it."""
+
+
+def check(resource, record, others, db):
+    return None

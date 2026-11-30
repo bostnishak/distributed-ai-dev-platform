@@ -1,0 +1,68 @@
+// Persistent tables in SQLite (data/app.db), built into Node 22. Values are always bound, never pasted.
+const { DatabaseSync } = require("node:sqlite");
+const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const TYPES = { string: "TEXT", integer: "INTEGER", number: "REAL", boolean: "INTEGER" };
+const q = (name) => `"${name.replaceAll('"', '""')}"`;
+
+class Store {
+  constructor(tables) {
+    const folder = process.env.DATA_DIR || "data";
+    fs.mkdirSync(folder, { recursive: true });
+    this.db = new DatabaseSync(path.join(folder, "app.db"));
+    this.tables = tables;
+    for (const [table, fields] of Object.entries(tables)) {
+      const columns = Object.entries(fields).map(([name, kind]) => `${q(name)} ${TYPES[kind]}`).join(", ");
+      this.db.exec(`CREATE TABLE IF NOT EXISTS ${q(table)} (id TEXT PRIMARY KEY, ${columns})`);
+    }
+  }
+
+  value(kind, value) {
+    return kind === "boolean" ? (value ? 1 : 0) : value;
+  }
+
+  row(table, row) {
+    const record = { id: row.id };
+    for (const [name, kind] of Object.entries(this.tables[table])) record[name] = kind === "boolean" ? Boolean(row[name]) : row[name];
+    return record;
+  }
+
+  all(table) {
+    return this.db.prepare(`SELECT * FROM ${q(table)}`).all().map((row) => this.row(table, row));
+  }
+
+  find(table, field, value) {
+    return this.db.prepare(`SELECT * FROM ${q(table)} WHERE ${q(field)} = ?`).all(value).map((row) => this.row(table, row));
+  }
+
+  get(table, id) {
+    return this.find(table, "id", id)[0] || null;
+  }
+
+  insert(table, record) {
+    const id = randomUUID().replaceAll("-", "");
+    const names = Object.keys(this.tables[table]);
+    const columns = ["id", ...names.map(q)].join(", ");
+    const marks = new Array(names.length + 1).fill("?").join(", ");
+    const values = names.map((name) => this.value(this.tables[table][name], record[name] ?? null));
+    this.db.prepare(`INSERT INTO ${q(table)} (${columns}) VALUES (${marks})`).run(id, ...values);
+    return this.get(table, id);
+  }
+
+  update(table, id, changes) {
+    const names = Object.keys(this.tables[table]).filter((name) => name in changes);
+    if (names.length) {
+      const sets = names.map((name) => `${q(name)} = ?`).join(", ");
+      this.db.prepare(`UPDATE ${q(table)} SET ${sets} WHERE id = ?`).run(...names.map((name) => this.value(this.tables[table][name], changes[name])), id);
+    }
+    return this.get(table, id);
+  }
+
+  delete(table, id) {
+    return this.db.prepare(`DELETE FROM ${q(table)} WHERE id = ?`).run(id).changes > 0;
+  }
+}
+
+module.exports = Store;
