@@ -66,13 +66,45 @@ def _build_toolchain(language: Language) -> bool:
         _log.warning("araç imajı kurulamadı (%s): %s", language.key, built.stderr[-500:])
     return built.returncode == 0
 
-_ALIASES = (("csharp", r"c#|c ?sharp|\.net\b|asp\.net"), ("rust", r"\brust\b"), ("go", r"\bgo(?:lang)?\b"), ("java", r"\bjava\b(?!script)"), ("node", r"node(?:\.?js)?\b|javascript|express"), ("python", r"python|fastapi|flask|django"))
+_ALIASES = (("csharp", r"c#|c ?sharp|\.net\b|asp\.net"), ("rust", r"\brust\b"), ("go", r"\bgo(?:lang)?\b"), ("java", r"\bjava\b(?!\s?script)"), ("node", r"node(?:\.?js)?\b|java\s?script|express"), ("python", r"python|fastapi|flask|django"))
+
+
+_REJECTED_RE = r"(?:c#|\.net|[a-z+]+)(?:['\u2019]?\w+)?\s+(?:değil|kullanma\w*|istemiyorum|olmasın)"
+_OTHER_LANGUAGES = {"php": "PHP", "ruby": "Ruby", "typescript": "TypeScript", "kotlin": "Kotlin", "swift": "Swift", "dart": "Dart", "scala": "Scala", "perl": "Perl", "elixir": "Elixir",
+                    "haskell": "Haskell", "cobol": "COBOL", "fortran": "Fortran", "c\\+\\+": "C++", "cpp": "C++", "c": "C"}
+_OTHER_DATABASES = {r"mongo\s?db|\bmongo\b": "MongoDB", r"\bredis\b": "Redis", r"\boracle\b": "Oracle", r"\bmssql\b|sql server": "SQL Server", r"cassandra": "Cassandra",
+                    r"dynamo\s?db": "DynamoDB", r"firebase|firestore": "Firebase", r"couch\s?db": "CouchDB"}
+
+
+def unsupported_language(request: str) -> str:
+    """The name of a requested programming language the platform cannot write, "" when there is none."""
+    import re
+
+    low = re.sub(_REJECTED_RE, " ", request.lower())
+    for word, name in _OTHER_LANGUAGES.items():
+        mark = word if word == "c\\+\\+" else rf"\b{word}\b"
+        after = r"\s+(?:ile|dil\w*)" if word == "c" else r"(?:['\u2019]?\w+)?\s+(?:ile\b|dil\w*|çevir\w*|(?:rest\s+)?(?:servis|api|backend|script|kod)\w*)"
+        if re.search(rf"(?<![\w+#]){mark}{after}|\bin\s+{mark}", low):
+            return name
+    return ""
+
+
+def unsupported_databases(request: str) -> list[str]:
+    import re
+
+    return [name for pattern, name in _OTHER_DATABASES.items() if re.search(pattern, request.lower())]
+
+
+def refusal(language: str) -> str:
+    return (f"**{language} ile yazamıyorum**, bu yüzden hiçbir şey kurmadım ve başka bir dille yerine yazmadım.\n\n"
+            "Backend servisi kurabildiğim diller: Python, Node.js (JavaScript), Go, Java, Rust, C#. Tarayıcı uygulamaları HTML ve JavaScript ile yazılır.\n\n"
+            "Bunlardan birini söyle (örnek: `aynı servisi python ile yaz`), hemen kurayım.")
 
 
 def language_of(request: str) -> str:
     import re
 
-    low = request.lower()
+    low = re.sub(_REJECTED_RE, " ", request.lower())
     return next((key for key, pattern in _ALIASES if re.search(pattern, low)), "python")
 
 

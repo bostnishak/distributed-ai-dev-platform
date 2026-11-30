@@ -27,6 +27,7 @@ import panel_check
 import panel_mend
 import panel_plan
 import panel_templates
+import screen_list
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
@@ -55,10 +56,10 @@ class Spec:
 
 
 def _screen_names(prompt: str) -> list[str]:
-    listed = re.search(r"(?:Ekranlar|Sayfalar)\s*:\s*([^\n.]+)", prompt)
-    if listed:
-        return [n.strip() for n in listed.group(1).split(",") if n.strip()]
-    return [n.strip() for n in re.findall(r"^\s*\d+[.)]\s*([^:\n]{2,30}):", prompt, re.MULTILINE)]
+    if listed := screen_list.listed(prompt):
+        return [name for name, _ in listed]
+    found = [n.strip() for n in re.findall(r"^\s*\d+[.)]\s*([^:\n]{2,30}):", prompt, re.MULTILINE)]
+    return found if len(found) >= 3 else []
 
 
 def _described(prompt: str, names: list[str], name: str) -> str:
@@ -70,9 +71,10 @@ def _described(prompt: str, names: list[str], name: str) -> str:
 
 def parse(prompt: str) -> Spec | None:
     names = _screen_names(prompt)[:MAX_SCREENS]
-    if len(names) < 3:
+    if len(names) < 2:
         return None
-    screens = tuple((name, _described(prompt, names, name)) for name in names)
+    notes = dict(screen_list.listed(prompt))
+    screens = tuple((name, _described(prompt, names, name) or notes.get(name, "")) for name in names)
     given = [c.lower() for c in _COLOR_RE.findall(prompt)]
     colors = tuple((given + list(_DEFAULT_COLORS[len(given):]))[:5])
     title = re.split(r"\s+adlı\b|[\n.:]", prompt.strip(), maxsplit=1)[0].strip()[:60] or "Uygulama"

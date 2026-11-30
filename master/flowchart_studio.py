@@ -87,8 +87,15 @@ def stuck_steps(flow: dict[str, Any]) -> list[str]:
     return [s["label"] for s in flow["steps"] if s["id"] not in finishing]
 
 
+_DRAWING_RE = re.compile(r"diyagram|şema|sema|flow\s*chart|çiz|ciz|draw", re.IGNORECASE)
+_PRODUCT_RE = re.compile(r"\bsite\w*|uygulama|yazılım|yazilim|program|platform|satan|hesapla|tablo\w*|\bapp\b|website", re.IGNORECASE)
+
+
 def is_flow_request(prompt: str) -> bool:
-    return bool(_FLOW_RE.search(prompt or "")) and not _NOT_FLOW_RE.search(prompt or "")
+    text = prompt or ""
+    if not _FLOW_RE.search(text) or _NOT_FLOW_RE.search(text):
+        return False
+    return bool(_DRAWING_RE.search(text)) or not _PRODUCT_RE.search(text)
 
 
 def clean(parsed: dict[str, Any] | None) -> dict[str, Any] | None:

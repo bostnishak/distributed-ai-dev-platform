@@ -22,7 +22,7 @@ _MIC_RE = re.compile(r"mikrofon|ses kayd|ses kaydet|sesli not|ses al", re.IGNORE
 _APP_RE = re.compile(r"web ?site\w*|\bsite(?:si)?\b|uygulama\w*|\baraç\b|program\w*|\bsayfa\w*|proje\w*", re.IGNORECASE)
 _WISH_RE = re.compile(r"istiyorum|isterim|lazım|gerekiyor|\byap\w*|hazırla\w*|oluştur\w*|\bkur\w*|tasarla\w*|geliştir\w*", re.IGNORECASE)
 # anything beyond capture and recording is a product of its own and goes to the ordinary builder
-_MORE_RE = re.compile(r"barkod|qr|yüz tan|tanıma|analiz|görüntülü (?:görüşme|sohbet|arama)|canlı yayın|randevu|stok|satış|üye|market|ders|oyun|yazıya (?:dök|çevir)", re.IGNORECASE)
+_MORE_RE = re.compile(r"barkod|qr|yüz tan|tanıma|analiz|görüntülü (?:görüşme|sohbet|arama)|canlı yayın|randevu|stok|satış|üye|market|ders|oyun|yazıya (?:dök|çevir)|satan|satıcı|satılan|mağaza|e-?ticaret|kirala|galeri|ürün|fiyat|sipariş|katalog", re.IGNORECASE)
 
 
 def wants(prompt: str) -> bool:

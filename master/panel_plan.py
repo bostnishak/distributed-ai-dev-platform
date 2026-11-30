@@ -40,6 +40,13 @@ _DEFAULT_SCREENS = (
 )
 
 
+# "5 dakikada bitir", "30 saniyede yap", "yarım saat"
+_WITHIN_RE = re.compile(r"(\d{1,3}|yarım|bir)\s*(dk|dakika|saat|saniye|sn)(?:da|de|ta|te|ya|ye)?\s+(?:içinde\s+)?(?:bitir|bitsin|hazır|yap|teslim|olsun|lazım)")
+_HALF_HOUR_RE = re.compile(r"\byarım saat(?:im var)?\s*[.!]?$")
+_HURRY_RE = re.compile(r"\bacelem var\b|\bacil\b")
+_HURRY_SECONDS = 600
+
+
 def _low(text: str) -> str:
     return text.replace("I", "ı").replace("İ", "i").lower()
 
@@ -56,12 +63,15 @@ def wants_pages(prompt: str) -> bool:
 
 def budget_seconds(prompt: str) -> int:
     """The time the user says they have, 0 when they set none."""
-    found = _BUDGET_RE.search(_low(prompt))
+    low = _low(prompt)
+    found = _BUDGET_RE.search(low) or _WITHIN_RE.search(low)
     if not found:
-        return 0
+        return 30 * 60 if _HALF_HOUR_RE.search(low) else _HURRY_SECONDS if _HURRY_RE.search(low) else 0
     amount, unit = found.group(1), found.group(2)
-    minutes = {"yarım": 30, "bir": 60}[amount] if amount in ("yarım", "bir") and unit.startswith("saat") else (int(amount) * (60 if unit.startswith("saat") else 1) if amount.isdigit() else 0)
-    return minutes * 60
+    size = 3600 if unit.startswith("saat") else 1 if unit.startswith(("saniye", "sn")) else 60
+    if amount.isdigit():
+        return int(amount) * size
+    return {"yarım": size // 2, "bir": size}[amount]
 
 
 def _clean(text: Any, limit: int) -> str:

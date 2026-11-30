@@ -14,6 +14,8 @@ from typing import Any
 import httpx
 from fastapi.responses import StreamingResponse
 
+import assistant_cad_cnc as cad
+import change_words
 import chat_actions
 import chat_stream
 import checkpoint
@@ -25,6 +27,7 @@ import host_gate
 import panel_revise
 import phrasing
 import service_revise
+import service_run
 import spec_contract
 import tier0_edit
 
@@ -49,7 +52,7 @@ def is_revision(prompt: str) -> bool:
         return False
     if _IN_PROJECT_RE.match(prompt) or (_UI_RE.search(prompt) and panel_revise.is_complaint(prompt)):
         return True
-    return bool(tier0_edit.parse(prompt) or tier0_edit._LINT_RE.match(prompt) or _CHANGE_RE.search(prompt) or (_UI_RE.search(prompt) and _MAKE_RE.search(prompt)))
+    return bool(change_words.wants_change(prompt) or tier0_edit.parse(prompt) or tier0_edit._LINT_RE.match(prompt) or _CHANGE_RE.search(prompt) or (_UI_RE.search(prompt) and _MAKE_RE.search(prompt)))
 
 
 def last_workspace_id(history: str) -> str:
@@ -79,8 +82,16 @@ def _specialised(ws_id: str, ws_dir, prompt: str) -> StreamingResponse | None:
     return None
 
 
+def _cannot_write(prompt: str, has_file: bool) -> StreamingResponse | None:
+    """A build in a language the platform has no way to write is refused, never swapped for another."""
+    other = service_run.unsupported_language(prompt)
+    if has_file or not other or not cad.is_project_build_request(prompt, None):
+        return None
+    return chat_stream.reply(_say(service_run.refusal(other)), "dil", "proje")
+
+
 def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | None:
-    if (action := chat_actions.fastpath(prompt, history, has_file)) is not None:
+    if (action := chat_actions.fastpath(prompt, history, has_file) or _cannot_write(prompt, has_file)) is not None:
         return action  # run, push, database, plan...: not a change to the code
     if not has_file and (resumed := checkpoint.fastpath(prompt, history)) is not None:
         return resumed

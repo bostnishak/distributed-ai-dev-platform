@@ -54,6 +54,8 @@ def kind_of(ws_dir: Path, prompt: str) -> str:
 def no_other_language(ws_dir: Path, prompt: str) -> str:
     """The honest answer when another language is asked for something that is not a backend service."""
     meta = _meta(ws_dir)
+    if (other := service_run.unsupported_language(prompt)) and not _OTHER_RE.search(prompt):
+        return service_run.refusal(other)
     if meta.get("service") or meta.get("plan_only") or _OTHER_RE.search(prompt):
         return ""
     asked = _DIALECT_RE.search(prompt) or _LANGUAGE_RE.search(prompt)

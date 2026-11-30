@@ -27,7 +27,10 @@ def _sources(ws_dir: Path):
 
 def scan(ws_dir: Path) -> list[dict[str, object]]:
     """Findings as {file, line, rule, secret}. Secrets are looked for in every file, unsafe patterns in source files."""
-    found: list[dict[str, object]] = [{"file": name, "line": 0, "rule": why, "secret": True} for name, why in secret_rules.findings(ws_dir)]
+    found: list[dict[str, object]] = []
+    for name, why in secret_rules.findings(ws_dir):
+        rule, _, line = why.partition(" (satır ")
+        found.append({"file": name, "line": int(line.rstrip(")") or 0), "rule": rule, "secret": True})
     for path in _sources(ws_dir):
         for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
             found += [{"file": path.relative_to(ws_dir).as_posix(), "line": number, "rule": name, "secret": False} for name, rx in _UNSAFE_RULES if rx.search(line)]

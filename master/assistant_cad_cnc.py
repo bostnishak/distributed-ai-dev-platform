@@ -119,12 +119,20 @@ def is_zip_workspace_request(prompt: str, file: UploadFile | None) -> bool:
     return bool(_ZIP_WORKSPACE_EDIT_RE.search(lower))
 
 
+# products a person names without a verb: "todo app", "hesap makinesi istiyorum"
+_BARE_PRODUCT_RE = re.compile(r"\b(?:hesap makinesi|todo|to-do|yapılacaklar listesi|portf[öo]l?y[oö]?\s+site\w*|restoran menüsü\w*|snake (?:game|oyunu))\b")
+_BARE_WISH_RE = re.compile(r"istiyorum|isterim|lazım|\bolsun\b|\byap\w*|hazırla\w*|\bkur\b|oluştur\w*|\bapp\b|\bgame\b")
+_WONDERS_RE = re.compile(r"\b(?:zor|kolay|mümkün|mantıklı|gerekli|pahalı)\s+m[ıiuü]\b|ne kadar (?:sürer|tutar)|\bmaliyeti\b|\bfikri\b|\bfikir\b")
+
+
 def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
     if file is not None and file.filename:
         return False
     lower = re.sub(r"<[^>]*>|```.*?```|`[^`]*`", " ", prompt.lower(), flags=re.S).strip()  # markup/code in the message is not a project noun
-    if CODE_ONLY_RE.search(lower):
+    if CODE_ONLY_RE.search(lower) or _WONDERS_RE.search(lower):
         return False
+    if len(lower.split()) <= 8 and _BARE_PRODUCT_RE.search(lower) and _BARE_WISH_RE.search(lower) and not re.search(r"nedir|nasıl|\?\s*$", lower):
+        return True
     if re.search(r"nedir|ne demek|açıkla(?!ma)|acikla(?!ma)|farkı ne|farki ne|nasıl yapılır|nasil yapilir|nasıl oluşturulur|nasil olusturulur|how to ", lower):  # "açıklama" is a field name
         return False
     if service_builder.wants_service(lower) or exam_calc.wants(lower) or file_app.wants(lower) or device_app.wants(lower):  # a backend, an exam calculator, a file tool

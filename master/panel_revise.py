@@ -16,10 +16,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import change_words
 import json_repair
 import panel_builder
 import panel_check
+import panel_colours
 import panel_mend
+import panel_pages
 import panel_templates
 from prompt_loader import load_prompt
 
@@ -32,14 +35,8 @@ _COMPLAINT_RE = re.compile(
     r"|\bolsun\b|\byap\b|\bkoy\b|\bgöster|basınca|tıklayınca|renk|\btema\b|daha (?:büyük|küçük|güzel|sade|koyu|açık|fazla|iyi)",
 )
 _ELSEWHERE_RE = re.compile(r"nedir|ne demek|nasıl yapılır|açıkla|yeni (?:bir )?(?:proje|uygulama|site)|başka bir (?:proje|site|uygulama)|sıfırdan|pdf|word|excel|sunum|e-?posta")
-_NEW_PAGE_RE = re.compile(r"((?:[^\W\d_]{2,}\s+){1,5})(?:sayfa(?:sı)?|sekme(?:si)?|ekran(?:ı)?)\s+(?:da\s+|de\s+)?(?:ekle|olsun|koy|yap|lazım|aç)")
-_DOES_RE = re.compile(r"(?:yen|yan|eren|iren|sunan|tutan)$")  # "listeleyen", "gösteren": what the page does, not its name
-_NOT_A_NAME = {"bir", "yeni", "ayrı", "bir de", "de yeni", "bir yeni", "şu", "bu", "de", "da", "ayrıca", "ek", "mevcut", "lütfen", "bana"}
-_NOT_PART = {"olan", "bulunan", "içeren", "icin", "için", "formu", "formlu", "listesi olan"}  # how the page is described, not what it is called
-_COLOR_WORDS = {"mavi": "#2563eb", "lacivert": "#1e3a8a", "yeşil": "#16a34a", "kırmızı": "#dc2626", "turuncu": "#ea580c", "mor": "#7c3aed", "pembe": "#db2777",
-                "sarı": "#eab308", "turkuaz": "#0d9488", "gri": "#475569", "siyah": "#111827", "bordo": "#9f1239", "kahverengi": "#92400e"}
-_DARK = ("#0f172a", "#1e293b")
-_LIGHT = ("#f8fafc", "#ffffff")
+new_palette = panel_colours.new_palette
+new_page_name = panel_pages.new_page_name
 
 
 def _low(text: str) -> str:
@@ -52,51 +49,7 @@ def is_panel(ws_dir: Path) -> bool:
 
 def is_complaint(prompt: str) -> bool:
     low = _low(prompt)
-    return len(prompt) <= 2000 and bool(_COMPLAINT_RE.search(low)) and not _ELSEWHERE_RE.search(low)
-
-
-# whole words only: "koyuver" is not "koyu", "açıkla" is not "açık", "moral" is not "mor"
-_DARK_RE = r"\bkoyu(?:\b|laştır\w*|ca\b)|\bkaranlık|\bdark\b"
-_LIGHT_RE = r"\baçık\s+(?:tema|renk|olsun|yap)|\baydınlık|\bbeyaz(?:\b|a\b)|\blight\b"
-
-
-def _color(word: str) -> str:
-    return rf"\b{word}(?:y?[ae]|y?[ıiuü]|l[ae]r\w*|ims[ıi]|ums[uü]|l[ıiuü]k)?\b"
-
-
-def new_palette(prompt: str, colors: tuple[str, ...]) -> tuple[str, ...] | None:
-    """The palette after a request about colours or the theme; None when the message is not about them."""
-    low = _low(prompt)
-    if not re.search(rf"\brenk|\brengi|\btema|arka ?plan|#[0-9a-f]{{6}}|{_DARK_RE}|{_LIGHT_RE}|" + "|".join(_color(word) for word in _COLOR_WORDS), low):
-        return None
-    bg, card, main, accent, extra = colors
-    if re.search(_DARK_RE, low):
-        bg, card = _DARK
-        extra = "#f8fafc"
-    elif re.search(_LIGHT_RE, low):
-        bg, card = _LIGHT
-        extra = "#0f172a"
-    named = re.findall(r"#[0-9a-f]{6}", low) or [code for word, code in _COLOR_WORDS.items() if re.search(_color(word), low)]
-    if named:
-        main, accent = named[0], named[1] if len(named) > 1 else accent
-    changed = (bg, card, main, accent, extra)
-    return changed if changed != colors else None
-
-
-def new_page_name(prompt: str, existing: list[str]) -> str:
-    found = _NEW_PAGE_RE.search(_low(prompt))
-    if not found:
-        return ""
-    words = [w for w in found.group(1).split() if w not in _NOT_A_NAME]
-    does = bool(words) and bool(_DOES_RE.search(words[-1]))
-    while words and (_DOES_RE.search(words[-1]) or words[-1] in _NOT_PART):
-        words.pop()
-    if does and words and words[-1].endswith(("leri", "ları")):  # "üyeleri listeleyen": the object's suffix is not part of the name
-        words[-1] = words[-1][:-1]
-    elif does and words and words[-1].endswith(("ini", "ını", "unu", "ünü")):  # "ders saatlerini gösteren" -> "Ders Saatleri"
-        words[-1] = words[-1][:-2]
-    name = " ".join(words[-2:]).title()
-    return "" if not name or any(_low(name) in _low(e) or _low(e) in _low(name) for e in existing) else name
+    return len(prompt) <= 2000 and bool(_COMPLAINT_RE.search(low) or change_words.wants_change(low)) and not _ELSEWHERE_RE.search(low)
 
 
 async def targets(spec: panel_builder.Spec, prompt: str, ask_model: Any) -> list[int]:

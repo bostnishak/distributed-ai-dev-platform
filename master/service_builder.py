@@ -29,7 +29,7 @@ _log = logging.getLogger(__name__)
 _RULE_ATTEMPTS = 3
 _MAX_RESOURCES = 12
 _PAYMENT_RE = re.compile(r"ödeme|odeme|payment|tahsilat|checkout|sanal pos", re.IGNORECASE)
-_BACKEND_RE = re.compile(r"back[\s-]?end|\bap[iı](?:\b|['\u2019]?(?:s[iı]|ler))|\bservis\w*|\bsunucu\w*|mikroservis|microservice|altyapı\w*|altyapi\w*|\brest\b|\bendpoint|veri ?tabanı\w*|veritabani\w*|\bdatabase\b|\bsqlite\b|\bpostgres\w*|\bmysql\b")
+_BACKEND_RE = re.compile(r"back[\s-]?end|arka ?u[cç]\w*|\bfastapi\b|\bflask\b|\bexpress\b|spring boot|\bap[iı](?:\b|['\u2019]?(?:s[iı]|ler))|\bservis\w*|\bsunucu\w*|mikroservis|microservice|altyapı\w*|altyapi\w*|\brest\b|\bendpoint|veri ?tabanı\w*|veritabani\w*|\bdatabase\b|\bsqlite\b|\bpostgres\w*|\bmysql\b")
 _WISH_RE = re.compile(r"istiyorum|isterim|lazım|gerekiyor|\byap\w*|hazırla\w*|oluştur\w*|\bkur\w*|tasarla\w*|geliştir\w*|\bkodla\w*|\byaz\w*")
 _NOT_RE = re.compile(r"nedir|nasıl|açıkla|hakkında|sitesi|web ?site|arayüz|frontend|\bpanel|ekran|sayfa|pdf|word|excel|sunum|düzelt|güncelle|değiştir|servis saati|servis aracı|masaüstü|masaustu|tkinter|pygame|\.exe\b|\boyun|komut satır|\bcli\b")
 _SIGN_IN_RE = re.compile(r"kullanıcı girişi|giriş yap|üyelik|üye ol|\blogin\b|\bregister\b|kimlik doğrulama|şifre|parola|\bauth|\bjwt\b|oturum", re.IGNORECASE)
@@ -53,12 +53,20 @@ def _low(text: str) -> str:
     return text.replace("I", "ı").replace("İ", "i").lower()
 
 
+# "teknik servis", "okul servisi": a repair shop or a school bus, not a web service
+_TRADE_SERVICE_RE = re.compile(r"(?:teknik|okul|yemek|askeri|personel|oto|araç|arac|müşteri|musteri|yetkili|kurye|garson)\s+servis\w*|servis\s+(?:takip|arıza|ariza|çanta|canta|elemanı|ücreti|ucreti|süresi|suresi)")
+_NAMES_API_RE = re.compile(r"(?:\bapi['\u2019]?s[iı]|back[\s-]?end['\u2019]?[iı]|arka ?ucu)\s*[.!]?$")  # "fastapi ile blog api'si": the product named is the wish
+
+
 def wants_service(prompt: str) -> bool:
     """A request for a backend: a service, an API, a database or an infrastructure, not a page to look at."""
     low = _low(prompt.strip())
     if not low or len(low.split()) > 120 or _NOT_RE.search(low):
         return False
-    return bool(_BACKEND_RE.search(low) and _WISH_RE.search(low))
+    hits = [m[0] for m in _BACKEND_RE.finditer(low)]
+    if hits and all(hit.startswith("servis") for hit in hits) and (_TRADE_SERVICE_RE.search(low) or re.search(r"uygulama\w*|program\w*|\bapp\b", low)):
+        return False
+    return bool(hits and (_WISH_RE.search(low) or _NAMES_API_RE.search(low)))
 
 
 def dialects_of(prompt: str) -> list[str]:
@@ -218,6 +226,8 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     if language.key in service_run.TOOLCHAINS:
         ci_flow.write_dockerfile(ws_dir, meta)
     warnings = [*_notes(prompt, contract, language), *([contract.assumed] if contract.assumed else [])]
+    if missing := service_run.unsupported_databases(prompt):
+        warnings.insert(0, f"Eksik: {', '.join(missing)} desteklemiyorum; istediğin veritabanı KULLANILMADI, servis {_STORED.get(language.key, 'dosya deposu')} ile çalışıyor. Desteklenenler: SQLite, PostgreSQL, MySQL.")
     if note := _database_note(dialects, language.key):
         warnings.append(note)
     async for event in _prove(ws_dir, prompt, contract, language, generate):
