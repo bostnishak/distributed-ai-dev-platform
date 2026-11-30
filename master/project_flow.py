@@ -25,6 +25,7 @@ import docs_vault
 import done_gate
 import edit_guard
 import emoji_policy
+import exam_calc
 import failure_rules
 import glass_box
 import json_repair
@@ -274,7 +275,9 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
     """Drop-in replacement for workspace_builder.stream_generate_project; several named screens are built one at a time."""
     import workspace_builder as wb
 
-    if panel_builder.parse(prompt):
+    if exam_calc.wants(prompt):
+        events = exam_calc.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif panel_builder.parse(prompt):
         events = panel_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif project_type in ("auto", "web", "fullstack") and service_builder.wants_service(prompt):
         events = service_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))

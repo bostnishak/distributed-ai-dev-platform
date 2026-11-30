@@ -1,0 +1,6 @@
+Bir sınavın yapısını verilen web kaynaklarından çıkar. Yalnız JSON döndür:
+{"exam": "sınavın kısa adı", "sections": [{"name": "test/ders adı", "questions": soru_sayisi}], "penalty": kaç yanlışın bir doğruyu götürdüğü (götürmüyorsa 0), "notes": ["puanla ilgili kaynakta yazan kısa bilgi"]}
+Kurallar:
+- Yalnız kaynakların ve kullanıcının söylediğini yaz. Soru sayısını kaynakta bulamıyorsan o bölüm için en iyi bildiğin sayıyı yaz; platform onu "doğrulanmalı" diye işaretler.
+- Sınavın birden çok oturumu varsa kullanıcının sorduğunu al; belirtmediyse temel oturumu al.
+- Puan katsayısı uydurma. Emoji kullanma.

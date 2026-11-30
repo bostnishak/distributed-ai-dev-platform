@@ -39,7 +39,31 @@
   }
 
   // a card has no place inside a table cell: only its value is shown there
-  const cell = value => typeof value === 'boolean' ? (value ? '✓' : '—') : value instanceof Element && value.classList.contains('stat') ? value.querySelector('strong').textContent : value;
+  // a value the data does not have is shown as a dash, never as "undefined"
+  const missing = value => value === undefined || value === null || Number.isNaN(value);
+  const plainName = text => String(text ?? '').toLocaleLowerCase('tr').replace(/[ıçğöşü]/g, c => ({ ı: 'i', ç: 'c', ğ: 'g', ö: 'o', ş: 's', ü: 'u' })[c]).replace(/[^a-z0-9]/g, '');
+  // a column whose key no record has is matched to the field with the same name written differently
+  function findKeys(columns, rows) {
+    const keys = [...new Set([].concat(rows).filter(r => r && typeof r === 'object').flatMap(Object.keys))];
+    return columns.map(column => {
+      if (column.format || keys.includes(column.key)) return column;
+      const wanted = [plainName(column.key), plainName(column.label)].filter(Boolean);
+      const found = keys.find(k => wanted.includes(plainName(k))) || keys.find(k => wanted.some(w => w.length > 2 && (plainName(k).startsWith(w) || w.startsWith(plainName(k)) && plainName(k).length > 2)));
+      return found ? { ...column, key: found } : column;
+    });
+  }
+  const BROKEN = /\bundefined\b|\bNaN\b|\[object Object\]/g;
+  function hideGaps(section) {
+    const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+    let count = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const clean = node.textContent.replace(BROKEN, '—');
+      if (clean !== node.textContent) { node.textContent = clean; count += 1; }
+    }
+    section.dataset.gaps = String(count);  // the delivery check still reports them
+  }
+
+  const cell = value => missing(value) ? '—' : typeof value === 'boolean' ? (value ? '✓' : '—') : value instanceof Element && value.classList.contains('stat') ? value.querySelector('strong').textContent : value;
 
   // {label, onClick} is also written as {text, onclick}, {name, action} or as a ready button element
   const acts = list => [].concat(list ?? []).filter(Boolean).map(a => {
@@ -106,6 +130,7 @@
       rows = rows ?? [];
       columns = columns ?? Object.keys(rows[0] || {}).map(key => ({ key, label: key }));
       if (rows && !Array.isArray(rows)) rows = Object.values(rows);
+      columns = findKeys([].concat(columns).map(c => (typeof c === 'string' ? { key: c, label: c } : c)), rows);
       const view = views[`${current}:${tableNo++}`] ||= { sort: null, ascending: true, query: '' };
       const body = h('tbody');
       const fill = () => {
@@ -269,6 +294,7 @@
         section.append(h('p', { class: 'error' }, 'Bu ekran çizilemedi: ' + error.message));
       }
     });
+    document.querySelectorAll('main > section:not([hidden])').forEach(hideGaps);
     fields().forEach((field, i) => { if (typed[i] && !['checkbox', 'radio', 'range', 'file'].includes(field.type)) field.value = typed[i]; });
     if (focus >= 0 && fields()[focus]) fields()[focus].focus();
     drawing = false;

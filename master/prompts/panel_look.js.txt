@@ -16,4 +16,5 @@
       if (name && cells.length === rows.length && cells.every(c => !c.querySelector('input,button,.progress') && /^(|0|0 ₺|₺0|—|-)$/.test(c.textContent.trim()))) found.push(`"${name}" sütunu her satırda boş ya da 0: bu sütunun key adı veride yok, alanı veriden al ya da hesapla`); }); }
   for (const grid of s.querySelectorAll('.gallery > .grid')) if (!grid.children.length) found.push('kart ızgarası boş: ui.gallery verilen dizide kayıt yok; veride olan dizinin adını kullan');
   if ([...s.querySelectorAll('.tile')].filter(t => !(t.querySelector('h4') || {}).textContent?.trim()).length > 1) found.push('kartlar boş: ui.tile için title ve text alanlarını verideki gerçek alan adlarından ver');
+  if (Number(s.dataset.gaps || 0) > 0) found.push('ekranda undefined/NaN çıkıyor: kullanılan alan adı veride yok ya da sayı olmayan değer hesaplanıyor');
   return [...new Set(found)]; }
