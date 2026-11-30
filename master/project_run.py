@@ -19,6 +19,7 @@ import httpx
 
 import process_registry
 import process_utils
+import secret_rules
 import service_database
 import service_run
 from prompt_loader import load_prompt
@@ -101,10 +102,19 @@ def database_container(ws_id: str) -> str:
     return _names(ws_id)["db"]
 
 
-def _stage(ws_dir: Path, database: str) -> Path:
+def _private(ws_dir: Path) -> set[str]:
+    """Files a web server must never hand out: hidden ones, secret ones and those with a secret inside."""
+    hidden = {p.relative_to(ws_dir).as_posix() for p in secret_rules.project_files(ws_dir) if p.name.startswith(".") or p.name in ("Dockerfile", "docker-compose.yml")}
+    return hidden | {name for name, _ in secret_rules.findings(ws_dir)}
+
+
+def _stage(ws_dir: Path, database: str, *, web: bool = False) -> Path:
     stage = Path(tempfile.gettempdir()) / "cm6453_run" / ws_dir.name
     shutil.rmtree(stage, ignore_errors=True)
     shutil.copytree(ws_dir, stage, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*_SKIP))
+    if web:  # a page's files are all reachable by anyone who can open it
+        for name in _private(ws_dir):
+            (stage / name).unlink(missing_ok=True)
     if database:
         service_database.install_driver(stage, database)
     return stage
@@ -134,7 +144,7 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
     names = _names(ws_dir.name)
     label = f"{_LABEL}={ws_dir.name}"
     (ws_dir / ".data").mkdir(exist_ok=True)
-    stage = _stage(ws_dir, database)
+    stage = _stage(ws_dir, database, web=kind in ("static", "web"))
     interface = stage / "ui" if (stage / "ui" / "index.html").is_file() else None
     forward = stage / ".forward.py"
     forward.write_text(load_prompt("run_forward.py.txt"), encoding="utf-8")

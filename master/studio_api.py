@@ -24,6 +24,7 @@ import process_utils
 import project_flow
 import run_trace
 import sandbox
+import secret_rules
 import taste
 import workspace_builder as wb
 from access_control import require_local_or_admin
@@ -288,6 +289,8 @@ async def preview_workspace_file(id: str, filepath: str):
         if found is None:
             raise HTTPException(status_code=404, detail="Önizleme dosyası bulunamadı.")
         target = found
+    if secret_rules.hidden_from_preview(ws_dir, target):
+        raise HTTPException(status_code=404, detail="Önizleme dosyası bulunamadı.")
     media, _ = mimetypes.guess_type(str(target))
     headers = {
         "Cache-Control": "no-cache",

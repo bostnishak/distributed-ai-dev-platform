@@ -12,6 +12,7 @@ from pathlib import Path
 
 import github_flow
 import process_utils
+import secret_rules
 import service_database
 import service_run
 from prompt_loader import load_prompt
@@ -87,7 +88,8 @@ def workflow(steps: dict[str, str]) -> str:
 def write(ws_dir: Path, meta: dict) -> str:
     steps = plan(ws_dir, meta)
     (ws_dir / "Dockerfile").write_text(dockerfile(steps), encoding="utf-8")
-    (ws_dir / ".dockerignore").write_text(f".git\n.data\n.history\ndata\n{META_FILENAME}\n.env\n", encoding="utf-8")
+    hidden = "".join(f"**/{pattern}\n" for pattern in secret_rules.SECRET_FILES)
+    (ws_dir / ".dockerignore").write_text(f".git\n.data\n.history\ndata\n{META_FILENAME}\n{hidden}", encoding="utf-8")
     if not (ws_dir / "docker-compose.yml").is_file():
         (ws_dir / "docker-compose.yml").write_text(compose(steps), encoding="utf-8")
     folder = ws_dir / ".github" / "workflows"

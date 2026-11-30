@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+import access_control
 import config
 import memory_engine
 import user_profile as up
@@ -38,8 +40,13 @@ def _enforce_profiles_admin(request: Request) -> None:
 
 def _enforce_user_access(request: Request, target_user_id: str) -> None:
     """ALT-07 & ALT-08: Prevent unauthenticated access and cross-user IDOR on /api/user/{user_id}/*."""
-    if not auth_service.has_any_user() or _has_admin_token(request):
+    if _has_admin_token(request):
         return
+    if not auth_service.has_any_user():
+        client = request.client.host if request.client else ""
+        if client in access_control.LOCAL_HOSTS or os.environ.get("ALLOW_ANONYMOUS_LAN") == "1":
+            return
+        raise HTTPException(status_code=401, detail="Kullanıcı verileri yalnız bu bilgisayardan açılır; ağdan erişim için hesap oluştur.")
     user = auth_service.get_session_user(request.cookies.get(auth_service.SESSION_COOKIE_NAME))
     if not user:
         raise HTTPException(status_code=401, detail="Kullanıcı verilerine erişmek için oturum açmanız gerekir.")

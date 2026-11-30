@@ -1,7 +1,7 @@
 """Terminal and Git work on this computer, when its owner asks for it in the chat.
 
-Three rules. The command that runs is the one shown to the user: what the model proposes waits for a "evet" unless it
-only reads. What the user types themself runs at once unless it can destroy something. Some commands never run here
+Three rules. The command that runs is the one shown to the user: whoever wrote it, anything that does more than read
+inside the project waits for a "evet". Some commands never run here
 (wiping disks, reading credentials, downloading a script into a shell), whoever wrote them.
 
 Only the computer's owner reaches this (host_gate, checked by the caller).
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psutil
 
-import security_scan
+import secret_rules
 from prompt_loader import load_prompt
 
 _TIMEOUT_S = 180
@@ -32,7 +32,7 @@ _SECRET_ENV = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL", re.IGNO
 _READS = re.compile(
     r"^(?:git (?:status|log|diff|show|shortlog|blame|remote -v$|branch(?: -a| -v| -vv| --list)?$|tag$|stash list$)"
     r"|gh (?:run (?:list|view)|pr (?:list|view|status|checks)|repo view|issue list)"
-    r"|docker (?:ps|images|version|compose ps)|(?:python|node|npm|git|docker|gh) (?:--version|-v)$|dir|ls|pwd|tree)(?:\s|$)",
+    r"|docker (?:ps|images|version|compose ps)|(?:python|node|npm|git|docker|gh) (?:--version|-v)$|dir|ls|pwd|tree|type|cat|get-content)(?:\s|$)",
     re.IGNORECASE,
 )
 _CHAINING = re.compile(r"[;&|<>`(){}@$%\n]|--output|--ext-diff|--textconv")  # anything that could make a "reading" command do more
@@ -48,6 +48,13 @@ _NEVER: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(pattern, re.
     (r"gh\s+auth\s+(?:token|login|logout|refresh)|git\s+credential|\bcmdkey\b|vaultcmd|[\\/]\.ssh[\\/]|\bid_(?:rsa|ed25519)\b", "parola ya da anahtarlara dokunuyor"),
     (r"\b(?:iex|invoke-expression)\b|-e(?:nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{20,}|\b(?:curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)\b[^\n]*\|\s*(?:sh|bash|powershell|pwsh|python|cmd)\b",
      "indirileni ya da gizlenmiş bir kodu doğrudan çalıştırıyor"),
+    (r"\.git-credentials|\.aws[\\/]|gcloud[\\/]|\.azure[\\/]|\.kube[\\/]|hosts\.yml|credentials\.(?:db|json)|oauth_token|get-clipboard|\benv:(?:\s|$|\*)|gh\s+api\s+user",
+     "parola, belirteç ya da ortam değişkenlerini okuyor"),
+    (r"(?:\bcurl\b[^\n]*\s(?:-T|--upload-file|-F|--form|-d\s*@|--data\S*\s+@)|(?:invoke-restmethod|invoke-webrequest|\birm\b|\biwr\b)[^\n]*-(?:body|infile)\b|\.downloadfile|\.uploadfile|\bscp\b|\bftp\b)",
+     "dosya ya da veriyi dışarı gönderiyor veya indirip kuruyor"),
+    (r"register-scheduledtask|currentversion[\\/]run|new-service|\bsc(?:\.exe)?\s+(?:create|delete|config)|stop-service|set-service|\bwsl\s+--unregister|format\.com|vssadmin|wevtutil|clear-eventlog|clear-recyclebin",
+     "sisteme kalıcı iz bırakıyor ya da sistem kaydını siliyor"),
+    (r"gh\s+repo\s+(?:delete|edit\b[^\n]*visibility)", "GitHub deposunu siliyor ya da görünürlüğünü değiştiriyor"),
     (r"set-mppreference|add-mppreference|netsh\s+advfirewall|set-netfirewall|set-executionpolicy|\bnet\s+(?:user|localgroup)\b|\breg\s+(?:add|delete)\b|\bschtasks\b|\btakeown\b|\bicacls\b",
      "güvenlik ya da sistem ayarlarını değiştiriyor"),
 ))
@@ -64,8 +71,12 @@ def refusal(command: str) -> str:
     return next((why for pattern, why in _NEVER if pattern.search(command) or pattern.search(plain) or pattern.search(bare)), "")
 
 
+# leaving the project folder, its secrets, or showing file contents out of Git's history: asked about even though it "reads"
+_BEYOND = re.compile(r"\.\.|(?:^|\s)['\"]?(?:[a-z]:|[\\/~])|\.env\b|\.ssh|credential|secret|\.pem\b|\.key\b|id_rsa|\s-p\b|--patch|\bshow\b.*:|\bblame\b|--no-index|--all\b", re.IGNORECASE)
+
+
 def only_reads(command: str) -> bool:
-    return bool(_READS.match(command.strip())) and not _CHAINING.search(command)
+    return bool(_READS.match(command.strip())) and not _CHAINING.search(command) and not _BEYOND.search(command)
 
 
 def _environment(cwd: Path) -> dict[str, str]:
@@ -105,7 +116,7 @@ def run(command: str, cwd: Path, key: str = "") -> str:
 
 
 def _output(log: Path) -> str:
-    output = security_scan.redact(log.read_bytes().decode("utf-8", errors="replace").strip())
+    output = secret_rules.redact_personal(log.read_bytes().decode("utf-8", errors="replace").strip())
     return "...\n" + output[-_SHOWN:] if len(output) > _SHOWN else output
 
 
@@ -154,12 +165,13 @@ def _ask(key: str, commands: list[str], cwd: Path, note: str) -> str:
 
 
 def typed(key: str, command: str, cwd: Path) -> str:
-    """A command the user wrote: it runs unless it is destructive, which is asked about first."""
-    if refusal(command):
-        return run(command, cwd)
-    if (_RISKY.search(command) or _RUNS_CODE.search(command)) and not only_reads(command):
-        return _ask(key, [command], cwd, "")
-    return run(command, cwd, key)
+    """A command the user wrote: it runs at once only when it merely reads inside the project; otherwise it asks.
+
+    No list of dangerous words is complete, so nothing that could change or send anything runs without the "evet".
+    """
+    if refusal(command) or only_reads(command):
+        return run(command, cwd, key)
+    return _ask(key, [command], cwd, "")
 
 
 _COMMAND_WORD = re.compile(r"^(?:git|gh|docker|python|py|pip|npm|npx|node|cargo|go|dotnet|javac?|mvn|echo|mkdir|cp|mv|rm|cd|dir|ls|cat|type|copy|move|del|tar|curl|ssh|[A-Z][a-z]+-[A-Za-z]+)(?:\s|$)")

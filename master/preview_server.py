@@ -18,10 +18,14 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 import asset_vault
 import config
+import host_names
 import process_registry
+import secret_rules
 import workspace_builder as wb
 
 preview_app = FastAPI(title="CM6453 Isolated Workspace Preview Origin", docs_url=None, redoc_url=None, openapi_url=None)
@@ -46,6 +50,13 @@ def _resolve_preview_target(ws_dir: Path, rel: str) -> Path | None:
     return None
 
 
+@preview_app.middleware("http")
+async def own_names_only(request: Request, call_next):
+    if not host_names.allowed(request.headers.get("host", "")):
+        return JSONResponse(status_code=421, content={"detail": "Bu adresle erişim kapalı."})
+    return await call_next(request)
+
+
 @preview_app.get("/preview/{ws_id}/{filepath:path}")
 async def serve_isolated_preview(ws_id: str, filepath: str):
     """Serve static files from a generated workspace on an isolated origin without cookies or API access."""
@@ -56,7 +67,7 @@ async def serve_isolated_preview(ws_id: str, filepath: str):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     target = _resolve_preview_target(ws_dir, rel)
-    if target is None:
+    if target is None or secret_rules.hidden_from_preview(ws_dir, target):
         raise HTTPException(status_code=404, detail="Önizleme dosyası bulunamadı.")
     media, _ = mimetypes.guess_type(str(target))
     return FileResponse(

@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import config
+import host_names
 import ratelimit
 from auth import policy as auth_policy
 from auth import service as auth_service
@@ -139,6 +140,8 @@ def _apply_security_headers(response, request: Request, path: str, is_preview: b
 class SecurityHeadersAndCSRFMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
+        if not host_names.allowed(request.headers.get("host", "")):
+            return JSONResponse(status_code=421, content={"detail": "Bu adresle erişim kapalı. Alan adı kullanıyorsan ALLOWED_HOSTS ayarına ekle."})
         is_preview = "/preview/" in path and path.startswith("/api/studio/workspaces/")
         blocked = _check_mutating_guards(request) or _check_api_guards(request, path)
         if blocked is not None:

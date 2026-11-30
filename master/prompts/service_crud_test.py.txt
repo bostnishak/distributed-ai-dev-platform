@@ -51,14 +51,14 @@ check("GET /health 200", status == 200, (status, body))
 if AUTH:
     status, body = call("POST", "/" + RESOURCES[0]["name"], {})
     check("giris yapmadan yazma 401", status == 401, (status, body))
-    account = {"username": f"deneme{time.time_ns()}", "password": "cok-gizli-parola"}
+    account = {"username": f"deneme{time.time_ns()}", "password": "test-cok-gizli-parola"}
     status, body = call("POST", "/auth/register", {"username": "x", "password": "kisa"})
     check("kisa parola 400", status == 400, (status, body))
     status, body = call("POST", "/auth/register", account)
     check("POST /auth/register 201", status == 201, (status, body))
     status, body = call("POST", "/auth/register", account)
     check("ayni kullanici ikinci kez 409", status == 409, (status, body))
-    status, body = call("POST", "/auth/login", {**account, "password": "yanlis-parola-1"})
+    status, body = call("POST", "/auth/login", {**account, "password": "test-yanlis-parola-1"})
     check("yanlis parola 401", status == 401, (status, body))
     status, body = call("POST", "/auth/login", account)
     check("POST /auth/login 200 ve token", status == 200 and body.get("token"), (status, body))

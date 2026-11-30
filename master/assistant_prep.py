@@ -32,6 +32,7 @@ import prompt_layout
 import reasoning_mode
 import reply_labels
 import research_context
+import secret_rules
 import table_stats
 from extract import extract_csv_text, extract_docx_text, extract_pdf_text, extract_xlsx_text, extract_zip_text
 from prep_notes import split_pre_notes
@@ -269,7 +270,7 @@ async def process_uploaded_attachment(file: UploadFile, prompt: str) -> tuple[st
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, SyntaxError, ImportError, AttributeError) as exc:
             log.debug("File audit skipped: %s", exc)
 
-    return extracted_text, image_b64, forced_task_type, file_note
+    return secret_rules.redact_personal(extracted_text), image_b64, forced_task_type, secret_rules.redact_personal(file_note)
 
 
 def build_domain_enrichment_notes(prompt: str, extracted_text: str) -> str:
@@ -509,8 +510,7 @@ def build_llm_stream_inputs(
     volatile = _memory_blocks(ctx)
     constraints = chat_contracts.inspect_prompt_constraints(ctx["prompt"])
     research_sources, research_note = _build_research_context(ctx["prompt"], ctx["has_file"], ctx["is_prompt_conv"])
-    volatile += [research_note, "\n".join(constraints.system_notes or []), reply_labels.now_context(), reply_labels.language_note(ctx["prompt"]),
-                 reasoning_mode.guidance(ctx["prompt"]), pacing.audience_note(ctx["prompt"]), chat_intent.CANNOT_ACT]
+    volatile += [research_note, "\n".join(constraints.system_notes or []), reply_labels.now_context(), reply_labels.language_note(ctx["prompt"]), reasoning_mode.guidance(ctx["prompt"]), pacing.audience_note(ctx["prompt"]), chat_intent.CANNOT_ACT]
 
     volatile.append(_append_history_messages(messages, ctx["history"], ctx["is_prompt_conv"], ctx["prompt"]))
     if not ctx["is_prompt_conv"]:

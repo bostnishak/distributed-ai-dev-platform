@@ -15,6 +15,7 @@ import tarfile
 from pathlib import Path
 
 import ci_flow
+import secret_rules
 import service_database
 from prompt_loader import load_prompt
 from workspace_builder_ops import META_FILENAME
@@ -69,7 +70,7 @@ def archive(ws_dir: Path, files: dict[str, str]) -> bytes:
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
         for path in sorted(ws_dir.rglob("*")):
             inside = path.relative_to(ws_dir)
-            if path.is_file() and not path.is_symlink() and not _SKIP.intersection(inside.parts) and inside.as_posix() not in files:
+            if path.is_file() and not path.is_symlink() and not _SKIP.intersection(inside.parts) and inside.as_posix() not in files and not secret_rules.secret_file(path):
                 tar.add(path, arcname=inside.as_posix())
         for name, text in files.items():
             data = text.encode("utf-8")
@@ -106,6 +107,9 @@ def deploy(ws_dir: Path, meta: dict, prompt: str) -> str:
     target, ssh_port = target_of(prompt)
     if not target:
         return load_prompt("deploy_guide.txt")
+    if inside := [(name, why) for name, why in secret_rules.findings(ws_dir) if not secret_rules.secret_file(ws_dir / name) and name.split("/")[0] not in _SKIP]:
+        listed = "\n".join(f"- `{name}`: {why}" for name, why in inside[:12])
+        return f"**Dağıtılmadı:** kodun içinde gizli bilgi var:\n{listed}\nOrtam değişkenine taşıyıp tekrar iste."
     steps = ci_flow.plan(ws_dir, meta)
     port, public = options_of(prompt)
     folder = f"apps/{folder_name(str(meta.get('name') or ws_dir.name))}"
@@ -133,5 +137,7 @@ def deploy(ws_dir: Path, meta: dict, prompt: str) -> str:
         f"Yalnız sunucunun içinden açık (güvenli varsayılan). Buradan görmek için: `ssh -p {ssh_port} -L {port}:127.0.0.1:{port} {target}` sonra http://127.0.0.1:{port}\n"
         "Herkese açmak istersen komutun sonuna `herkese açık` ekle.")
     screen = "\nNot: `ui/` yönetim ekranı yalnız bu bilgisayardaki çalıştırmada sunulur; sunucuda API çalışır." if (ws_dir / "ui" / "index.html").is_file() else ""
+    held = sorted(p.relative_to(ws_dir).as_posix() for p in secret_rules.project_files(ws_dir) if secret_rules.secret_file(p))
+    screen += f"\nGüvenlik için sunucuya gönderilmedi: {', '.join(f'`{h}`' for h in held[:8])}." if held else ""
     return (f"**Dağıtıldı:** `{target}:{folder}` — sunucuda `{address}` yanıt verdi.\n{reach}{screen}\n"
             f"Durdurmak için sunucuda: `cd {folder} && docker compose -f {_FILE} down` (veriler kalır).")
