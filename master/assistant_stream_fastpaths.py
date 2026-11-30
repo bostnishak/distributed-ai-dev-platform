@@ -514,7 +514,7 @@ def _verdict(evt: dict[str, Any]) -> tuple[str, list[str]]:
     """(why the run test failed or "", extra chat notes) from the warnings of a finished generation."""
     warnings = [str(w) for w in evt.get("warnings") or []]
     failed = next((w[w.index("Otomatik çalıştırma"):] for w in warnings if "Otomatik çalıştırma testi hata" in w), "")
-    return failed, [f"\n> {w}\n" for w in warnings if w.startswith(("Teslim durumu", "Güvenlik taraması", "Görsel denetim", "Tasarım notu", "Görsel model"))]
+    return failed, [f"\n> {w}\n" for w in warnings if w.startswith(("Teslim durumu", "Güvenlik taraması", "Görsel denetim", "Tasarım notu", "Görsel model", "Not:", "Eksik", "Varsayım", "İş kuralları", "Çalıştırmak"))]
 
 
 def _try_project_build_fastpath(prompt: str, file: UploadFile | None, history: str, is_prompt_conv: bool) -> StreamingResponse | None:

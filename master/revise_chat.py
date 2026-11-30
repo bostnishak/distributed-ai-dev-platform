@@ -18,6 +18,7 @@ import chat_actions
 import chat_stream
 import checkpoint
 import exam_calc
+import file_app
 import github_flow
 import host_gate
 import panel_revise
@@ -83,6 +84,8 @@ def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | N
         return None
     if (ws_dir / "exam.json").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt) or re.search(r"\d+\s*soru|yanlış", prompt)):
         return chat_stream.reply(_exam_stream(ws_id, ws_dir, prompt.strip()), "sinav-hesap", "proje")
+    if (ws_dir / "processor.py").is_file() and (ws_dir / "check.py").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt)) and not tier0_edit.parse(prompt):
+        return chat_stream.reply(_file_stream(ws_id, ws_dir, prompt.strip()), "dosya-uygulamasi", "proje")
     if service_revise.is_rule(ws_dir, prompt):
         return StreamingResponse(service_revise.stream(ws_dir, prompt.strip()), media_type="text/event-stream")
     if panel and panel_revise.is_complaint(prompt) and not tier0_edit.parse(prompt):
@@ -97,6 +100,16 @@ async def _exam_stream(ws_id: str, ws_dir, prompt: str):
     import workspace_builder as wb
 
     yield await exam_calc.revise(ws_dir, prompt)
+    yield await asyncio.to_thread(_commit_note, ws_id, prompt)
+    yield fp._attach_workspace_flags(wb, wb.load_workspace_meta(ws_dir), wb.build_file_tree(ws_dir))
+
+
+async def _file_stream(ws_id: str, ws_dir, prompt: str):
+    import assistant_stream_fastpaths as fp
+    import workspace_builder as wb
+
+    yield "İşleme kodu değiştiriliyor ve örnek dosyayla deneniyor...\n\n"
+    yield await file_app.revise(ws_dir, prompt)
     yield await asyncio.to_thread(_commit_note, ws_id, prompt)
     yield fp._attach_workspace_flags(wb, wb.load_workspace_meta(ws_dir), wb.build_file_tree(ws_dir))
 

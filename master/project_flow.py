@@ -27,6 +27,7 @@ import edit_guard
 import emoji_policy
 import exam_calc
 import failure_rules
+import file_app
 import glass_box
 import json_repair
 import ledger
@@ -277,6 +278,8 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
 
     if exam_calc.wants(prompt):
         events = exam_calc.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
+    elif project_type != "cli" and file_app.wants(prompt):
+        events = file_app.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif panel_builder.parse(prompt):
         events = panel_builder.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif project_type in ("auto", "web", "fullstack") and service_builder.wants_service(prompt):
@@ -287,9 +290,15 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
         events = _researched(prompt, project_type, model_override)
     emojis = emoji_policy.wanted(prompt)
     async for evt in events:
+        if evt["type"] == "done" and _uses_devices(wb.safe_workspace_dir(evt["workspace"]["id"])):
+            evt = {**evt, "warnings": [*evt.get("warnings", []), "Not: önizleme penceresi kamera/mikrofona izin vermez. `projeyi çalıştır` yazıp verilen 127.0.0.1 adresinden aç ve izin ver."]}
         if evt["type"] == "done" and not emojis and emoji_policy.clean_workspace(wb.safe_workspace_dir(evt["workspace"]["id"])):
             _log.info("üretilen dosyalardan emoji temizlendi")
         yield evt
+
+
+def _uses_devices(ws_dir: Path) -> bool:
+    return any("getUserMedia" in p.read_text(encoding="utf-8", errors="replace") for p in _code_files(ws_dir))
 
 
 async def _planned(prompt: str, model: str) -> AsyncIterator[dict[str, Any]]:

@@ -1,0 +1,64 @@
+/* Sends the chosen file to the server and draws the answer. Nothing leaves this computer except to that server. */
+const el = (tag, text) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = typeof text === 'object' && text !== null ? JSON.stringify(text) : String(text);
+  return node;
+};
+const shown = document.getElementById('result');
+const error = document.getElementById('error');
+const input = document.getElementById('file');
+
+if (input) {
+  input.addEventListener('change', () => {
+    document.getElementById('chosen').textContent = input.files[0] ? `${input.files[0].name} (${Math.round(input.files[0].size / 1024)} KB)` : '';
+  });
+}
+
+function draw(result) {
+  shown.replaceChildren();
+  if (result.summary) shown.append(el('p', result.summary));
+  const values = Object.entries(result.values || {});
+  if (values.length) {
+    const list = el('dl');
+    for (const [name, value] of values) list.append(el('dt', name), el('dd', value));
+    shown.append(list);
+  }
+  if (Array.isArray(result.table) && result.table.length) {
+    const table = el('table');
+    result.table.forEach((row, index) => {
+      const line = el('tr');
+      for (const cell of [].concat(row)) line.append(el(index ? 'td' : 'th', cell));
+      table.append(line);
+    });
+    shown.append(table);
+  }
+  if (result.image_png) {
+    const picture = el('img');
+    picture.src = `data:image/png;base64,${result.image_png}`;
+    picture.alt = 'Sonuç görüntüsü';
+    shown.append(picture);
+  }
+  if (result.text) shown.append(el('pre', result.text));
+}
+
+document.getElementById('form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = document.getElementById('go');
+  const body = new FormData();
+  if (input && input.files[0]) body.append('file', input.files[0]);
+  body.append('text', document.getElementById('text')?.value || '');
+  button.disabled = true;
+  error.textContent = '';
+  shown.replaceChildren(el('p', 'İşleniyor...'));
+  try {
+    const reply = await fetch('api/process', { method: 'POST', body });
+    const result = await reply.json();
+    if (!reply.ok) throw new Error(result.error || `Hata ${reply.status}`);
+    draw(result);
+  } catch (problem) {
+    shown.replaceChildren();
+    error.textContent = problem.message;
+  } finally {
+    button.disabled = false;
+  }
+});

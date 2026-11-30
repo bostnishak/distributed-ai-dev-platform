@@ -1,0 +1,48 @@
+"""Web server (fixed): takes the chosen file and the typed text, calls processor.process, returns its result."""
+
+import base64
+import pathlib
+
+from fastapi import FastAPI, File, Form, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+
+import processor
+
+HERE = pathlib.Path(__file__).resolve().parent
+LIMIT = 15 * 1024 * 1024
+app = FastAPI()
+
+
+@app.get("/")
+def page():
+    return FileResponse(HERE / "static" / "index.html")
+
+
+@app.get("/app.js")
+def script():
+    return FileResponse(HERE / "static" / "app.js", media_type="text/javascript")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/api/process")
+def run(file: UploadFile | None = File(None), text: str = Form("")):  # noqa: B008
+    data = file.file.read(LIMIT + 1) if file else b""
+    if len(data) > LIMIT:
+        return JSONResponse({"error": "Dosya 15 MB sınırını aşıyor."}, status_code=413)
+    if not data and not text.strip():
+        return JSONResponse({"error": "Bir dosya seç ya da metin yaz."}, status_code=400)
+    try:
+        result = processor.process(data, file.filename if file else "", text)
+        image = result.get("image_png")
+        if isinstance(image, (bytes, bytearray)):
+            result["image_png"] = base64.b64encode(image).decode()
+        return result
+    except ValueError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
+    except Exception as error:  # the page shows what went wrong instead of an empty answer
+        print(f"{type(error).__name__}: {error}", flush=True)
+        return JSONResponse({"error": f"Bu dosya işlenemedi ({type(error).__name__})."}, status_code=422)

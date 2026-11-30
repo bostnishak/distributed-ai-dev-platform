@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import UploadFile
 
 import exam_calc
+import file_app
 import panel_plan
 import service_builder
 from workspace_batches import wants_single_html
@@ -125,7 +126,7 @@ def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
         return False
     if re.search(r"nedir|ne demek|açıkla(?!ma)|acikla(?!ma)|farkı ne|farki ne|nasıl yapılır|nasil yapilir|nasıl oluşturulur|nasil olusturulur|how to ", lower):  # "açıklama" is a field name
         return False
-    if service_builder.wants_service(lower) or exam_calc.wants(lower):  # a backend, or a calculator for a real exam
+    if service_builder.wants_service(lower) or exam_calc.wants(lower) or file_app.wants(lower):  # a backend, an exam calculator, a file tool
         return True
     if panel_plan.wants_pages(lower):  # "kuaför randevu sitesi": the pages are for us to plan
         return True
@@ -136,7 +137,7 @@ def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
 
 def is_app_spec(prompt: str) -> bool:
     """A build request that names the files or the kind of web app it wants: its other words (grafik, tablo) are features."""
-    return is_project_build_request(prompt, None) and (panel_plan.wants_pages(prompt) or service_builder.wants_service(prompt) or exam_calc.wants(prompt) or bool(re.search(r"index\.html|\.(?:js|css)\b|web (?:uygulama|sayfa|site)", prompt, re.IGNORECASE)))
+    return is_project_build_request(prompt, None) and (panel_plan.wants_pages(prompt) or service_builder.wants_service(prompt) or exam_calc.wants(prompt) or file_app.wants(prompt) or bool(re.search(r"index\.html|\.(?:js|css)\b|web (?:uygulama|sayfa|site)", prompt, re.IGNORECASE)))
 
 
 def detect_project_type(prompt: str) -> tuple[str, bool]:
