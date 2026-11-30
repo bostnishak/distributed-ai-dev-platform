@@ -126,6 +126,7 @@
       try {
         if (event.submitter?.value === 'register') await call('POST', 'auth/register', account);
         token = (await call('POST', 'auth/login', account)).token;
+        (nav.querySelector('.active') || nav.children[0])?.click();
         say('Giriş yapıldı.');
       } catch (error) { say(error.message, true); }
     });

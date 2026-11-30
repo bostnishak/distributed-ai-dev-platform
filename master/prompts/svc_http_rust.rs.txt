@@ -207,17 +207,28 @@ pub struct Request {
     pub raw: Vec<u8>,
 }
 
-fn read_request(stream: &TcpStream) -> Option<Request> {
-    let mut reader = BufReader::new(stream);
+const MAX_BODY: usize = 1_000_000;
+const PAGE: usize = 500;
+const METHODS: &str = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
+
+fn refused(status: u16, message: &str) -> (u16, String) {
+    (status, message.to_string())
+}
+
+/// The request and its query string, or why it cannot be read.
+fn read_request(stream: &TcpStream) -> Result<(Request, String), (u16, String)> {
+    let mut reader = BufReader::new(stream.take(MAX_BODY as u64 + 65_536));
+    let gone = |_| refused(400, "istek okunamadı");
     let mut line = String::new();
-    reader.read_line(&mut line).ok()?;
+    reader.read_line(&mut line).map_err(gone)?;
     let mut words = line.split_whitespace();
-    let method = words.next()?.to_string();
-    let path = words.next()?.split('?').next()?.to_string();
+    let (Some(method), Some(target)) = (words.next(), words.next()) else { return Err(refused(400, "istek satırı geçersiz")) };
+    let (method, (path, query)) = (method.to_string(), target.split_once('?').unwrap_or((target, "")));
+    let (path, query) = (path.to_string(), query.to_string());
     let mut headers = BTreeMap::new();
     for _ in 0..100 {
         let mut header = String::new();
-        reader.read_line(&mut header).ok()?;
+        reader.read_line(&mut header).map_err(gone)?;
         if header.trim().is_empty() {
             break;
         }
@@ -225,14 +236,48 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
             headers.insert(name.trim().to_lowercase(), value.trim().to_string());
         }
     }
-    let length: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
-    if length > 1_000_000 {
-        return None;
+    let length: usize = match headers.get("content-length") {
+        Some(given) => given.parse().map_err(|_| refused(400, "Content-Length geçersiz"))?,
+        None => 0,
+    };
+    if length > MAX_BODY {
+        return Err(refused(413, "istek gövdesi en fazla 1 MB olabilir"));
     }
     let mut raw = vec![0; length];
-    reader.read_exact(&mut raw).ok()?;
+    reader.read_exact(&mut raw).map_err(gone)?;
     let parts = path.split('/').filter(|p| !p.is_empty()).map(String::from).collect();
-    Some(Request { method, parts, headers, raw })
+    Ok((Request { method, parts, headers, raw }, query))
+}
+
+/// Cuts a {"items": [...]} answer to the asked page.
+fn paged(body: Json, query: &str) -> Json {
+    let Some(Json::List(items)) = body.get("items") else { return body };
+    let number = |name: &str, fallback: usize| {
+        query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == name).and_then(|(_, v)| v.parse().ok()).unwrap_or(fallback)
+    };
+    let offset = number("offset", 0).min(items.len());
+    let end = (offset + number("limit", PAGE).min(PAGE)).min(items.len());
+    if end - offset == items.len() {
+        return body;
+    }
+    Json::object(vec![("items", Json::List(items[offset..end].to_vec())), ("total", Json::Int(items.len() as i64))])
+}
+
+fn send(stream: &mut TcpStream, status: u16, data: &str, head_only: bool) {
+    let mut head = format!("HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n", if status < 400 { "OK" } else { "Error" }, data.len());
+    if let Ok(origin) = std::env::var("CORS_ORIGIN") {
+        if !origin.is_empty() {
+            head += &format!("Access-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Headers: Authorization, Content-Type, Idempotency-Key\r\nAccess-Control-Allow-Methods: {METHODS}\r\n");
+        }
+    }
+    if status == 204 {
+        head += &format!("Allow: {METHODS}\r\n");
+    }
+    head += "\r\n";
+    stream.write_all(head.as_bytes()).ok();
+    if !head_only {
+        stream.write_all(data.as_bytes()).ok();
+    }
 }
 
 pub fn serve<S: Send + 'static>(state: S, handle: fn(&mut S, &Request) -> (u16, Json)) {
@@ -244,15 +289,22 @@ pub fn serve<S: Send + 'static>(state: S, handle: fn(&mut S, &Request) -> (u16, 
         std::thread::spawn(move || {
             let mut stream = stream;
             stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
-            let Some(request) = read_request(&stream) else { return };
+            let (mut request, query) = match read_request(&stream) {
+                Ok(read) => read,
+                Err((status, message)) => return send(&mut stream, status, &fail(status, &message).1.write(), false),
+            };
+            if request.method == "OPTIONS" {
+                return send(&mut stream, 204, "", false);
+            }
+            let head_only = request.method == "HEAD";
+            if head_only {
+                request.method = "GET".to_string();
+            }
             let (status, body) = {
                 let mut held = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 handle(&mut held, &request)
             };
-            let data = body.write();
-            let head = format!("HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len());
-            stream.write_all(head.as_bytes()).ok();
-            stream.write_all(data.as_bytes()).ok();
+            send(&mut stream, status, &paged(body, &query).write(), head_only);
         });
     }
 }

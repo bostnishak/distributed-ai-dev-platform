@@ -78,6 +78,7 @@ def smoke(ws_dir: Path, meta: dict) -> str:
             shown, status, text = _call(client, "GET", "/health")
             steps.append((shown, status, text, status == 200))
         if (meta.get("service") or {}).get("kind") == "payment":
+            client.headers["Authorization"] = f"Bearer {project_run.service_keys(ws_dir)['PAYMENT_API_KEY']}"  # not shown in the commands
             steps += _payment_flow(client)
         resources_file = ws_dir / "resources.json"
         signed = any("auth_users" in p.read_text(encoding="utf-8") for p in ws_dir.glob("auth.*"))

@@ -1,14 +1,22 @@
-"""Sign-up and sign-in: passwords are salted and hashed (PBKDF2), sessions are random tokens. Writing needs a token."""
+"""Sign-up and sign-in: passwords are salted and hashed (PBKDF2), sessions are random tokens.
+
+Reading and writing need a token. A record is changed only by the user who added it. Five wrong passwords lock the
+name for five minutes. POST /auth/logout ends the session. REGISTRATION=closed stops new accounts.
+"""
 
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import time
 
-TABLES = {"auth_users": {"username": "string", "salt": "string", "digest": "string"}, "auth_sessions": {"token": "string", "user_id": "string", "expires": "integer"}}
+TABLES = {"auth_users": {"username": "string", "salt": "string", "digest": "string"}, "auth_sessions": {"token": "string", "user_id": "string", "expires": "integer"},
+          "auth_owners": {"record_id": "string", "user_id": "string"}}
 _ROUNDS = 200_000
 _LIFETIME = 8 * 3600
+_TRIES, _LOCKED_FOR = 5, 300
+_wrong = {}  # username -> times of the recent wrong passwords
 
 
 def _digest(password, salt):
@@ -19,33 +27,64 @@ def _hashed(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def allowed(headers, db):
+def _session(headers, db):
     value = headers.get("authorization") or ""
     if not value.startswith("Bearer "):
-        return False
+        return None
     found = db.find("auth_sessions", "token", _hashed(value[7:]))
-    return bool(found) and found[0]["expires"] > time.time()
+    return found[0] if found and found[0]["expires"] > time.time() else None
 
 
-def handle(method, parts, raw, db):
-    if method != "POST" or parts not in (["auth", "register"], ["auth", "login"]):
-        return 404, {"error": "bulunamadı"}
-    try:
-        data = json.loads(raw or b"{}")
-        username, password = str(data["username"]).strip(), str(data["password"])
-    except (ValueError, KeyError, TypeError):
-        return 400, {"error": "username ve password zorunlu"}
-    if not username or len(password) < 8:
-        return 400, {"error": "parola en az 8 karakter olmalı"}
-    users = db.find("auth_users", "username", username)
-    if parts[1] == "register":
-        if users:
-            return 409, {"error": "bu kullanıcı adı alınmış"}
-        salt = secrets.token_hex(16)
-        db.insert("auth_users", {"username": username, "salt": salt, "digest": _digest(password, salt)})
-        return 201, {"username": username}
+def allowed(headers, db):
+    return _session(headers, db) is not None
+
+
+def claim(record_id, headers, db):
+    if session := _session(headers or {}, db):
+        db.insert("auth_owners", {"record_id": record_id, "user_id": session["user_id"]})
+
+
+def owns(record_id, headers, db):
+    owner = db.find("auth_owners", "record_id", record_id)
+    session = _session(headers, db)
+    return not owner or (session is not None and owner[0]["user_id"] == session["user_id"])
+
+
+def _login(username, password, users, db):
+    recent = [at for at in _wrong.get(username, []) if time.time() - at < _LOCKED_FOR]
+    if len(recent) >= _TRIES:
+        return 429, {"error": "çok fazla yanlış deneme; beş dakika sonra tekrar dene"}
     if not users or not hmac.compare_digest(users[0]["digest"], _digest(password, users[0]["salt"])):
+        _wrong[username] = [*recent, time.time()]
         return 401, {"error": "kullanıcı adı ya da parola yanlış"}
+    _wrong.pop(username, None)
     token = secrets.token_urlsafe(32)
     db.insert("auth_sessions", {"token": _hashed(token), "user_id": users[0]["id"], "expires": int(time.time()) + _LIFETIME})
     return 200, {"token": token}
+
+
+def handle(method, parts, headers, raw, db):
+    if method != "POST" or parts not in (["auth", "register"], ["auth", "login"], ["auth", "logout"]):
+        return 404, {"error": "bulunamadı"}
+    if parts[1] == "logout":
+        if not (session := _session(headers, db)):
+            return 401, {"error": "giriş gerekli"}
+        db.delete("auth_sessions", session["id"])
+        return 200, {"logged_out": True}
+    try:
+        data = json.loads(raw or b"{}")
+        username, password = str(data["username"]).strip(), str(data["password"])
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return 400, {"error": "username ve password zorunlu"}
+    if not 3 <= len(username) <= 64 or not 8 <= len(password) <= 256:
+        return 400, {"error": "username en az 3, parola en az 8 karakter olmalı"}
+    users = db.find("auth_users", "username", username)
+    if parts[1] == "login":
+        return _login(username, password, users, db)
+    if os.environ.get("REGISTRATION") == "closed":
+        return 403, {"error": "yeni kayıt kapalı"}
+    if users:
+        return 409, {"error": "bu kullanıcı adı alınmış"}
+    salt = secrets.token_hex(16)
+    db.insert("auth_users", {"username": username, "salt": salt, "digest": _digest(password, salt)})
+    return 201, {"username": username}

@@ -37,13 +37,13 @@ def test_an_installment_plan_is_added_to_a_payment_service(tmp_path, language):
 
     result = asyncio.run(run())[-1]
     assert result["kept"], result["report"]
-    assert "ek islev /ops/installments/{0}/3: installments.0 = 334" in result["report"] and "SONUC 28/28" in result["report"]
+    assert "ek islev /ops/installments/{0}/3: installments.0 = 334" in result["report"] and "SONUC 34/34" in result["report"]
 
 
 _PROBE = """import sys, time, urllib.request, urllib.error
 for _ in range(60):
     try:
-        urllib.request.urlopen(sys.argv[1] + '/ops/x', timeout=5)
+        urllib.request.urlopen(urllib.request.Request(sys.argv[1] + '/ops/x', headers={'Authorization': 'Bearer test-key'}), timeout=5)
         break
     except urllib.error.HTTPError as error:
         print('SONUC 1/1' if error.code == 400 else 'SONUC 0/1 %s' % error.code)

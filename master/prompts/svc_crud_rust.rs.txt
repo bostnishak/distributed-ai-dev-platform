@@ -19,6 +19,65 @@ fn fits(value: &Json, kind: &str) -> bool {
     }
 }
 
+const MAX_TEXT: usize = 10_000;
+const MAX_INTEGER: f64 = 9_007_199_254_740_991.0; // every language reads it back exactly
+const NEVER_NEGATIVE: [&str; 11] = ["stock", "stok", "price", "fiyat", "amount", "tutar", "quantity", "adet", "miktar", "count", "capacity"];
+
+/// "date", "start_date", "birthDate" ... and the same for times
+fn named(name: &str, words: &[&str], last_only: bool) -> bool {
+    let parts: Vec<&str> = name.split('_').collect();
+    let hit = if last_only { parts.last().is_some_and(|p| words.contains(p)) } else { parts.iter().any(|p| words.contains(p)) };
+    hit || words.iter().any(|w| {
+        let capital = w[..1].to_uppercase() + &w[1..];
+        name.ends_with(&capital) && name.len() > capital.len()
+    })
+}
+
+/// "9999-99-99" against "2026-01-15": digits where the shape has 9, the same sign elsewhere
+fn shaped(text: &str, shape: &str) -> bool {
+    text.len() == shape.len() && text.bytes().zip(shape.bytes()).all(|(c, s)| if s == b'9' { c.is_ascii_digit() } else { c == s })
+}
+
+fn two(text: &str, at: usize) -> u32 {
+    text.get(at..at + 2).and_then(|p| p.parse().ok()).unwrap_or(99)
+}
+
+fn is_clock(text: &str) -> bool {
+    (shaped(text, "99:99") || shaped(text, "99:99:99")) && two(text, 0) < 24 && two(text, 3) < 60 && (text.len() == 5 || two(text, 6) < 60)
+}
+
+fn is_day(text: &str) -> bool {
+    let Some(date) = text.get(..10) else { return false };
+    if !shaped(date, "9999-99-99") || !(1..=12).contains(&two(date, 5)) || !(1..=31).contains(&two(date, 8)) {
+        return false;
+    }
+    let rest = &text[10..];
+    rest.is_empty() || ((rest.starts_with('T') || rest.starts_with(' ')) && rest.get(1..6).is_some_and(is_clock))
+}
+
+/// Why a value of the right type still cannot be stored.
+fn wrong(name: &str, value: &Json) -> Option<String> {
+    if let Json::Str(text) = value {
+        if named(name, &["date", "datetime", "tarih", "tarihi", "birthdate", "startdate", "enddate", "duedate"], false) && !is_day(text) {
+            return Some(format!("'{name}': tarih YYYY-AA-GG biçiminde olmalı"));
+        }
+        if named(name, &["time", "saat", "saati"], true) && !is_clock(text) {
+            return Some(format!("'{name}': saat SS:DD biçiminde olmalı"));
+        }
+    }
+    let amount = match value {
+        Json::Str(text) if text.trim().is_empty() || text.contains('\0') || text.chars().count() > MAX_TEXT => return Some(format!("'{name}' boş olamaz ve en fazla {MAX_TEXT} karakter olabilir")),
+        Json::Int(number) => *number as f64,
+        Json::Num(number) => *number,
+        _ => return None,
+    };
+    let low = name.to_lowercase();
+    if !amount.is_finite() || amount.abs() > MAX_INTEGER {
+        return Some(format!("'{name}' çok büyük"));
+    }
+    (amount < 0.0 && (NEVER_NEGATIVE.iter().any(|word| low.contains(word)) || low == "age" || low == "yas")).then(|| format!("'{name}' negatif olamaz"))
+}
+
 fn read(raw: &[u8], wanted: &BTreeMap<String, String>) -> Result<BTreeMap<String, Json>, String> {
     let Some(Json::Map(data)) = Json::parse(&String::from_utf8_lossy(raw)) else {
         return Err("gövde geçerli bir JSON nesnesi olmalı".to_string());
@@ -26,7 +85,10 @@ fn read(raw: &[u8], wanted: &BTreeMap<String, String>) -> Result<BTreeMap<String
     let mut record = BTreeMap::new();
     for (name, kind) in wanted {
         match data.get(name) {
-            Some(value) if fits(value, kind) => record.insert(name.clone(), value.clone()),
+            Some(value) if fits(value, kind) => match wrong(name, value) {
+                Some(why) => return Err(why),
+                None => record.insert(name.clone(), value.clone()),
+            },
             _ => return Err(format!("'{name}' alanı zorunlu ve türü {kind} olmalı")),
         };
     }

@@ -1,4 +1,6 @@
 // Payment rules (TEST MODE). Payments are kept in SQLite (data/app.db, store.go); card numbers are never accepted or stored.
+// Every /payments call needs "Authorization: Bearer $PAYMENT_API_KEY". A webhook is signed with WEBHOOK_SECRET and taken once.
+// Neither value has a default: without them the service answers but refuses.
 package main
 
 import (
@@ -9,7 +11,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+)
+
+const maxAmount = 100_000_000_000
+
+var (
+	tokenShape = regexp.MustCompile(`^tok_[A-Za-z0-9_]{1,64}$`)
+	cardFields = []string{"card_number", "cvv", "cvc", "cvv2", "pan", "card", "expiry", "exp_month", "exp_year"}
 )
 
 type reply = map[string]any
@@ -64,7 +76,7 @@ func positive(value any) (int64, bool) {
 		return 0, false
 	}
 	amount, err := number.Int64()
-	return amount, err == nil && amount > 0
+	return amount, err == nil && amount > 0 && amount <= maxAmount
 }
 
 func parse(raw []byte) (reply, bool) {
@@ -85,13 +97,10 @@ func create(data reply, key string) (int, any) {
 	if key == "" {
 		return fail(400, "Idempotency-Key başlığı zorunlu")
 	}
-	_, hasNumber := data["card_number"]
-	_, hasCvv := data["cvv"]
-	if hasNumber || hasCvv {
-		return fail(400, "kart verisi kabul edilmez; card_token gönder")
-	}
-	if earlier := find(db.Keys[key]); earlier != nil {
-		return 200, earlier
+	for name := range data {
+		if slices.Contains(cardFields, strings.ToLower(name)) {
+			return fail(400, "kart verisi kabul edilmez; card_token gönder")
+		}
 	}
 	amount, ok := positive(data["amount"])
 	if !ok {
@@ -99,8 +108,14 @@ func create(data reply, key string) (int, any) {
 	}
 	currency, _ := data["currency"].(string)
 	token, _ := data["card_token"].(string)
-	if (currency != "TRY" && currency != "USD" && currency != "EUR") || token == "" {
-		return fail(400, "currency ya da card_token geçersiz")
+	if (currency != "TRY" && currency != "USD" && currency != "EUR") || !tokenShape.MatchString(token) {
+		return fail(400, "currency ya da card_token geçersiz (belirteç tok_ ile başlar)")
+	}
+	if earlier := find(db.Keys[key]); earlier != nil {
+		if earlier.Amount != amount || earlier.Currency != currency {
+			return fail(409, "bu Idempotency-Key başka bir tutar ya da para birimiyle kullanılmış")
+		}
+		return 200, earlier
 	}
 	if !charge(amount, currency, token) {
 		return fail(402, "kart reddedildi")
@@ -117,18 +132,38 @@ func create(data reply, key string) (int, any) {
 func webhook(headers map[string]string, raw []byte) (int, any) {
 	secret := os.Getenv("WEBHOOK_SECRET")
 	if secret == "" {
-		secret = "test-secret"
+		return fail(503, "WEBHOOK_SECRET tanımlı değil")
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(raw)
-	if !hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(headers["x-signature"])) {
+	expected := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(expected), []byte(headers["x-signature"])) {
 		return fail(401, "imza geçersiz")
 	}
+	folder := os.Getenv("DATA_DIR")
+	if folder == "" {
+		folder = "data"
+	}
+	seen := filepath.Join(folder, "webhooks_seen.txt")
+	earlier, _ := os.ReadFile(seen)
+	if slices.Contains(strings.Fields(string(earlier)), expected) {
+		return fail(409, "bu olay daha önce alındı")
+	}
+	os.MkdirAll(folder, 0o755)
+	os.WriteFile(seen, append(earlier, []byte(expected+"\n")...), 0o600)
 	return 200, reply{"received": true}
+}
+
+func authorized(headers map[string]string) bool {
+	key := os.Getenv("PAYMENT_API_KEY")
+	return key != "" && hmac.Equal([]byte(headers["authorization"]), []byte("Bearer "+key))
 }
 
 func handle(method string, parts []string, headers map[string]string, raw []byte) (int, any) {
 	path := strings.Join(parts, "/")
+	if path != "health" && path != "webhooks" && !authorized(headers) {
+		return fail(401, "Authorization: Bearer <PAYMENT_API_KEY> gerekli")
+	}
 	if method == "GET" {
 		if path == "health" {
 			return 200, reply{"status": "ok"}

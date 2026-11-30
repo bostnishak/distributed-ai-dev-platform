@@ -7,5 +7,13 @@ def allowed(headers, db):
     return True
 
 
-def handle(method, parts, raw, db):
+def claim(record_id, headers, db):
+    return None
+
+
+def owns(record_id, headers, db):
+    return True
+
+
+def handle(method, parts, headers, raw, db):
     return 404, {"error": "bulunamadı"}

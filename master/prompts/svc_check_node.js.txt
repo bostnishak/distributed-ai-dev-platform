@@ -1,0 +1,32 @@
+// What a value must be before it is stored (fixed).
+const MAX_TEXT = 10_000;
+const DATE_NAME = /(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|enddate|duedate)(?:_|$)|[a-z](?:Date|Tarih|Tarihi)$/;
+const TIME_NAME = /(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$/;
+const DAY = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
+const NEVER_NEGATIVE = /stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$/i;
+
+function parse(raw) {
+  try {
+    const data = JSON.parse(raw.toString("utf8") || "{}");
+    return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+// Why the value cannot be stored in this field, or "".
+function problem(name, value, kind) {
+  if (kind === "string") {
+    if (typeof value !== "string") return `'${name}' alanının türü string olmalı`;
+    if (!value.trim() || value.includes("\0") || value.length > MAX_TEXT) return `'${name}' boş olamaz ve en fazla ${MAX_TEXT} karakter olabilir`;
+    if (DATE_NAME.test(name) && !DAY.test(value)) return `'${name}': tarih YYYY-AA-GG biçiminde olmalı`;
+    return TIME_NAME.test(name) && !CLOCK.test(value) ? `'${name}': saat SS:DD biçiminde olmalı` : "";
+  }
+  if (kind === "boolean") return typeof value === "boolean" ? "" : `'${name}' alanının türü boolean olmalı`;
+  if (typeof value !== "number" || !Number.isFinite(value) || (kind === "integer" && !Number.isInteger(value))) return `'${name}' alanının türü ${kind} olmalı`;
+  if (Math.abs(value) > Number.MAX_SAFE_INTEGER) return `'${name}' çok büyük`;
+  return value < 0 && NEVER_NEGATIVE.test(name) ? `'${name}' negatif olamaz` : "";
+}
+
+module.exports = { parse, problem };

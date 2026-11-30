@@ -1,6 +1,7 @@
 """Black-box checks of a payment service. Works against any language: only HTTP is used.
 
-Run: python test_api.py http://localhost:8080   (the webhook secret is read from WEBHOOK_SECRET, default "test-secret")
+Run: python test_api.py http://localhost:8080
+WEBHOOK_SECRET and PAYMENT_API_KEY must equal the service's own (defaults here: "test-secret" and "test-key").
 """
 
 import hashlib
@@ -16,12 +17,13 @@ import uuid
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
 SECRET = os.environ.get("WEBHOOK_SECRET", "test-secret").encode()
+KEY = os.environ.get("PAYMENT_API_KEY", "test-key")
 results: list[tuple[str, bool, str]] = []
 
 
 def call(method, path, body=None, headers=None, raw=None):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
+    request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json", "Authorization": f"Bearer {KEY}", **(headers or {})})
     try:
         with urllib.request.urlopen(request, timeout=10) as answer:
             text = answer.read().decode()
@@ -120,6 +122,17 @@ check("tutari asan iade 409", status == 409, (status, body))
 status, body = call("POST", f"/payments/{pid}/refund", {"amount": 600})
 check("kalan iade sonrasi status=refunded", status == 200 and body.get("status") == "refunded", (status, body))
 
+status, body = call("GET", "/payments", headers={"Authorization": ""})
+check("anahtarsiz odeme listesi 401", status == 401, (status, body))
+status, body = pay(amount=2000, key=key)
+check("ayni Idempotency-Key farkli tutar 409", status == 409, (status, body))
+status, body = pay(amount=10**18)
+check("asiri buyuk tutar 400", status == 400, (status, body))
+status, body = pay(token="4111111111111111")
+check("belirtec yerine kart numarasi 400", status == 400, (status, body))
+status, body = call("POST", "/payments", {"amount": 1000, "currency": "TRY", "card_token": "tok_visa", "pan": "4111111111111111"}, {"Idempotency-Key": uuid.uuid4().hex})
+check("pan alani 400", status == 400, (status, body))
+
 status, listed = call("GET", "/payments")
 check("GET /payments liste doner", status == 200 and any(p.get("id") == pid for p in listed.get("items", [])), (status, str(listed)[:150]))
 
@@ -127,6 +140,8 @@ event = json.dumps({"type": "payment.settled", "payment_id": pid}).encode()
 signature = hmac.new(SECRET, event, hashlib.sha256).hexdigest()
 status, body = call("POST", "/webhooks", headers={"X-Signature": signature}, raw=event)
 check("dogru imzali webhook 200", status == 200, (status, body))
+status, body = call("POST", "/webhooks", headers={"X-Signature": signature}, raw=event)
+check("ayni webhook ikinci kez 409", status == 409, (status, body))
 status, body = call("POST", "/webhooks", headers={"X-Signature": "0" * 64}, raw=event)
 check("yanlis imzali webhook 401", status == 401, (status, body))
 status, body = call("POST", "/webhooks", raw=event)

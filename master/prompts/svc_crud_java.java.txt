@@ -44,6 +44,31 @@ public class Handler {
         return value instanceof Long || value instanceof Double;
     }
 
+    private static final int MAX_TEXT = 10_000;
+    private static final double MAX_INTEGER = 9007199254740991d; // every language reads it back exactly
+    private static final java.util.regex.Pattern NEVER_NEGATIVE =
+            java.util.regex.Pattern.compile("(?i)stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$");
+
+    private static final java.util.regex.Pattern DATE_NAME = java.util.regex.Pattern.compile("(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|enddate|duedate)(?:_|$)|[a-z](?:Date|Tarih|Tarihi)$");
+    private static final java.util.regex.Pattern TIME_NAME = java.util.regex.Pattern.compile("(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$");
+    private static final String DAY = "^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])(?:[T ](?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})?)?$";
+    private static final String CLOCK = "^(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?$";
+
+    /** Why a value of the right type still cannot be stored, or "". */
+    private static String wrong(String name, Object value) {
+        if (value instanceof String text && (text.isBlank() || text.indexOf(0) >= 0 || text.length() > MAX_TEXT)) {
+            return "'" + name + "' boş olamaz ve en fazla " + MAX_TEXT + " karakter olabilir";
+        }
+        if (value instanceof String text && DATE_NAME.matcher(name).find() && !text.matches(DAY)) return "'" + name + "': tarih YYYY-AA-GG biçiminde olmalı";
+        if (value instanceof String text && TIME_NAME.matcher(name).find() && !text.matches(CLOCK)) return "'" + name + "': saat SS:DD biçiminde olmalı";
+        if (value instanceof Number number) {
+            double amount = number.doubleValue();
+            if (!Double.isFinite(amount) || Math.abs(amount) > MAX_INTEGER) return "'" + name + "' çok büyük";
+            if (amount < 0 && NEVER_NEGATIVE.matcher(name).find()) return "'" + name + "' negatif olamaz";
+        }
+        return "";
+    }
+
     private static Result fail(int status, String message) {
         return new Result(status, Map.of("error", message));
     }
@@ -53,7 +78,7 @@ public class Handler {
         Object data;
         try {
             data = Json.parse(new String(raw, java.nio.charset.StandardCharsets.UTF_8));
-        } catch (RuntimeException error) {
+        } catch (RuntimeException error) { // not JSON, too large a number, nested too deep
             data = null;
         }
         if (!(data instanceof Map<?, ?> map)) {
@@ -64,6 +89,11 @@ public class Handler {
         for (var field : wanted.entrySet()) {
             if (!map.containsKey(field.getKey()) || !fits(map.get(field.getKey()), field.getValue())) {
                 problem[0] = "'" + field.getKey() + "' alanı zorunlu ve türü " + field.getValue() + " olmalı";
+                return null;
+            }
+            String why = wrong(field.getKey(), map.get(field.getKey()));
+            if (!why.isEmpty()) {
+                problem[0] = why;
                 return null;
             }
             found.put(field.getKey(), map.get(field.getKey()));

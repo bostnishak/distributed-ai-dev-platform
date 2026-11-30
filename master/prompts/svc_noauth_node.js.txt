@@ -2,5 +2,7 @@
 module.exports = {
   TABLES: {},
   allowed: () => true,
+  claim: () => {},
+  owns: () => true,
   handle: () => [404, { error: "bulunamadı" }],
 };

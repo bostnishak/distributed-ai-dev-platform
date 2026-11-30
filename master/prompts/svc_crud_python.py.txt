@@ -4,51 +4,51 @@ import json
 import pathlib
 
 import auth
+import checks
 import extra
 import rules
 from store import Store
 
 _HERE = pathlib.Path(__file__).resolve().parent
 RESOURCES = {r["name"]: r["fields"] for r in json.loads((_HERE / "resources.json").read_text(encoding="utf-8"))}
+# [{"resource", "fields"}]: two records may not share all of these fields
+UNIQUE = json.loads((_HERE / "unique.json").read_text(encoding="utf-8")) if (_HERE / "unique.json").is_file() else []
 db = Store({**RESOURCES, **auth.TABLES})
-
-
-def _fits(value, kind):
-    if kind == "string":
-        return isinstance(value, str)
-    if kind == "boolean":
-        return isinstance(value, bool)
-    if kind == "integer":
-        return type(value) is int
-    return type(value) in (int, float)
 
 
 def _record(raw, fields):
     """(record, "") or (None, why the body is not acceptable)."""
-    try:
-        data = json.loads(raw or b"{}")
-    except ValueError:
-        return None, "gövde geçerli JSON değil"
-    if not isinstance(data, dict):
-        return None, "gövde bir JSON nesnesi olmalı"
+    data = checks.parse(raw)
+    if data is None:
+        return None, "gövde geçerli bir JSON nesnesi olmalı"
     for name, kind in fields.items():
         if name not in data:
             return None, f"'{name}' alanı zorunlu"
-        if not _fits(data[name], kind):
-            return None, f"'{name}' alanının türü {kind} olmalı"
+        if why := checks.problem(name, data[name], kind):
+            return None, why
     return {name: data[name] for name in fields}, ""
 
 
-def _write(resource, raw, record_id=None):
+def _taken(resource, record, others):
+    for rule in UNIQUE:
+        fields = rule["fields"]
+        if rule["resource"] == resource and any(all(row[f] == record[f] for f in fields) for row in others):
+            return f"aynı {' + '.join(fields)} ile bir kayıt zaten var"
+    return ""
+
+
+def _write(resource, raw, record_id=None, headers=None):
     record, problem = _record(raw, RESOURCES[resource])
     if problem:
         return 400, {"error": problem}
     others = [row for row in db.all(resource) if row["id"] != record_id]
-    broken = rules.check(resource, record, others, db)
+    broken = _taken(resource, record, others) or rules.check(resource, record, others, db)
     if broken:
         return 409, {"error": broken}
     if record_id is None:
-        return 201, db.insert(resource, record)
+        made = db.insert(resource, record)
+        auth.claim(made["id"], headers, db)
+        return 201, made
     return 200, db.update(resource, record_id, record)
 
 
@@ -56,27 +56,29 @@ def handle(method, parts, headers, raw):
     if method == "GET" and parts == ["health"]:
         return 200, {"status": "ok"}
     if parts[:1] == ["auth"]:
-        return auth.handle(method, parts, raw, db)
+        return auth.handle(method, parts, headers, raw, db)
     if parts and parts[0] not in RESOURCES:
-        if method != "GET" and not auth.allowed(headers, db):
+        if not auth.allowed(headers, db):
             return 401, {"error": "giriş gerekli"}
         answer = extra.handle(method, parts, headers, raw, db)
         if answer is not None:
             return answer
     if not parts or parts[0] not in RESOURCES or len(parts) > 2:
         return 404, {"error": "bulunamadı"}
-    if method != "GET" and not auth.allowed(headers, db):
+    if not auth.allowed(headers, db):
         return 401, {"error": "giriş gerekli"}
     resource = parts[0]
     if len(parts) == 1:
         if method == "GET":
             return 200, {"items": db.all(resource)}
-        return _write(resource, raw) if method == "POST" else (405, {"error": "yöntem desteklenmiyor"})
+        return _write(resource, raw, headers=headers) if method == "POST" else (405, {"error": "yöntem desteklenmiyor"})
     record = db.get(resource, parts[1])
     if record is None:
         return 404, {"error": "kayıt yok"}
     if method == "GET":
         return 200, record
+    if method in ("PUT", "PATCH", "DELETE") and not auth.owns(parts[1], headers, db):
+        return 403, {"error": "bu kaydı yalnız ekleyen kullanıcı değiştirebilir ya da silebilir"}
     if method in ("PUT", "PATCH"):
         return _write(resource, raw, parts[1])
     if method == "DELETE":

@@ -10,8 +10,11 @@
   const money = (cents, currency) => (cents / 100).toLocaleString('tr-TR', { style: 'currency', currency });
   const names = { authorized: 'onaylandı', captured: 'tahsil edildi', refunded: 'iade edildi' };
 
+  const key = el('input', { type: 'password', placeholder: 'Ödeme anahtarı (PAYMENT_API_KEY)', value: sessionStorage.getItem('key') || '' });
+  key.setAttribute('aria-label', 'Ödeme anahtarı');
+
   async function call(method, path, body, extra = {}) {
-    const reply = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...extra }, body: body ? JSON.stringify(body) : undefined });
+    const reply = await fetch(path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key.value.trim()}`, ...extra }, body: body ? JSON.stringify(body) : undefined });
     const data = await reply.json().catch(() => ({}));
     if (!reply.ok) throw new Error(data.error || `Hata ${reply.status}`);
     return data;
@@ -54,6 +57,12 @@
     act(() => call('POST', 'payments', { amount: Math.round(Number(amount.value) * 100), currency: currency.value, card_token: token.value }, { 'Idempotency-Key': crypto.randomUUID() }), 'Ödeme alındı (test).');
   });
   document.getElementById('menu').append(el('span', { textContent: 'TEST MODU' }));
-  document.getElementById('content').replaceChildren(form, totals, el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Kayıt', 'Tutar', 'Durum', 'İade edilen', 'İşlem'].map((t) => el('th', { textContent: t })))), body)));
-  refresh().catch((error) => say(error.message, true));
+  key.addEventListener('change', () => {
+    sessionStorage.setItem('key', key.value.trim());
+    say('');
+    refresh().catch((error) => say(error.message, true));
+  });
+  document.getElementById('content').replaceChildren(el('label', { className: 'entry' }, 'Ödeme anahtarı', key), form, totals, el('div', { className: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Kayıt', 'Tutar', 'Durum', 'İade edilen', 'İşlem'].map((t) => el('th', { textContent: t })))), body)));
+  if (key.value) refresh().catch((error) => say(error.message, true));
+  else say('Ödeme anahtarını yaz: sohbette "projeyi çalıştır" cevabında gösterilir.');
 })();

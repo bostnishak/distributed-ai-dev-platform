@@ -15,8 +15,8 @@ from prompt_loader import load_prompt
 
 # language -> {file: prompt file}
 _COMMON = {
-    "python": {"server.py": "service_server_python.py.txt", "store.py": "svc_store_python.py.txt"},
-    "node": {"server.js": "service_server_node.js.txt", "store.js": "svc_store_node.js.txt"},
+    "python": {"server.py": "service_server_python.py.txt", "store.py": "svc_store_python.py.txt", "checks.py": "svc_check_python.py.txt"},
+    "node": {"server.js": "service_server_node.js.txt", "store.js": "svc_store_node.js.txt", "checks.js": "svc_check_node.js.txt"},
     "go": {"server.go": "service_server_go.go.txt", "store.go": "svc_db_go.go.txt"},
     "java": {"Main.java": "service_server_java.java.txt", "Json.java": "service_json_java.java.txt", "Store.java": "svc_db_java.java.txt"},
     "rust": {"http.rs": "svc_http_rust.rs.txt", "store.rs": "svc_db_rust.rs.txt", "Cargo.toml": "svc_cargo.toml"},

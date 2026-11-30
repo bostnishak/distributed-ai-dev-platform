@@ -5,6 +5,7 @@ Run: python test_api.py http://localhost:8080
 
 import json
 import pathlib
+import re
 import sys
 import time
 import urllib.error
@@ -13,6 +14,16 @@ import urllib.request
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
 RESOURCES = json.loads(pathlib.Path(__file__).with_name("resources.json").read_text(encoding="utf-8"))
 SAMPLES = {"string": "deneme", "integer": 7, "number": 12.5, "boolean": True}
+DATE_NAME = re.compile(r"(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|enddate|duedate)(?:_|$)|[a-z](?:Date|Tarih|Tarihi)$")
+TIME_NAME = re.compile(r"(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$")
+
+
+def sample(name, kind):
+    if kind == "string" and DATE_NAME.search(name):
+        return "2026-01-15"
+    if kind == "string" and TIME_NAME.search(name):
+        return "10:30"
+    return SAMPLES[kind]
 results = []
 
 
@@ -66,7 +77,7 @@ if AUTH:
 
 for resource in RESOURCES:
     base = "/" + resource["name"]
-    record = {field: SAMPLES[kind] for field, kind in resource["fields"].items()}
+    record = {field: sample(field, kind) for field, kind in resource["fields"].items()}
     first = next(iter(resource["fields"]))
     status, made = call("POST", base, record)
     rid = made.get("id")
@@ -77,19 +88,43 @@ for resource in RESOURCES:
     if numeric:
         status, body = call("POST", base, {**record, numeric: "sayi-degil"})
         check(f"POST {base}: '{numeric}' sayi degilse 400", status == 400, (status, body))
+    if numeric:
+        status, body = call("POST", base, {**record, numeric: 10**20})
+        check(f"POST {base}: '{numeric}' asiri buyukse 400", status == 400, (status, body))
+        status, body = call("POST", base, raw=json.dumps({**record, numeric: "@"}).replace('"@"', "NaN").encode())
+        check(f"POST {base}: '{numeric}' NaN ise 400", status == 400, (status, body))
+    dated = next((k for k, kind in resource["fields"].items() if kind == "string" and (DATE_NAME.search(k) or TIME_NAME.search(k))), None)
+    if dated:
+        status, body = call("POST", base, {**record, dated: "dün öğleden sonra gibi"})
+        check(f"POST {base}: '{dated}' tarih/saat biçiminde değilse 400", status == 400, (status, body))
+    text = next((k for k, kind in resource["fields"].items() if kind == "string"), None)
+    if text:
+        status, body = call("POST", base, {**record, text: "   "})
+        check(f"POST {base}: '{text}' bossa 400", status == 400, (status, body))
     status, body = call("POST", base, raw=b"{bozuk")
     check(f"POST {base}: bozuk JSON 400", status == 400, (status, body))
     status, body = call("GET", base)
     check(f"GET {base} liste doner", status == 200 and any(item.get("id") == rid for item in body.get("items", [])), (status, str(body)[:150]))
     status, body = call("GET", f"{base}/{rid}")
     check(f"GET {base}/{{id}} kaydi doner", status == 200 and body.get("id") == rid, (status, body))
-    changed = {**record, first: SAMPLES[resource["fields"][first]] if resource["fields"][first] != "string" else "guncel"}
+    plain = resource["fields"][first] == "string" and sample(first, "string") == SAMPLES["string"]
+    changed = {**record, first: "guncel" if plain else sample(first, resource["fields"][first])}
     status, body = call("PUT", f"{base}/{rid}", changed)
     check(f"PUT {base}/{{id}} gunceller", status == 200 and body.get(first) == changed[first], (status, body))
     status, body = call("DELETE", f"{base}/{rid}")
     check(f"DELETE {base}/{{id}} 200 ya da 204", status in (200, 204), (status, body))
     status, body = call("GET", f"{base}/{rid}")
     check(f"silinen kayit 404", status == 404, (status, body))
+
+unique = _HERE / "unique.json"
+for rule in json.loads(unique.read_text(encoding="utf-8")) if unique.is_file() else []:
+    resource = next(r for r in RESOURCES if r["name"] == rule["resource"])
+    record = {field: sample(field, kind) for field, kind in resource["fields"].items()}
+    status, first = call("POST", "/" + resource["name"], record)
+    check(f"{resource['name']}: ilk kayıt 201", status == 201, (status, first))
+    status, body = call("POST", "/" + resource["name"], record)
+    check(f"{resource['name']}: aynı {' + '.join(rule['fields'])} ile ikinci kayıt 409", status == 409, (status, body))
+    call("DELETE", f"/{resource['name']}/{first.get('id')}")
 
 refused = _HERE / "refused.json"
 for example in json.loads(refused.read_text(encoding="utf-8")) if refused.is_file() else []:

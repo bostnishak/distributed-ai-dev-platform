@@ -1,15 +1,25 @@
-"""Payment rules (TEST MODE). Payments are stored by store.py; card numbers are never accepted or stored."""
+"""Payment rules (TEST MODE). Payments are stored by store.py; card numbers are never accepted or stored.
+
+Every /payments call needs "Authorization: Bearer $PAYMENT_API_KEY". A webhook is signed with WEBHOOK_SECRET and taken once.
+Neither value has a default: without them the service answers but refuses.
+"""
 
 import hashlib
 import hmac
-import json
 import os
+import pathlib
+import re
 
+import checks
 import extra
 from store import Store
 
-SECRET = os.environ.get("WEBHOOK_SECRET", "test-secret").encode()
+SECRET = os.environ.get("WEBHOOK_SECRET", "").encode()
+API_KEY = os.environ.get("PAYMENT_API_KEY", "")
+SEEN = pathlib.Path(os.environ.get("DATA_DIR") or "data") / "webhooks_seen.txt"
 CURRENCIES = ("TRY", "USD", "EUR")
+MAX_AMOUNT = 100_000_000_000
+CARD_FIELDS = {"card_number", "cvv", "cvc", "cvv2", "pan", "card", "expiry", "exp_month", "exp_year"}
 db = Store({"payments": {"amount": "integer", "currency": "string", "status": "string", "refunded_amount": "integer", "idempotency_key": "string"}})
 
 
@@ -25,16 +35,18 @@ def _public(payment):
 def _create(data, key):
     if not key:
         return 400, {"error": "Idempotency-Key başlığı zorunlu"}
-    if "card_number" in data or "cvv" in data:
+    if CARD_FIELDS & {str(name).lower() for name in data}:
         return 400, {"error": "kart verisi kabul edilmez; card_token gönder"}
+    amount, currency, token = data.get("amount"), data.get("currency"), data.get("card_token")
+    if type(amount) is not int or not 0 < amount <= MAX_AMOUNT:
+        return 400, {"error": "amount kuruş cinsinden pozitif tam sayı olmalı"}
+    if currency not in CURRENCIES or not isinstance(token, str) or not re.fullmatch(r"tok_[A-Za-z0-9_]{1,64}", token):
+        return 400, {"error": "currency ya da card_token geçersiz (belirteç tok_ ile başlar)"}
     earlier = db.find("payments", "idempotency_key", key)
     if earlier:
+        if (earlier[0]["amount"], earlier[0]["currency"]) != (amount, currency):
+            return 409, {"error": "bu Idempotency-Key başka bir tutar ya da para birimiyle kullanılmış"}
         return 200, _public(earlier[0])
-    amount, currency, token = data.get("amount"), data.get("currency"), data.get("card_token")
-    if type(amount) is not int or amount <= 0:
-        return 400, {"error": "amount kuruş cinsinden pozitif tam sayı olmalı"}
-    if currency not in CURRENCIES or not isinstance(token, str) or not token:
-        return 400, {"error": "currency ya da card_token geçersiz"}
     if not charge(amount, currency, token):
         return 402, {"error": "kart reddedildi"}
     return 201, _public(db.insert("payments", {"amount": amount, "currency": currency, "status": "authorized", "refunded_amount": 0, "idempotency_key": key}))
@@ -48,7 +60,7 @@ def _capture(payment):
 
 def _refund(payment, data):
     amount = data.get("amount")
-    if type(amount) is not int or amount <= 0:
+    if type(amount) is not int or not 0 < amount <= MAX_AMOUNT:
         return 400, {"error": "amount pozitif tam sayı olmalı"}
     total = payment["refunded_amount"] + amount
     if payment["status"] != "captured" or total > payment["amount"]:
@@ -58,10 +70,22 @@ def _refund(payment, data):
 
 
 def _webhook(headers, raw):
+    if not SECRET:
+        return 503, {"error": "WEBHOOK_SECRET tanımlı değil"}
     expected = hmac.new(SECRET, raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected.encode(), (headers.get("x-signature") or "").encode()):
         return 401, {"error": "imza geçersiz"}
+    if SEEN.is_file() and expected in SEEN.read_text().split():
+        return 409, {"error": "bu olay daha önce alındı"}
+    SEEN.parent.mkdir(parents=True, exist_ok=True)
+    with SEEN.open("a") as seen:
+        seen.write(expected + "\n")
     return 200, {"received": True}
+
+
+def _authorized(headers):
+    given = (headers.get("authorization") or "").encode()
+    return bool(API_KEY) and hmac.compare_digest(given, f"Bearer {API_KEY}".encode())
 
 
 def _read(parts):
@@ -74,6 +98,8 @@ def _read(parts):
 
 
 def handle(method, parts, headers, raw):
+    if parts not in (["health"], ["webhooks"]) and not _authorized(headers):
+        return 401, {"error": "Authorization: Bearer <PAYMENT_API_KEY> gerekli"}
     if parts and parts[0] in ("ops", "reports", "search"):  # functions added later live in extra.py
         return extra.handle(method, parts, headers, raw, db) or (404, {"error": "bulunamadı"})
     if method == "GET":
@@ -89,11 +115,8 @@ def handle(method, parts, headers, raw):
         return 404, {"error": "ödeme yok"}
     if len(parts) == 3 and parts[2] == "capture":
         return _capture(payment)
-    try:
-        data = json.loads(raw or b"{}")
-        if not isinstance(data, dict):
-            raise ValueError
-    except ValueError:
+    data = checks.parse(raw)
+    if data is None:
         return 400, {"error": "gövde geçerli JSON değil"}
     if len(parts) == 1:
         return _create(data, headers.get("idempotency-key"))

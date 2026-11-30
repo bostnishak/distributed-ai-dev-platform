@@ -1,45 +1,113 @@
 // HTTP plumbing (fixed): reads the request, calls handle from handler.go under one lock, writes JSON.
+// A body over 1 MB or a client that stops sending never keeps the server waiting. Lists come in pages: ?limit=&offset=
 package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
+)
+
+const (
+	maxBody = 1_000_000
+	page    = 500
+	methods = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
 )
 
 var lock sync.Mutex
 
+func number(query url.Values, name string, fallback int) int {
+	value, err := strconv.Atoi(query.Get(name))
+	if err != nil || value < 0 {
+		return fallback
+	}
+	return value
+}
+
+// paged cuts a {"items": [...]} answer to the asked page.
+func paged(body any, query url.Values) any {
+	found := reflect.ValueOf(body)
+	if found.Kind() != reflect.Map {
+		return body
+	}
+	items := found.MapIndex(reflect.ValueOf("items"))
+	if !items.IsValid() || items.Elem().Kind() != reflect.Slice {
+		return body
+	}
+	list := items.Elem()
+	offset := min(number(query, "offset", 0), list.Len())
+	end := min(offset+min(number(query, "limit", page), page), list.Len())
+	if end-offset == list.Len() {
+		return body
+	}
+	return map[string]any{"items": list.Slice(offset, end).Interface(), "total": list.Len()}
+}
+
+func write(w http.ResponseWriter, status int, data []byte) {
+	if origin := os.Getenv("CORS_ORIGIN"); origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
+		w.Header().Set("Access-Control-Allow-Methods", methods)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(data)
+}
+
+func serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		w.Header().Set("Allow", methods)
+		write(w, 204, nil)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		var large *http.MaxBytesError
+		if errors.As(err, &large) {
+			write(w, 413, []byte(`{"error":"istek gövdesi en fazla 1 MB olabilir"}`))
+		} else {
+			write(w, 400, []byte(`{"error":"gövde okunamadı"}`))
+		}
+		return
+	}
+	parts := []string{}
+	for _, p := range strings.Split(r.URL.Path, "/") {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	headers := map[string]string{}
+	for k := range r.Header {
+		headers[strings.ToLower(k)] = r.Header.Get(k)
+	}
+	method := r.Method
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	lock.Lock()
+	status, body := handle(method, parts, headers, raw)
+	data, err := json.Marshal(paged(body, r.URL.Query()))
+	lock.Unlock()
+	if err != nil {
+		status, data = 500, []byte(`{"error":"internal error"}`)
+	}
+	write(w, status, data)
+}
+
 func main() {
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		parts := []string{}
-		for _, p := range strings.Split(r.URL.Path, "/") {
-			if p != "" {
-				parts = append(parts, p)
-			}
-		}
-		headers := map[string]string{}
-		for k := range r.Header {
-			headers[strings.ToLower(k)] = r.Header.Get(k)
-		}
-		lock.Lock()
-		status, body := handle(r.Method, parts, headers, raw)
-		data, err := json.Marshal(body)
-		lock.Unlock()
-		if err != nil {
-			status, data = 500, []byte(`{"error":"internal error"}`)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		w.Write(data)
-	})
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
-	log.Fatal(http.ListenAndServe("0.0.0.0:"+port, nil))
+	server := &http.Server{Addr: "0.0.0.0:" + port, Handler: http.HandlerFunc(serve), ReadTimeout: 15 * time.Second, ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(server.ListenAndServe())
 }

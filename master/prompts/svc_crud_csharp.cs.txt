@@ -25,6 +25,29 @@ bool Fits(JsonNode value, string kind)
     };
 }
 
+var neverNegative = new System.Text.RegularExpressions.Regex("stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+var dateName = new System.Text.RegularExpressions.Regex(@"(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|enddate|duedate)(?:_|$)|[a-z](?:Date|Tarih|Tarihi)$");
+var timeName = new System.Text.RegularExpressions.Regex(@"(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$");
+var day = new System.Text.RegularExpressions.Regex(@"^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$");
+var clock = new System.Text.RegularExpressions.Regex(@"^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$");
+
+// why a value of the right type still cannot be stored, or ""
+string Wrong(string name, JsonNode value)
+{
+    var element = value.GetValue<JsonElement>();
+    if (element.ValueKind == JsonValueKind.String)
+    {
+        var text = element.GetString()!;
+        if (string.IsNullOrWhiteSpace(text) || text.Contains('\0') || text.Length > 10_000) return $"'{name}' boş olamaz ve en fazla 10000 karakter olabilir";
+        if (dateName.IsMatch(name) && !day.IsMatch(text)) return $"'{name}': tarih YYYY-AA-GG biçiminde olmalı";
+        return timeName.IsMatch(name) && !clock.IsMatch(text) ? $"'{name}': saat SS:DD biçiminde olmalı" : "";
+    }
+    if (element.ValueKind != JsonValueKind.Number) return "";
+    if (!element.TryGetDouble(out var amount) || !double.IsFinite(amount) || Math.Abs(amount) > 9007199254740991d) return $"'{name}' çok büyük";
+    return amount < 0 && neverNegative.IsMatch(name) ? $"'{name}' negatif olamaz" : "";
+}
+
 async Task<(JsonObject Record, string Problem)> Read(HttpRequest request, Dictionary<string, string> wanted)
 {
     using var reader = new StreamReader(request.Body);
@@ -37,6 +60,8 @@ async Task<(JsonObject Record, string Problem)> Read(HttpRequest request, Dictio
     foreach (var (name, kind) in wanted)
     {
         if (data[name] is null || !Fits(data[name], kind)) return (null, $"'{name}' alanı zorunlu ve türü {kind} olmalı");
+        var why = Wrong(name, data[name]!);
+        if (why.Length > 0) return (null, why);
         record[name] = data[name]!.DeepClone();
     }
     return (record, null);
@@ -48,13 +73,57 @@ int IndexOf(JsonArray rows, string id)
     return -1;
 }
 
-var app = WebApplication.Create();
+var builder = WebApplication.CreateBuilder();
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 1_000_000;
+    options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
+});
+var app = builder.Build();
+const string Methods = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
+app.Use(async (context, next) =>
+{
+    var origin = Environment.GetEnvironmentVariable("CORS_ORIGIN");
+    if (!string.IsNullOrEmpty(origin))
+    {
+        context.Response.Headers["Access-Control-Allow-Origin"] = origin;
+        context.Response.Headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Idempotency-Key";
+        context.Response.Headers["Access-Control-Allow-Methods"] = Methods;
+    }
+    if (context.Request.Method == "OPTIONS")
+    {
+        context.Response.Headers["Allow"] = Methods;
+        context.Response.StatusCode = 204;
+        return;
+    }
+    if (context.Request.ContentLength > 1_000_000)
+    {
+        context.Response.StatusCode = 413;
+        context.Response.Headers.Connection = "close";
+        await context.Response.WriteAsJsonAsync(new { error = "istek gövdesi en fazla 1 MB olabilir" });
+        return;
+    }
+    if (context.Request.Method == "HEAD") context.Request.Method = "GET";
+    try { await next(); }
+    catch (BadHttpRequestException) { context.Response.StatusCode = 413; }
+});
+app.UseRouting();
+
+// a {"items": [...]} answer cut to the asked page
+IResult Page(JsonArray rows, HttpRequest request)
+{
+    int Number(string name, int fallback) => int.TryParse(request.Query[name], out var value) && value >= 0 ? value : fallback;
+    var items = new JsonArray(rows.Skip(Number("offset", 0)).Take(Math.Min(Number("limit", 500), 500)).Select(row => row!.DeepClone()).ToArray());
+    var page = new JsonObject { ["items"] = items };
+    if (items.Count < rows.Count) page["total"] = rows.Count;
+    return Results.Content(page.ToJsonString(), "application/json");
+}
 app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 
-app.MapGet("/{resource}", (string resource) =>
+app.MapGet("/{resource}", (string resource, HttpRequest request) =>
 {
     if (!fields.ContainsKey(resource)) return Fail(404, "bulunamadı");
-    lock (gate) return Results.Content("{\"items\":" + tables[resource]!.ToJsonString() + "}", "application/json");
+    lock (gate) return Page(tables[resource]!.AsArray(), request);
 });
 
 app.MapPost("/{resource}", async (string resource, HttpRequest request) =>

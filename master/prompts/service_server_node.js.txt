@@ -1,29 +1,59 @@
 // HTTP plumbing (fixed): reads the request, calls handle from handler.js one request at a time, writes JSON.
+// A body over 1 MB or a client that stops sending never keeps the server waiting. Lists come in pages: ?limit=&offset=
 const http = require("http");
 const handle = require("./handler");
 
+const MAX_BODY = 1_000_000;
+const PAGE = 500;
+const METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
 let queue = Promise.resolve(); // an async handle never runs for two requests at once
 
-http.createServer((request, response) => {
+function answer(response, status, body, extra = {}) {
+  const data = body === undefined ? "" : JSON.stringify(body);
+  const origin = process.env.CORS_ORIGIN; // set it to let a page on another address call this service
+  const cors = origin ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key", "Access-Control-Allow-Methods": METHODS } : {};
+  response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data), ...cors, ...extra });
+  response.end(data);
+}
+
+function paged(body, query) {
+  if (!body || !Array.isArray(body.items)) return body;
+  const wanted = new URLSearchParams(query);
+  const number = (name, fallback) => (/^\d{1,9}$/.test(wanted.get(name) || "") ? Number(wanted.get(name)) : fallback);
+  const offset = number("offset", 0);
+  const page = body.items.slice(offset, offset + Math.min(number("limit", PAGE), PAGE));
+  return page.length === body.items.length ? body : { ...body, items: page, total: body.items.length };
+}
+
+const server = http.createServer((request, response) => {
+  if (request.method === "OPTIONS") return answer(response, 204, undefined, { Allow: METHODS });
   const chunks = [];
-  request.on("data", (c) => chunks.push(c));
+  let size = 0;
+  request.on("data", (chunk) => {
+    size += chunk.length;
+    if (size <= MAX_BODY) chunks.push(chunk);
+  });
   request.on("end", () => {
-    const parts = request.url.split("?")[0].split("/").filter(Boolean);
+    if (size > MAX_BODY) return answer(response, 413, { error: "istek gövdesi en fazla 1 MB olabilir" });
+    const [path, query] = request.url.split("?");
+    const parts = path.split("/").filter(Boolean);
+    const method = request.method === "HEAD" ? "GET" : request.method;
     queue = queue.then(async () => {
       let status, body;
       try {
-        [status, body] = await handle(request.method, parts, request.headers, Buffer.concat(chunks));
+        [status, body] = await handle(method, parts, request.headers, Buffer.concat(chunks));
       } catch (error) {
         console.log(error.stack);
         [status, body] = [500, { error: "internal error" }];
       }
       if (!Number.isInteger(status)) [status, body] = [400, { error: "bu istek karşılanamadı; değerleri kontrol et" }];
-      const data = JSON.stringify(body === undefined ? {} : body);
-      response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) });
-      response.end(data);
+      answer(response, status, body === undefined ? {} : paged(body, query));
     }).catch((error) => {
       console.log(error.stack);
       response.writeHead(500).end();
     });
   });
-}).listen(Number(process.env.PORT || 8080), "0.0.0.0");
+});
+server.requestTimeout = 15_000;
+server.headersTimeout = 10_000;
+server.listen(Number(process.env.PORT || 8080), "0.0.0.0");

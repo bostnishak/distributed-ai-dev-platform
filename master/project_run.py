@@ -7,6 +7,7 @@ is kept in the project's .data folder, so it survives a stop.
 
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 import shutil
@@ -83,6 +84,15 @@ def plan(ws_dir: Path, meta: dict) -> tuple[str, str, str]:
     raise ValueError("Bu projede açılacak bir web sayfası ya da servis yok. Komut satırı programlarını `terminalde: python main.py` ile deneyebilirsin.")
 
 
+def service_keys(ws_dir: Path) -> dict[str, str]:
+    """The payment key and the webhook secret of this project: made once, kept with its data, never in the code."""
+    stored = ws_dir / ".data" / "keys.json"
+    if not stored.is_file():
+        stored.parent.mkdir(exist_ok=True)
+        stored.write_text(json.dumps({"PAYMENT_API_KEY": secrets.token_hex(24), "WEBHOOK_SECRET": secrets.token_hex(24)}), encoding="utf-8")
+    return json.loads(stored.read_text(encoding="utf-8"))
+
+
 def _database(ws_dir: Path, names: dict[str, str], kind: str) -> list[str]:
     secret = ws_dir / ".data" / f"{kind}_password"
     if not secret.is_file():
@@ -153,6 +163,7 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
         if _docker("network", "create", "--internal", "--label", label, names["net"]).returncode != 0:
             raise OSError("Docker ağı kurulamadı")
         extra = _database(ws_dir, names, database) if database else []
+        extra += [arg for name, value in service_keys(ws_dir).items() for arg in ("-e", f"{name}={value}")]
         app = _docker("run", "-d", "--name", names["app"], "--label", label, "--network", names["net"], "--network-alias", "app", *_LIMITS,
                       "-v", f"{stage.resolve()}:/app", "-v", f"{(ws_dir / '.data').resolve()}:/data", "-w", "/app", "-e", f"PORT={_INSIDE}",
                       "-e", "DATA_DIR=/data", "-e", "HOME=/tmp", *extra, image, "sh", "-c", command, timeout_s=180)

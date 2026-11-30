@@ -52,7 +52,7 @@ def compose(steps: dict[str, str], port: int, *, public: bool) -> str:
     lines = ["services:", "  app:", "    build: .", f'    ports: ["{bind}:{port}:{80 if static else 8080}"]', "    restart: unless-stopped"]
     volumes = [] if static else ["appdata"]
     if not static:
-        lines += ['    volumes: ["appdata:/data"]', "    environment:", '      WEBHOOK_SECRET: "${APP_SECRET}"']
+        lines += ['    volumes: ["appdata:/data"]', "    environment:", '      WEBHOOK_SECRET: "${APP_SECRET}"', '      PAYMENT_API_KEY: "${APP_SECRET}"']
     if database:
         server = service_database.SERVERS[database]
         lines += [f'      DATABASE_URL: "{service_database.url(database, "${DB_PASSWORD}")}"', "    depends_on: [db]",

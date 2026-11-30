@@ -120,6 +120,9 @@ def _run(ws_dir: Path, meta: dict, *, lan: bool) -> str:
         lines.append("Yerel ağ adresi bulunamadı (ağa bağlı değilsin).")
     if info["kind"] == "service":
         lines.append(f"Deneme: {info['url']}/health")
+    if (meta.get("service") or {}).get("kind") == "payment":
+        keys = project_run.service_keys(ws_dir)
+        lines.append(f"Ödeme çağrıları için başlık: `Authorization: Bearer {keys['PAYMENT_API_KEY']}`\nWebhook imza sırrı: `{keys['WEBHOOK_SECRET']}`")
     lines.append("Kapatmak için `projeyi durdur`, kayıtlar için `logları göster` yaz.")
     return "\n\n".join(lines)
 

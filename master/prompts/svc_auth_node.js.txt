@@ -1,21 +1,61 @@
-// Sign-up and sign-in: passwords are salted and hashed (scrypt), sessions are random tokens. Writing needs a token.
+// Sign-up and sign-in: passwords are salted and hashed (scrypt), sessions are random tokens.
+// Reading and writing need a token. A record is changed only by the user who added it. Five wrong passwords lock the
+// name for five minutes. POST /auth/logout ends the session. REGISTRATION=closed stops new accounts.
 const crypto = require("node:crypto");
 
-const TABLES = { auth_users: { username: "string", salt: "string", digest: "string" }, auth_sessions: { token: "string", user_id: "string", expires: "integer" } };
+const TABLES = {
+  auth_users: { username: "string", salt: "string", digest: "string" },
+  auth_sessions: { token: "string", user_id: "string", expires: "integer" },
+  auth_owners: { record_id: "string", user_id: "string" },
+};
 const LIFETIME = 8 * 3600;
+const TRIES = 5;
+const LOCKED_FOR = 300_000;
+const wrong = new Map(); // username -> times of the recent wrong passwords
 const digest = (password, salt) => crypto.scryptSync(password, Buffer.from(salt, "hex"), 32).toString("hex");
 const hashed = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
-function allowed(headers, db) {
+function session(headers, db) {
   const value = headers.authorization || "";
-  if (!value.startsWith("Bearer ")) return false;
+  if (!value.startsWith("Bearer ")) return null;
   const found = db.find("auth_sessions", "token", hashed(value.slice(7)))[0];
-  return Boolean(found) && found.expires > Date.now() / 1000;
+  return found && found.expires > Date.now() / 1000 ? found : null;
 }
 
-function handle(method, parts, raw, db) {
+const allowed = (headers, db) => session(headers, db) !== null;
+
+function claim(recordId, headers, db) {
+  const mine = session(headers || {}, db);
+  if (mine) db.insert("auth_owners", { record_id: recordId, user_id: mine.user_id });
+}
+
+function owns(recordId, headers, db) {
+  const owner = db.find("auth_owners", "record_id", recordId)[0];
+  return !owner || owner.user_id === session(headers, db)?.user_id;
+}
+
+function login(username, password, user, db) {
+  const recent = (wrong.get(username) || []).filter((at) => Date.now() - at < LOCKED_FOR);
+  if (recent.length >= TRIES) return [429, { error: "çok fazla yanlış deneme; beş dakika sonra tekrar dene" }];
+  if (!user || !crypto.timingSafeEqual(Buffer.from(user.digest, "hex"), Buffer.from(digest(password, user.salt), "hex"))) {
+    wrong.set(username, [...recent, Date.now()]);
+    return [401, { error: "kullanıcı adı ya da parola yanlış" }];
+  }
+  wrong.delete(username);
+  const token = crypto.randomBytes(32).toString("base64url");
+  db.insert("auth_sessions", { token: hashed(token), user_id: user.id, expires: Math.floor(Date.now() / 1000) + LIFETIME });
+  return [200, { token }];
+}
+
+function handle(method, parts, headers, raw, db) {
   const action = parts[1];
-  if (method !== "POST" || parts.length !== 2 || (action !== "register" && action !== "login")) return [404, { error: "bulunamadı" }];
+  if (method !== "POST" || parts.length !== 2 || !["register", "login", "logout"].includes(action)) return [404, { error: "bulunamadı" }];
+  if (action === "logout") {
+    const mine = session(headers, db);
+    if (!mine) return [401, { error: "giriş gerekli" }];
+    db.delete("auth_sessions", mine.id);
+    return [200, { logged_out: true }];
+  }
   let data;
   try {
     data = JSON.parse(raw.toString("utf8") || "{}");
@@ -24,20 +64,16 @@ function handle(method, parts, raw, db) {
   }
   const username = String(data?.username ?? "").trim();
   const password = String(data?.password ?? "");
-  if (!username || password.length < 8) return [400, { error: "username zorunlu; parola en az 8 karakter" }];
+  if (username.length < 3 || username.length > 64 || password.length < 8 || password.length > 256) {
+    return [400, { error: "username en az 3, parola en az 8 karakter olmalı" }];
+  }
   const user = db.find("auth_users", "username", username)[0];
-  if (action === "register") {
-    if (user) return [409, { error: "bu kullanıcı adı alınmış" }];
-    const salt = crypto.randomBytes(16).toString("hex");
-    db.insert("auth_users", { username, salt, digest: digest(password, salt) });
-    return [201, { username }];
-  }
-  if (!user || !crypto.timingSafeEqual(Buffer.from(user.digest, "hex"), Buffer.from(digest(password, user.salt), "hex"))) {
-    return [401, { error: "kullanıcı adı ya da parola yanlış" }];
-  }
-  const token = crypto.randomBytes(32).toString("base64url");
-  db.insert("auth_sessions", { token: hashed(token), user_id: user.id, expires: Math.floor(Date.now() / 1000) + LIFETIME });
-  return [200, { token }];
+  if (action === "login") return login(username, password, user, db);
+  if (process.env.REGISTRATION === "closed") return [403, { error: "yeni kayıt kapalı" }];
+  if (user) return [409, { error: "bu kullanıcı adı alınmış" }];
+  const salt = crypto.randomBytes(16).toString("hex");
+  db.insert("auth_users", { username, salt, digest: digest(password, salt) });
+  return [201, { username }];
 }
 
-module.exports = { TABLES, allowed, handle };
+module.exports = { TABLES, allowed, claim, owns, handle };

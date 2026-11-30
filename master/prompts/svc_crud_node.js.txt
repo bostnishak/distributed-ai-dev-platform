@@ -3,62 +3,64 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Store = require("./store");
 const auth = require("./auth");
+const checks = require("./checks");
 const extra = require("./extra");
 const rules = require("./rules");
 
 const RESOURCES = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(__dirname, "resources.json"), "utf8")).map((r) => [r.name, r.fields]));
 const db = new Store({ ...RESOURCES, ...auth.TABLES });
+// [{ resource, fields }]: two records may not share all of these fields
+const UNIQUE = fs.existsSync(path.join(__dirname, "unique.json")) ? JSON.parse(fs.readFileSync(path.join(__dirname, "unique.json"), "utf8")) : [];
 
-function fits(value, kind) {
-  if (kind === "string") return typeof value === "string";
-  if (kind === "boolean") return typeof value === "boolean";
-  if (kind === "integer") return Number.isInteger(value);
-  return typeof value === "number" && Number.isFinite(value);
+function taken(resource, record, others) {
+  const rule = UNIQUE.find((r) => r.resource === resource && others.some((row) => r.fields.every((f) => row[f] === record[f])));
+  return rule ? `aynı ${rule.fields.join(" + ")} ile bir kayıt zaten var` : "";
 }
 
 function read(raw, fields) {
-  let data;
-  try {
-    data = JSON.parse(raw.toString("utf8") || "{}");
-  } catch {
-    return { problem: "gövde geçerli JSON değil" };
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return { problem: "gövde bir JSON nesnesi olmalı" };
+  const data = checks.parse(raw);
+  if (!data) return { problem: "gövde geçerli bir JSON nesnesi olmalı" };
   const record = {};
   for (const [name, kind] of Object.entries(fields)) {
     if (!(name in data)) return { problem: `'${name}' alanı zorunlu` };
-    if (!fits(data[name], kind)) return { problem: `'${name}' alanının türü ${kind} olmalı` };
+    const why = checks.problem(name, data[name], kind);
+    if (why) return { problem: why };
     record[name] = data[name];
   }
   return { record };
 }
 
-function write(resource, raw, id) {
+function write(resource, raw, id, headers) {
   const { record, problem } = read(raw, RESOURCES[resource]);
   if (problem) return [400, { error: problem }];
-  const broken = rules.check(resource, record, db.all(resource).filter((row) => row.id !== id), db);
+  const others = db.all(resource).filter((row) => row.id !== id);
+  const broken = taken(resource, record, others) || rules.check(resource, record, others, db);
   if (broken) return [409, { error: broken }];
-  return id ? [200, db.update(resource, id, record)] : [201, db.insert(resource, record)];
+  if (id) return [200, db.update(resource, id, record)];
+  const made = db.insert(resource, record);
+  auth.claim(made.id, headers, db);
+  return [201, made];
 }
 
 module.exports = function handle(method, parts, headers, raw) {
   const [resource, id] = parts;
   if (method === "GET" && parts.length === 1 && resource === "health") return [200, { status: "ok" }];
-  if (resource === "auth") return auth.handle(method, parts, raw, db);
+  if (resource === "auth") return auth.handle(method, parts, headers, raw, db);
   if (resource && !Object.hasOwn(RESOURCES, resource)) {
-    if (method !== "GET" && !auth.allowed(headers, db)) return [401, { error: "giriş gerekli" }];
+    if (!auth.allowed(headers, db)) return [401, { error: "giriş gerekli" }];
     const answer = extra(method, parts, headers, raw, db);
     if (answer) return answer;
   }
   if (!Object.hasOwn(RESOURCES, resource) || parts.length > 2) return [404, { error: "bulunamadı" }];
-  if (method !== "GET" && !auth.allowed(headers, db)) return [401, { error: "giriş gerekli" }];
+  if (!auth.allowed(headers, db)) return [401, { error: "giriş gerekli" }];
   if (parts.length === 1) {
     if (method === "GET") return [200, { items: db.all(resource) }];
-    return method === "POST" ? write(resource, raw) : [405, { error: "yöntem desteklenmiyor" }];
+    return method === "POST" ? write(resource, raw, undefined, headers) : [405, { error: "yöntem desteklenmiyor" }];
   }
   const record = db.get(resource, id);
   if (!record) return [404, { error: "kayıt yok" }];
   if (method === "GET") return [200, record];
+  if (["PUT", "PATCH", "DELETE"].includes(method) && !auth.owns(id, headers, db)) return [403, { error: "bu kaydı yalnız ekleyen kullanıcı değiştirebilir ya da silebilir" }];
   if (method === "PUT" || method === "PATCH") return write(resource, raw, id);
   if (method === "DELETE") {
     db.delete(resource, id);

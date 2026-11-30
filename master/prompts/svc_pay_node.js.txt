@@ -1,10 +1,19 @@
 // Payment rules (TEST MODE). Payments are stored by store.js; card numbers are never accepted or stored.
+// Every /payments call needs "Authorization: Bearer $PAYMENT_API_KEY". A webhook is signed with WEBHOOK_SECRET and taken once.
+// Neither value has a default: without them the service answers but refuses.
 const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const checks = require("./checks");
 const Store = require("./store");
 const extra = require("./extra");
 
-const SECRET = process.env.WEBHOOK_SECRET || "test-secret";
+const SECRET = process.env.WEBHOOK_SECRET || "";
+const API_KEY = process.env.PAYMENT_API_KEY || "";
+const SEEN = path.join(process.env.DATA_DIR || "data", "webhooks_seen.txt");
 const CURRENCIES = ["TRY", "USD", "EUR"];
+const MAX_AMOUNT = 100_000_000_000;
+const CARD_FIELDS = ["card_number", "cvv", "cvc", "cvv2", "pan", "card", "expiry", "exp_month", "exp_year"];
 const db = new Store({ payments: { amount: "integer", currency: "string", status: "string", refunded_amount: "integer", idempotency_key: "string" } });
 
 // True when the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır.
@@ -13,16 +22,20 @@ function charge(amount, currency, cardToken) {
 }
 
 const shown = ({ idempotency_key: _hidden, ...payment }) => payment;
-const positive = (value) => Number.isInteger(value) && value > 0;
+const positive = (value) => Number.isInteger(value) && value > 0 && value <= MAX_AMOUNT;
+const same = (given, expected) => given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 
 function create(data, key) {
   if (!key) return [400, { error: "Idempotency-Key başlığı zorunlu" }];
-  if ("card_number" in data || "cvv" in data) return [400, { error: "kart verisi kabul edilmez; card_token gönder" }];
-  const earlier = db.find("payments", "idempotency_key", key)[0];
-  if (earlier) return [200, shown(earlier)];
+  if (Object.keys(data).some((name) => CARD_FIELDS.includes(name.toLowerCase()))) return [400, { error: "kart verisi kabul edilmez; card_token gönder" }];
   const { amount, currency, card_token: token } = data;
   if (!positive(amount)) return [400, { error: "amount kuruş cinsinden pozitif tam sayı olmalı" }];
-  if (!CURRENCIES.includes(currency) || typeof token !== "string" || !token) return [400, { error: "currency ya da card_token geçersiz" }];
+  if (!CURRENCIES.includes(currency) || typeof token !== "string" || !/^tok_[A-Za-z0-9_]{1,64}$/.test(token)) return [400, { error: "currency ya da card_token geçersiz (belirteç tok_ ile başlar)" }];
+  const earlier = db.find("payments", "idempotency_key", key)[0];
+  if (earlier) {
+    if (earlier.amount !== amount || earlier.currency !== currency) return [409, { error: "bu Idempotency-Key başka bir tutar ya da para birimiyle kullanılmış" }];
+    return [200, shown(earlier)];
+  }
   if (!charge(amount, currency, token)) return [402, { error: "kart reddedildi" }];
   return [201, shown(db.insert("payments", { amount, currency, status: "authorized", refunded_amount: 0, idempotency_key: key }))];
 }
@@ -36,10 +49,13 @@ function refund(payment, data) {
 }
 
 function webhook(headers, raw) {
-  const expected = Buffer.from(crypto.createHmac("sha256", SECRET).update(raw).digest("hex"));
-  const given = Buffer.from(String(headers["x-signature"] || ""));
-  const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
-  return ok ? [200, { received: true }] : [401, { error: "imza geçersiz" }];
+  if (!SECRET) return [503, { error: "WEBHOOK_SECRET tanımlı değil" }];
+  const expected = crypto.createHmac("sha256", SECRET).update(raw).digest("hex");
+  if (!same(String(headers["x-signature"] || ""), expected)) return [401, { error: "imza geçersiz" }];
+  if (fs.existsSync(SEEN) && fs.readFileSync(SEEN, "utf8").split("\n").includes(expected)) return [409, { error: "bu olay daha önce alındı" }];
+  fs.mkdirSync(path.dirname(SEEN), { recursive: true });
+  fs.appendFileSync(SEEN, `${expected}\n`);
+  return [200, { received: true }];
 }
 
 function read(parts) {
@@ -50,6 +66,8 @@ function read(parts) {
 }
 
 module.exports = function handle(method, parts, headers, raw) {
+  const open = parts.length === 1 && (parts[0] === "health" || parts[0] === "webhooks");
+  if (!open && !(API_KEY && same(String(headers.authorization || ""), `Bearer ${API_KEY}`))) return [401, { error: "Authorization: Bearer <PAYMENT_API_KEY> gerekli" }];
   if (["ops", "reports", "search"].includes(parts[0])) { // functions added later live in extra.js
     return extra(method, parts, headers, raw, db) || [404, { error: "bulunamadı" }];
   }
@@ -64,13 +82,8 @@ module.exports = function handle(method, parts, headers, raw) {
     if (payment.status !== "authorized") return [409, { error: "yalnız onaylanmış ödeme tahsil edilebilir" }];
     return [200, shown(db.update("payments", id, { status: "captured" }))];
   }
-  let data;
-  try {
-    data = JSON.parse(raw.toString("utf8") || "{}");
-  } catch {
-    data = null;
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return [400, { error: "gövde geçerli JSON değil" }];
+  const data = checks.parse(raw);
+  if (!data) return [400, { error: "gövde geçerli JSON değil" }];
   if (parts.length === 1) return create(data, headers["idempotency-key"]);
   return action === "refund" ? refund(payment, data) : [404, { error: "bulunamadı" }];
 };

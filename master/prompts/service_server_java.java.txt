@@ -1,34 +1,95 @@
 // HTTP plumbing (fixed): reads the request, calls Handler.handle one at a time, writes JSON.
+// A body over 1 MB or a client that stops sending never keeps the server waiting. Lists come in pages: ?limit=&offset=
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
 
 public class Main {
+    private static final int MAX_BODY = 1_000_000;
+    private static final int PAGE = 500;
+    private static final String METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
+
     public static void main(String[] args) throws Exception {
+        System.setProperty("sun.net.httpserver.maxReqTime", "15"); // a client that stops sending is cut off
         String port = System.getenv("PORT");
         HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port == null ? 8080 : Integer.parseInt(port)), 0);
-        server.createContext("/", exchange -> {
-            byte[] raw = exchange.getRequestBody().readAllBytes();
-            var parts = new ArrayList<String>();
-            for (String p : exchange.getRequestURI().getPath().split("/")) if (!p.isEmpty()) parts.add(p);
-            var headers = new HashMap<String, String>();
-            exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(), v.get(0)));
-            Result result;
-            try {
-                synchronized (Main.class) {
-                    result = Handler.handle(exchange.getRequestMethod(), parts.toArray(new String[0]), headers, raw);
-                }
-            } catch (Exception error) {
-                error.printStackTrace();
-                result = new Result(500, java.util.Map.of("error", "internal error"));
-            }
-            byte[] data = Json.write(result.body()).getBytes("UTF-8");
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(result.status(), data.length);
-            exchange.getResponseBody().write(data);
-            exchange.close();
-        });
+        server.createContext("/", Main::serve);
+        server.setExecutor(Executors.newCachedThreadPool()); // one slow client does not hold the others
         server.start();
+    }
+
+    private static int number(String query, String name, int fallback) {
+        for (String pair : query == null ? new String[0] : query.split("&")) {
+            if (pair.startsWith(name + "=")) {
+                String value = pair.substring(name.length() + 1);
+                if (value.matches("\\d{1,9}")) return Integer.parseInt(value);
+            }
+        }
+        return fallback;
+    }
+
+    private static Object paged(Object body, String query) {
+        if (!(body instanceof Map<?, ?> map) || !(map.get("items") instanceof List<?> items)) return body;
+        int offset = Math.min(number(query, "offset", 0), items.size());
+        int end = Math.min(offset + Math.min(number(query, "limit", PAGE), PAGE), items.size());
+        if (end - offset == items.size()) return body;
+        var page = new LinkedHashMap<String, Object>();
+        page.put("items", items.subList(offset, end));
+        page.put("total", items.size());
+        return page;
+    }
+
+    private static void send(HttpExchange exchange, int status, byte[] data) throws IOException {
+        var out = exchange.getResponseHeaders();
+        String origin = System.getenv("CORS_ORIGIN");
+        if (origin != null && !origin.isEmpty()) {
+            out.set("Access-Control-Allow-Origin", origin);
+            out.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+            out.set("Access-Control-Allow-Methods", METHODS);
+        }
+        out.set("Content-Type", "application/json");
+        boolean bodiless = status == 204 || exchange.getRequestMethod().equals("HEAD");
+        exchange.sendResponseHeaders(status, bodiless ? -1 : data.length);
+        if (!bodiless) exchange.getResponseBody().write(data);
+        exchange.close();
+    }
+
+    private static void serve(HttpExchange exchange) throws IOException {
+        if (exchange.getRequestMethod().equals("OPTIONS")) {
+            exchange.getResponseHeaders().set("Allow", METHODS);
+            send(exchange, 204, new byte[0]);
+            return;
+        }
+        byte[] raw = exchange.getRequestBody().readNBytes(MAX_BODY + 1);
+        if (raw.length > MAX_BODY) {
+            send(exchange, 413, "{\"error\":\"istek gövdesi en fazla 1 MB olabilir\"}".getBytes("UTF-8"));
+            return;
+        }
+        var parts = new ArrayList<String>();
+        for (String p : exchange.getRequestURI().getPath().split("/")) if (!p.isEmpty()) parts.add(p);
+        var headers = new HashMap<String, String>();
+        exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(), v.get(0)));
+        String method = exchange.getRequestMethod().equals("HEAD") ? "GET" : exchange.getRequestMethod();
+        int status;
+        byte[] data;
+        try {
+            synchronized (Main.class) {
+                Result result = Handler.handle(method, parts.toArray(new String[0]), headers, raw);
+                status = result.status();
+                data = Json.write(paged(result.body(), exchange.getRequestURI().getQuery())).getBytes("UTF-8");
+            }
+        } catch (Exception error) {
+            error.printStackTrace();
+            status = 500;
+            data = "{\"error\":\"internal error\"}".getBytes("UTF-8");
+        }
+        send(exchange, status, data);
     }
 }

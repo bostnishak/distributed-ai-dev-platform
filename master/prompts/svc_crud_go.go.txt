@@ -6,7 +6,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -72,6 +74,45 @@ func fits(value any, kind string) bool {
 	return kind != "integer" || !strings.ContainsAny(number.String(), ".eE")
 }
 
+const (
+	maxText    = 10_000
+	maxInteger = 1<<53 - 1 // every language reads it back exactly
+)
+
+var (
+	dateName = regexp.MustCompile(`(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|enddate|duedate)(?:_|$)|[a-z](?:Date|Tarih|Tarihi)$`)
+	timeName = regexp.MustCompile(`(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$`)
+	day      = regexp.MustCompile(`^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$`)
+	clock    = regexp.MustCompile(`^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$`)
+)
+
+var neverNegative = regexp.MustCompile(`(?i)stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$`)
+
+// problem says why a value of the right type still cannot be stored, or "".
+func problem(name string, value any) string {
+	switch found := value.(type) {
+	case string:
+		if strings.TrimSpace(found) == "" || strings.ContainsRune(found, 0) || len([]rune(found)) > maxText {
+			return "'" + name + "' boş olamaz ve en fazla 10000 karakter olabilir"
+		}
+		if dateName.MatchString(name) && !day.MatchString(found) {
+			return "'" + name + "': tarih YYYY-AA-GG biçiminde olmalı"
+		}
+		if timeName.MatchString(name) && !clock.MatchString(found) {
+			return "'" + name + "': saat SS:DD biçiminde olmalı"
+		}
+	case json.Number:
+		amount, err := found.Float64()
+		if err != nil || math.IsInf(amount, 0) || math.Abs(amount) > maxInteger {
+			return "'" + name + "' çok büyük"
+		}
+		if amount < 0 && neverNegative.MatchString(name) {
+			return "'" + name + "' negatif olamaz"
+		}
+	}
+	return ""
+}
+
 func read(raw []byte, wanted map[string]string) (record, string) {
 	var data record
 	if err := decode(raw, &data); err != nil || data == nil || !json.Valid(raw) {
@@ -85,6 +126,9 @@ func read(raw []byte, wanted map[string]string) (record, string) {
 		}
 		if !fits(value, kind) {
 			return nil, "'" + name + "' alanının türü " + kind + " olmalı"
+		}
+		if why := problem(name, value); why != "" {
+			return nil, why
 		}
 		found[name] = value
 	}

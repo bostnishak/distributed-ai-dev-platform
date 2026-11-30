@@ -1,17 +1,18 @@
 ÖDEME SERVİSİ SÖZLEŞMESİ (hepsi zorunlu; testler bunu birebir dener)
-Bütün gövdeler ve cevaplar JSON. Veri bellekte tutulur. Sıra: önce yol ve yöntem seçilir, sonra gövde okunur (webhook imzası ham baytlar üzerinden).
+Bütün gövdeler ve cevaplar JSON. /payments ile başlayan her istek "Authorization: Bearer $PAYMENT_API_KEY" ister (yoksa 401); /health ve /webhooks istemez. Veri bellekte tutulur. Sıra: önce yol ve yöntem seçilir, sonra gövde okunur (webhook imzası ham baytlar üzerinden).
 Bazı isteklerin gövdesi BOŞTUR (capture): boş gövde hata değildir; gövdeyi yalnız gerektiren uçta oku.
 - GET /health -> 200 {"status":"ok"}
 - POST /payments  başlık: Idempotency-Key (zorunlu, yoksa 400). Gövde: {"amount": kuruş cinsinden POZİTİF TAM SAYI, "currency": "TRY"|"USD"|"EUR", "card_token": metin}
   * amount 0, negatif, metin ya da ondalıklı -> 400. Bilinmeyen para birimi -> 400. Bozuk JSON -> 400.
   * Gövdede "card_number" (ya da cvv) varsa -> 400: kart verisi asla kabul edilmez ve saklanmaz.
   * card_token "tok_decline" -> 402.
-  * Aynı Idempotency-Key tekrar gelirse yeni çekim yapılmaz; ilk ödemenin aynısı 200 ile döner.
+  * Aynı Idempotency-Key tekrar gelirse yeni çekim yapılmaz; ilk ödemenin aynısı 200 ile döner. Tutar ya da para birimi farklıysa 409.
+  * card_token "tok_" ile başlar. pan, cvc, card gibi kart alanları 400. En büyük tutar 100000000000 kuruş.
   * Başarılı -> 201 {"id","amount","currency","status":"authorized","refunded_amount":0}
 - GET /payments -> 200 {"items":[...]}
 - GET /payments/{id} -> 200 kayıt; yoksa 404
 - POST /payments/{id}/capture (gövde boş) -> status "authorized" ise "captured" yapıp 200 kaydı döner; değilse 409
 - POST /payments/{id}/refund {"amount"} -> yalnız "captured" iken; kısmi iade refunded_amount'u artırır (200). Tahsil edilmemişse ya da toplam iade tutarı aşılıyorsa 409. Tamamı iade edilince status "refunded".
-- POST /webhooks  başlık: X-Signature = HMAC-SHA256(ham gövde baytları, WEBHOOK_SECRET ortam değişkeni; yoksa "test-secret"), onaltılık küçük harf.
-  İmza yoksa ya da yanlışsa 401 (sabit zamanlı karşılaştırma), doğruysa 200 {"received":true}.
+- POST /webhooks  başlık: X-Signature = HMAC-SHA256(ham gövde baytları, WEBHOOK_SECRET ortam değişkeni; varsayılanı yok, tanımlı değilse 503), onaltılık küçük harf.
+  İmza yoksa ya da yanlışsa 401 (sabit zamanlı karşılaştırma), doğruysa 200 {"received":true}. Aynı olay ikinci kez gelirse 409.
 Bu bir TEST MODU servisidir: gerçek bankaya bağlanmaz. Gerçek sağlayıcı için tek bir işlev (charge) ayır ve oraya "gerçek sağlayıcı çağrısı buraya bağlanır" diye açıklama yaz.

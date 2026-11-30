@@ -23,6 +23,7 @@ import json_repair
 import service_database
 import service_kit
 import service_run
+import service_unique
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
@@ -33,8 +34,10 @@ _BACKEND_RE = re.compile(r"back[\s-]?end|arka ?u[cç]\w*|\bfastapi\b|\bflask\b|\
 _WISH_RE = re.compile(r"istiyorum|isterim|lazım|gerekiyor|\byap\w*|hazırla\w*|oluştur\w*|\bkur\w*|tasarla\w*|geliştir\w*|\bkodla\w*|\byaz\w*")
 _NOT_RE = re.compile(r"nedir|nasıl|açıkla|hakkında|sitesi|web ?site|arayüz|frontend|\bpanel|ekran|sayfa|pdf|word|excel|sunum|düzelt|güncelle|değiştir|servis saati|servis aracı|masaüstü|masaustu|tkinter|pygame|\.exe\b|\boyun|komut satır|\bcli\b")
 _SIGN_IN_RE = re.compile(r"kullanıcı girişi|giriş yap|üyelik|üye ol|\blogin\b|\bregister\b|kimlik doğrulama|şifre|parola|\bauth|\bjwt\b|oturum", re.IGNORECASE)
-_RULE_RE = re.compile(r"olamaz|olmasın|düşmesin|çakış|\ben fazla|\ben az|büyük olmalı|küçük olmalı|izin verme|engelle|\bkural|negatif|benzersiz|tekrar edemez|geçemez|aşamaz|aşmasın", re.IGNORECASE)
+_RULE_RE = re.compile(r"\w+(?:[ae]m[ae]s[ıi]n|[ae]m[ae]z)\b|verilmesin|alınmasın|eklenmesin|girilmesin|silinmesin|yapılmasın|engellensin|reddedilsin|olamaz|olmasın|düşmesin|çakış|\ben fazla|\ben az|büyük olmalı|küçük olmalı|izin verme|engelle|\bkural|negatif|benzersiz|tekrar edemez|geçemez|aşamaz|aşmasın", re.IGNORECASE)
 _DIALECTS = (("postgres", r"postgres\w*|\bpsql\b"), ("mysql", r"\bmysql\b|mariadb"), ("sqlite", r"sqlite|veri ?tabanı|veritaban|database|\bsql\b"))
+_STOCK_ASKED_RE = re.compile(r"sto[kğ]|envanter|adet|miktar|depo|ürün|urun|stock|inventory|quantity|product|market|mağaza", re.IGNORECASE)
+_STOCK_FIELD_RE = re.compile(r"(?:stock|stok)(?:_?(?:count|quantity|level|adet|miktar[ıi]?))?", re.IGNORECASE)
 _TYPES = ("string", "integer", "number", "boolean")
 _STORED = {key: "SQLite (data/app.db)" for key in ("python", "node", "go", "java", "rust", "csharp")}
 
@@ -96,7 +99,7 @@ def crud_contract(title: str, resources: list[dict[str, Any]], assumed: str = ""
     lines = ["REST SERVİSİ SÖZLEŞMESİ (testler birebir dener). Veri veritabanında saklanır.", '- GET /health -> 200 {"status":"ok"}']
     for resource in resources:
         base, fields = f"/{resource['name']}", ", ".join(f"{k}: {v}" for k, v in resource["fields"].items())
-        lines += [f"Kaynak {base} alanları (hepsi zorunlu): {fields}",
+        lines += [f"Kaynak {base} alanları (hepsi zorunlu): {fields}. Adı tarih olan alan YYYY-AA-GG, saat olan SS:DD biçimindedir; metin boş olamaz, stok/fiyat/adet negatif olamaz",
                   f"- POST {base} -> 201 kayıt (alanlar + sunucunun verdiği id). Eksik alan, yanlış tür ya da bozuk JSON -> 400",
                   f'- GET {base} -> 200 {{"items":[...]}}', f"- GET {base}/{{id}} -> 200 kayıt; yoksa 404",
                   f"- PUT {base}/{{id}} -> 200 güncel kayıt (aynı doğrulama); yoksa 404", f"- DELETE {base}/{{id}} -> 200; yoksa 404"]
@@ -108,6 +111,9 @@ async def plan_contract(prompt: str, ask_model: Any) -> Contract:
         return payment_contract()
     data = json_repair.loads_top(await ask_model(load_prompt("service_resources.txt"), prompt)) or {}
     named = _resources(data)
+    if not _STOCK_ASKED_RE.search(prompt):  # a field nobody asked for ("stock" on a patient) is dropped
+        for resource in named:
+            resource["fields"] = {k: v for k, v in resource["fields"].items() if not _STOCK_FIELD_RE.fullmatch(k)} or resource["fields"]
     resources, left = named[:_MAX_RESOURCES], [r["name"] for r in named[_MAX_RESOURCES:]]
     assumed = f"Eksik: en fazla {_MAX_RESOURCES} veri türü kuruyorum; şunlar kurulmadı: {', '.join(left)}." if left else "" if resources else "Varsayım: istekten kaynak ve alanlar çıkarılamadı; genel bir `records` tablosu (name, amount, active) koydum. Hangi bilgileri tutacağını yazıp yeniden iste."
     resources = resources or [{"name": "records", "fields": {"name": "string", "amount": "integer", "active": "boolean"}}]
@@ -160,12 +166,16 @@ async def write_rules(ws_dir: Path, prompt: str, contract: Contract, language: s
     yield {"type": "rules", "kept": False, "report": report}
 
 
+_PAYMENT_KEYS = ("\n## Anahtarlar\nServisin varsayılan anahtarı yoktur: `PAYMENT_API_KEY` (ödeme çağrılarında `Authorization: Bearer ...`) ve `WEBHOOK_SECRET` ortam değişkeni olarak verilir. "
+                 "`projeyi çalıştır` bunları kendisi üretip gösterir.\n")
+
+
 def _readme(contract: Contract, language: service_run.Language, result: str) -> str:
     run = (f'docker run --rm -p 127.0.0.1:8080:8080 -v "${{PWD}}:/app" -w /app {language.image} sh -c "{language.build} && {language.start}"'
            if language.key not in service_run.TOOLCHAINS else "docker build -t app . && docker run --rm -p 127.0.0.1:8080:8080 app")
     note = "\n**Test modu:** gerçek bankaya bağlanmaz, kart numarası kabul etmez ve saklamaz. Gerçek sağlayıcıyı bağlamadan canlıda kullanma.\n" if contract.kind == "payment" else ""
     stored = _STORED.get(language.key, "data/db.json dosyası")
-    return (f"# {contract.title}\n{note}\n## Çalıştırma\nSohbete `projeyi çalıştır` yazabilir ya da kendin çalıştırabilirsin:\n```\n{run}\n```\n\n"
+    return (f"# {contract.title}\n{note}{_PAYMENT_KEYS if contract.kind == 'payment' else ''}\n## Çalıştırma\nSohbete `projeyi çalıştır` yazabilir ya da kendin çalıştırabilirsin:\n```\n{run}\n```\n\n"
             f"## Test\n```\npython test_api.py http://localhost:8080\n```\nSon sonuç: {result}.\n\n"
             f"## Veriler\n{stored} içinde saklanır; yeniden başlatınca kaybolmaz.\n\n## Sözleşme\n```\n{contract.text}\n```\n")
 
@@ -188,6 +198,14 @@ def _database_note(dialects: list[str], language: str) -> str:
     if not server or (len(server) == 1 and language == "python"):
         return ""
     return f"Not: {', '.join(server)} için şema ve docker-compose.yml yazıldı; servisin kendisi {_STORED.get(language, 'dosya deposu')} kullanıyor."
+
+
+def _write_resources(ws_dir: Path, prompt: str, contract: Contract, language: service_run.Language) -> None:
+    if not contract.resources:
+        return
+    (ws_dir / "resources.json").write_text(contract.resources, encoding="utf-8")
+    if language.key in service_kit.RULE_LANGUAGES and (unique := service_unique.detect(prompt, json.loads(contract.resources))):
+        (ws_dir / "unique.json").write_text(json.dumps(unique, ensure_ascii=False), encoding="utf-8")
 
 
 async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, Any]]:
@@ -218,8 +236,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     sign_in = bool(_SIGN_IN_RE.search(prompt)) and contract.kind == "crud"
     service_kit.install(ws_dir, language.key, contract.kind, sign_in=sign_in)
     (ws_dir / "test_api.py").write_text(contract.test, encoding="utf-8")
-    if contract.resources:
-        (ws_dir / "resources.json").write_text(contract.resources, encoding="utf-8")
+    _write_resources(ws_dir, prompt, contract, language)
     if dialects:
         service_kit.write_database_files(ws_dir, service_kit.tables_of(contract.kind, contract.resources), dialects, language.key)
     (ws_dir / ".gitignore").write_text("data/\n.env\n__pycache__/\nnode_modules/\nbin/\nobj/\n", encoding="utf-8")
@@ -252,7 +269,10 @@ async def _prove(ws_dir: Path, prompt: str, contract: Contract, language: servic
     yield {"type": "status", "message": "Derlenip internete kapalı ortamda çalıştırılıyor ve test ediliyor..."}
     passed, report = await asyncio.to_thread(service_run.verify, ws_dir, language)
     warnings: list[str] = []
-    if passed and contract.kind == "crud" and language.key in service_kit.RULE_LANGUAGES and _RULE_RE.search(prompt):
+    unique = (ws_dir / "unique.json").is_file()
+    if passed and unique:
+        warnings.append(service_unique.told(json.loads((ws_dir / "unique.json").read_text(encoding="utf-8"))))
+    if passed and contract.kind == "crud" and language.key in service_kit.RULE_LANGUAGES and _RULE_RE.search(service_unique.rest(prompt) if unique else prompt):
         async for event in write_rules(ws_dir, prompt, contract, language, generate):
             if event["type"] != "rules":
                 yield event
