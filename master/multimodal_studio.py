@@ -20,6 +20,7 @@ import httpx
 import config
 import flowchart_studio
 import interactive_artifacts
+import logo_revise
 import poster_icons
 import poster_layout
 import poster_palettes
@@ -183,10 +184,7 @@ def _user_slogan(text: str) -> str:
 
 
 def _extract_quoted_brand(text: str) -> str:
-    m = re.search(r'["\u201c\u201d\']([A-Za-z0-9ÇĞİÖŞÜçğıöşü\-\s]{2,26})["\u201c\u201d\']', text)
-    if not m:
-        return ""
-    name = m.group(1).strip()
+    name = poster_studio.brand_named(text)
     return poster_studio.tr_upper(name) if poster_studio.is_turkish(text) else name.upper()
 
 
@@ -520,7 +518,7 @@ async def _flow_spec(prompt: str) -> dict[str, Any] | None:
     best, gaps, ask = None, [], prompt
     for _ in range(3):
         if flow := flowchart_studio.clean(await _llm_json_call(flowchart_studio.SYSTEM, ask, model, 900)):
-            absent, stuck = flowchart_studio.missing_steps(prompt, flow), flowchart_studio.stuck_steps(flow) + flowchart_studio.broken_decisions(flow)
+            absent, stuck = flowchart_studio.missing_steps(prompt, flow), flowchart_studio.stuck_steps(flow) + flowchart_studio.broken_decisions(flow) + flowchart_studio.question_ends(flow)
             if best is None or len(absent) + len(stuck) < len(gaps):
                 best, gaps = flow, absent + stuck
             if not absent and not stuck:
@@ -554,7 +552,8 @@ async def generate_ai_image(prompt: str, history: list[dict[str, Any]] | None = 
     file_id = f"img-gen-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
     out_png, out_svg = media_dir() / f"{file_id}.png", media_dir() / f"{file_id}.svg"
     combined_prompt, seed = _resolve_context_prompt(prompt, history)
-    mode = classify_image_mode(combined_prompt)
+    previous = logo_revise.revision(prompt, history, list(STUDIO_PALETTES))
+    mode = "logo_brand" if previous else classify_image_mode(combined_prompt)
 
     if mode == "scene_illustration":  # logos, posters and diagrams keep exact vector text; diffusion models misspell it
         model = await pick_best_model("general")
@@ -566,8 +565,9 @@ async def generate_ai_image(prompt: str, history: list[dict[str, Any]] | None = 
             return {"file_id": file_id, "mode": mode, "engine": "stable-diffusion-local", "png_url": f"/api/assistant/media/{file_id}.png", "svg_url": ""}
 
     if mode == "logo_brand":
-        spec = await _design_spec_from_llm(combined_prompt, seed)
-        svg_text, pal_key, engine = _render_studio_svg(spec, use_solid=False), spec["palette"], f"vector-studio ({spec.get('model', 'local')})"
+        spec = previous or await _design_spec_from_llm(combined_prompt, seed)
+        logo_revise.save(file_id, spec)
+        svg_text, pal_key, engine = logo_revise.scaled(_render_studio_svg(spec, use_solid=False), spec), spec["palette"], f"vector-studio ({spec.get('model', 'local')})"
         meta = {"brand_name": spec["brand_name"], "tagline": spec["tagline"], "archetype": spec["archetype"], "layout": spec["layout"]}
     elif mode == "diagram_infographic":
         flow = await _flow_spec(combined_prompt)

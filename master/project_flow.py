@@ -16,6 +16,7 @@ from typing import Any
 
 import agent_contracts
 import asset_vault
+import capability
 import codeswitch
 import complexity_governor
 import config
@@ -29,6 +30,7 @@ import emoji_policy
 import exam_calc
 import failure_rules
 import file_app
+import game_templates
 import glass_box
 import json_repair
 import ledger
@@ -176,7 +178,8 @@ async def _coverage_pass(ws_dir: Path, info: dict[str, Any], gens: tuple[Any, An
             yield evt
         else:
             smoke_warning = evt.get("warning", "")
-    added = f"Eksik bulunan {len(missing)} özellik ikinci geçişte eklendi ({', '.join(changed) or 'dosya değişmedi'})." if missing else ""
+    names = "; ".join(str(item)[:80] for item in missing[:5])
+    added = "" if not missing else f"Not: ilk yazımda olmayan {len(missing)} özellik sonradan eklenmeye çalışıldı ({', '.join(changed)}); önizlemeden kontrol et." if changed else f"Eksik: istenen şu özellikler EKLENEMEDİ: {names}."
     yield {"type": "coverage", "missing": len(missing), "warning": " ".join(w for w in (added, smoke_warning) if w)}
 
 
@@ -277,7 +280,9 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
     """Drop-in replacement for workspace_builder.stream_generate_project; several named screens are built one at a time."""
     import workspace_builder as wb
 
-    if exam_calc.wants(prompt):
+    if project_type in ("auto", "web", "game") and game_templates.wants(prompt):
+        events = game_templates.stream_generate(security_scan.redact(prompt))
+    elif exam_calc.wants(prompt):
         events = exam_calc.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     elif project_type in ("auto", "web") and device_app.wants(prompt):
         events = device_app.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override))
@@ -291,13 +296,24 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
         events = _planned(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     else:
         events = _researched(prompt, project_type, model_override)
+    for limit in capability.before(prompt):
+        yield {"type": "status", "message": limit}
     emojis = emoji_policy.wanted(prompt)
     async for evt in events:
-        if evt["type"] == "done" and _uses_devices(wb.safe_workspace_dir(evt["workspace"]["id"])):
-            evt = {**evt, "warnings": [*evt.get("warnings", []), "Not: önizleme penceresi kamera/mikrofona izin vermez. `projeyi çalıştır` yazıp verilen 127.0.0.1 adresinden aç ve izin ver."]}
-        if evt["type"] == "done" and not emojis and emoji_policy.clean_workspace(wb.safe_workspace_dir(evt["workspace"]["id"])):
-            _log.info("üretilen dosyalardan emoji temizlendi")
-        yield evt
+        yield _delivered(evt, prompt, emojis) if evt["type"] == "done" else evt
+
+
+def _delivered(evt: dict[str, Any], prompt: str, emojis: bool) -> dict[str, Any]:
+    """The finished event with what could not be built said, and unwanted emojis removed from the files."""
+    import workspace_builder as wb
+
+    ws_dir = wb.safe_workspace_dir(evt["workspace"]["id"])
+    warnings = [*capability.after(prompt, ws_dir), *evt.get("warnings", [])]
+    if _uses_devices(ws_dir):
+        warnings.append("Not: önizleme penceresi kamera/mikrofona izin vermez. `projeyi çalıştır` yazıp verilen 127.0.0.1 adresinden aç ve izin ver.")
+    if not emojis and emoji_policy.clean_workspace(ws_dir):
+        _log.info("üretilen dosyalardan emoji temizlendi")
+    return {**evt, "warnings": warnings}
 
 
 def _uses_devices(ws_dir: Path) -> bool:

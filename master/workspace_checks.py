@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from process_utils import run_process
@@ -12,6 +13,14 @@ from process_utils import run_process
 _JS_ID_RE = re.compile(r"""getElementById\(\s*['"]([\w-]+)['"]\s*\)|querySelector(?:All)?\(\s*['"]#([\w-]+)['"]\s*\)""")
 _HTML_ID_RE = re.compile(r"""\bid\s*=\s*["']([\w-]+)["']""")
 _JS_MAKES_ID_RE = re.compile(r"""(?:\.id\s*=\s*|id\s*=\s*\?["']|setAttribute\(\s*['"]id['"]\s*,\s*)['"]?([\w-]+)""")
+# "node --check" reads a file as CommonJS, where a top-level return is legal; a script in a page is not CommonJS
+_COMPILE = r"""const file = process.argv[1];
+const src = require('fs').readFileSync(file, 'utf8');
+if (/^\s*(import|export)\b|require\(|module\.exports/m.test(src)) {
+  require('child_process').execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
+} else {
+  new (require('vm').Script)(src, { filename: file });
+}"""
 _SKIP = (".history", "node_modules", "dist", "build", "venv", ".venv", "vendor")
 
 
@@ -19,16 +28,35 @@ def _files(ws_dir: Path, suffix: str) -> list[Path]:
     return [p for p in sorted(ws_dir.rglob(f"*{suffix}")) if not any(s in p.parts for s in _SKIP)]
 
 
+_INLINE_RE = re.compile(r"<script\b(?![^>]*\bsrc\s*=)(?![^>]*type\s*=\s*[\"']?(?:module|application/(?:ld\+)?json|importmap|text/template))[^>]*>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+
+
+def _compile_error(node: str, path: Path) -> str:
+    proc = run_process([node, "-e", _COMPILE, str(path)], timeout_s=20, max_output_chars=1500)
+    if proc.returncode == 0 or proc.timed_out:
+        return ""
+    return next((ln for ln in proc.stderr.splitlines() if "Error" in ln), proc.stderr.strip()[:200])
+
+
+def _inline_problem(node: str, ws_dir: Path) -> tuple[Path, str] | None:
+    with tempfile.TemporaryDirectory() as tmp:
+        for page in _files(ws_dir, ".html"):
+            for number, code in enumerate(_INLINE_RE.findall(page.read_text(encoding="utf-8", errors="replace"))):
+                part = Path(tmp) / f"inline{number}.js"
+                part.write_text(code, encoding="utf-8")
+                if error := _compile_error(node, part):
+                    return page, f"{page.name} içindeki <script> JavaScript sözdizimi hatası içeriyor: {error}"
+    return None
+
+
 def js_syntax_problem(ws_dir: Path) -> tuple[Path, str] | None:
     node = shutil.which("node")
     if node is None:
         return None
     for js in _files(ws_dir, ".js"):
-        proc = run_process([node, "--check", str(js)], timeout_s=20, max_output_chars=1500)
-        if proc.returncode != 0 and not proc.timed_out:
-            first = next((ln for ln in proc.stderr.splitlines() if "Error" in ln), proc.stderr.strip()[:200])
-            return js, f"{js.name} JavaScript sözdizimi hatası içeriyor: {first}"
-    return None
+        if error := _compile_error(node, js):
+            return js, f"{js.name} JavaScript sözdizimi hatası içeriyor: {error}"
+    return _inline_problem(node, ws_dir)
 
 
 def dom_id_problem(ws_dir: Path) -> tuple[Path, str] | None:

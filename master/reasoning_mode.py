@@ -12,7 +12,8 @@ THINK: ContextVar[bool] = ContextVar("think_before_answering", default=False)
 _RE = re.compile(
     r"(bulmaca|bilmece|puzzle|riddle|paradoks|paradox|kanıtla|ispat\w*|prove\b|olasıl\w*|probability|how\s+many\s+ways|kaç\s+farklı|kaç\s+yolla|"
     r"permütasyon|kombinasyon|sudoku|yalancı|şövalye|knights?\s+and\s+knaves|hangi\s+kutu|etiket\w*\s+(?:de\s+)?yanlış|labels?\s+are\s+(?:all\s+)?wrong|"
-    r"en\s+az\s+kaç\s+(?:hamle|adım|deneme)|minimum\s+number\s+of\s+(?:moves|steps|weighings))",
+    r"en\s+az\s+kaç\s+(?:hamle|adım|deneme)|minimum\s+number\s+of\s+(?:moves|steps|weighings)|"
+    r"(?:uzun|kısa|yaşlı|genç|ağır|hafif|hızlı|yavaş)(?:a|e)?\s+(?:doğru\s+)?sırala|(?:uzun|kısa|yaşlı|genç|ağır|hafif)\w*['\u2019]?(?:dan|den|tan|ten)\b)",
     re.IGNORECASE,
 )
 _NOT_PUZZLE_RE = re.compile(r"\b(python|kod|fonksiyon|sql|html|excel|word|pdf|sunum|belge|dosya|logo|resim|proje|web\s*sitesi|script|code|function)\b", re.IGNORECASE)
@@ -176,8 +177,8 @@ async def _vote(prompt: str, model: str, known: list[str]) -> str:
 
 async def fastpath(prompt: str, has_file: bool) -> object:
     """SSE response for a puzzle/proof question: a status line, then the verified solution; None for anything else."""
-    if has_file or not needs_thinking(prompt):
-        return None
+    if has_file or not needs_thinking(prompt) or not _RE.search(prompt):
+        return None  # a percentage or a rate question is answered directly: several drafts took minutes
     import json
 
     from fastapi.responses import StreamingResponse

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 _TR = {
     "pptx_ready": "PowerPoint Sunumu Hazır",
     "theme": "Tema & Arka Plan",
@@ -57,10 +59,24 @@ def now_context() -> str:
     )
 
 
+_TARGETS = (("English", r"ingilizce"), ("German", r"almanca"), ("French", r"fransızca"), ("Spanish", r"ispanyolca"), ("Italian", r"italyanca"), ("Arabic", r"arapça"), ("Russian", r"rusça"), ("Turkish", r"türkçe"))
+
+
+def _translate_to(prompt: str) -> str:
+    head = prompt.split(":", 1)[0].replace("İ", "i").lower()
+    if not re.search(r"çevir|tercüme|translate", head):
+        return ""
+    return next((name for name, word in _TARGETS if re.search(rf"{word}(?:'?(?:ye|ya|e|a))\b|(?:to|into)\s+{name.lower()}", head)), "")
+
+
 def language_note(prompt: str) -> str:
     """English question -> English answer (the system prompt is Turkish, so small models drift into Turkish otherwise)."""
     from orchestrator.classifier import detect_language
 
+    if target := _translate_to(prompt):
+        return f"LANGUAGE: the user asks for a translation into {target}. Write only the translation, in {target}; keep idioms by meaning. No Turkish explanation unless asked."
+    if re.search(r"\bsadece\s+kod\b|\byalnız(?:ca)?\s+kod\b|\bonly\s+(?:the\s+)?code\b|\bcode\s+only\b", prompt, re.IGNORECASE):
+        return "Yalnız tek bir kod bloğu ver: açıklama, örnek kullanım, test ya da çıktı yazma."
     if detect_language(prompt) != "en":
         return ""
     return "LANGUAGE: the user wrote in English. Write the whole answer in English (headings, steps, notes); never reply in Turkish, and do not mention this rule."

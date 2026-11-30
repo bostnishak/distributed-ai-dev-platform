@@ -56,6 +56,27 @@ def _in_request(value: str, prompt: str) -> bool:
     return bool(norm(value)) and norm(value) in norm(prompt)
 
 
+# "bahar şenliği afişi tasarla": the words before "afiş" are the event
+_EVENT_RE = re.compile(r"^(?:bana\s+|bir\s+)?([^,:;.]{3,40}?)\s+(?:için\s+)?(?:bir\s+)?(?:afişi?|posteri?|davetiyesi?)\b", re.IGNORECASE)
+_CLOCK_RE = re.compile(r"saat\s*(\d{1,2}[:.]\d{2})", re.IGNORECASE)
+
+
+_BRAND_RES = (re.compile(r"[\"\u201c\u201d']([A-Za-z0-9ÇĞİÖŞÜçğıöşü\-\s]{2,26})[\"\u201c\u201d']"),
+              re.compile(r"((?:[A-ZÇĞİÖŞÜ0-9][\wçğıöşü-]*\s+){0,3}[A-ZÇĞİÖŞÜ0-9][\wçğıöşü-]*)\s+(?:adlı|isimli|adında(?:ki)?)\b"),
+              re.compile(r"(?:adı|ismi|markamız)\s*[:=]?\s*((?:[A-ZÇĞİÖŞÜ][\wçğıöşü-]*\s*){1,3})"))
+
+
+def brand_named(text: str) -> str:
+    """The brand the request names, in quotes or as "X adlı"; "" when it names none."""
+    return next((m.group(1).strip()[:26] for rx in _BRAND_RES if (m := rx.search(text))), "")
+
+
+def event_name(prompt: str) -> str:
+    found = _EVENT_RE.search(prompt.strip())
+    name = found.group(1).strip() if found else ""
+    return "" if re.fullmatch(r"(?:yeni|güzel|bir|şık|etkinlik|konser)", name, re.IGNORECASE) else name
+
+
 def pattern_fields(prompt: str) -> dict[str, Any]:
     """Date, place and line-up that literally occur in the request (found by patterns, no model involved)."""
     out: dict[str, Any] = {"date": "", "location": "", "tags": []}
@@ -63,6 +84,8 @@ def pattern_fields(prompt: str) -> dict[str, Any]:
         if m := rx.search(prompt):
             out["date"] = m.group(0).strip()
             break
+    if (clock := _CLOCK_RE.search(prompt)) and clock.group(1) not in out["date"]:
+        out["date"] = f"{out['date']} · SAAT {clock.group(1)}".strip(" ·")
     if m := _CITY_RE.search(prompt):
         out["location"] = (m.group(1) + m.group(2)).strip()
     if m := _LINEUP_RE.search(prompt):
@@ -84,8 +107,7 @@ async def build_spec(prompt: str, palette: str, llm: _LLM, model: str) -> dict[s
     if m := _SLOGAN_RE.search(prompt):
         spec["slogan"] = m.group(1).strip()
     quoted = [q.strip() for q in _QUOTED_RE.findall(prompt) if q.strip() != spec["slogan"]]
-    if quoted:
-        spec["title"] = quoted[0]
+    spec["title"] = quoted[0] if quoted else event_name(prompt)
     found = pattern_fields(prompt)
     spec.update({k: v for k, v in found.items() if v})
     parsed = await llm(_EXTRACT_SYSTEM, prompt) or {}

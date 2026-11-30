@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yılan Oyunu</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <h1>Yılan Oyunu</h1>
+  <p class="stats"><span>Skor: <strong id="score">0</strong></span> <span>En yüksek: <strong id="best">0</strong></span> <span>Hız: <strong id="speed">1</strong></span></p>
+  <canvas id="board" width="400" height="400" aria-label="Oyun alanı"></canvas>
+  <p id="status" role="status">Başlamak için "Başlat" düğmesine ya da bir yön tuşuna bas.</p>
+  <div class="buttons">
+    <button type="button" id="start">Başlat</button>
+    <button type="button" id="pause">Duraklat</button>
+    <button type="button" id="again">Yeniden başlat</button>
+  </div>
+  <div class="pad" aria-label="Yön düğmeleri">
+    <button type="button" data-turn="up">Yukarı</button>
+    <button type="button" data-turn="left">Sol</button>
+    <button type="button" data-turn="down">Aşağı</button>
+    <button type="button" data-turn="right">Sağ</button>
+  </div>
+  <p class="help">Yön tuşları ya da W A S D ile yönlendir. Boşluk ya da P: duraklat / devam et.</p>
+</main>
+<script src="game.js"></script>
+</body>
+</html>

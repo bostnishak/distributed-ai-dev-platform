@@ -26,6 +26,14 @@ def is_follow_up(prompt: str) -> bool:
     return len(prompt) <= _MAX_FOLLOW_UP_CHARS and bool(_FOLLOW_RE.search(prompt))
 
 
+def sound(history: str) -> str:
+    """The history as sent when it can be read, else an empty one: a broken or absurdly nested value is not a server error."""
+    try:
+        return history if isinstance(json.loads(history or "[]"), list) else "[]"
+    except (ValueError, TypeError, RecursionError):
+        return "[]"
+
+
 def _items(history: str) -> list[dict]:
     try:
         items = json.loads(history or "[]")

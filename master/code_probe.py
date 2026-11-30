@@ -9,6 +9,8 @@ import tempfile
 from decimal import Decimal
 from pathlib import Path
 
+import tr_spelling
+
 _ASK_RE = re.compile(r"(hata|error|neden|why|çalışm|calism|fail|bug|exception|doesn'?t work|not working|undefined|çöküyor|crash)", re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 _JS_HINT = re.compile(r"\b(console\.log|const |let |=>|function\s*\(|document\.|require\()")
@@ -128,5 +130,5 @@ def order_note(prompt: str) -> str:
 
 def verified_prefix(prompt: str, has_file: bool) -> str:
     """Code-verified facts (real error output, exact arithmetic) placed in front of the user's question."""
-    notes = [n for n in ("" if has_file else note(prompt), calc_note(prompt), order_note(prompt)) if n]
+    notes = [n for n in ("" if has_file else note(prompt), calc_note(prompt), order_note(prompt), "" if has_file else tr_spelling.verified(prompt)) if n]
     return "\n".join(notes) + "\n\nKULLANICI SORUSU:\n" if notes else ""

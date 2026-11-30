@@ -1,0 +1,115 @@
+(() => {
+  const SIZE = 20;          // cells on a side
+  const FIRST_MS = 160;     // time between two steps at the start
+  const FASTEST_MS = 60;
+  const STEP_MS = 6;        // every food makes the snake this much faster
+  const TURNS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right' };
+
+  const board = document.getElementById('board');
+  const draw2d = board.getContext('2d');
+  const text = id => document.getElementById(id);
+  const cell = board.width / SIZE;
+  let snake, heading, wanted, food, score, delay, timer = null, state = 'ready';
+  let best = Number(localStorage.getItem('snake-best')) || 0;
+
+  const free = () => {
+    const empty = [];
+    for (let x = 0; x < SIZE; x += 1) for (let y = 0; y < SIZE; y += 1) if (!snake.some(p => p[0] === x && p[1] === y)) empty.push([x, y]);
+    return empty;
+  };
+  const newFood = () => { const empty = free(); return empty.length ? empty[Math.floor(Math.random() * empty.length)] : null; };
+
+  const show = message => {
+    text('score').textContent = score;
+    text('best').textContent = best;
+    text('speed').textContent = Math.round((FIRST_MS - delay) / STEP_MS) + 1;
+    if (message !== undefined) text('status').textContent = message;
+    text('pause').textContent = state === 'paused' ? 'Devam et' : 'Duraklat';
+  };
+
+  const paint = () => {
+    draw2d.fillStyle = '#0f172a';
+    draw2d.fillRect(0, 0, board.width, board.height);
+    if (food) { draw2d.fillStyle = '#f97316'; draw2d.fillRect(food[0] * cell + 2, food[1] * cell + 2, cell - 4, cell - 4); }
+    snake.forEach((part, index) => {
+      draw2d.fillStyle = index === 0 ? '#4ade80' : '#22c55e';
+      draw2d.fillRect(part[0] * cell + 1, part[1] * cell + 1, cell - 2, cell - 2);
+    });
+  };
+
+  const stop = () => { clearInterval(timer); timer = null; };
+  const run = () => { stop(); timer = setInterval(step, delay); };
+
+  const finish = message => {
+    stop();
+    state = 'over';
+    show(message);
+  };
+
+  function step() {
+    heading = wanted;
+    const head = [snake[0][0] + heading[0], snake[0][1] + heading[1]];
+    const eats = food && head[0] === food[0] && head[1] === food[1];
+    const body = eats ? snake : snake.slice(0, -1);  // the tail moves away unless the snake grows
+    if (head[0] < 0 || head[1] < 0 || head[0] >= SIZE || head[1] >= SIZE || body.some(p => p[0] === head[0] && p[1] === head[1])) {
+      finish(`Oyun bitti. Skorun: ${score}. "Yeniden başlat" ile tekrar oyna.`);
+      return;
+    }
+    snake = [head, ...body];
+    if (eats) {
+      score += 1;
+      if (score > best) { best = score; localStorage.setItem('snake-best', String(best)); }
+      delay = Math.max(FASTEST_MS, delay - STEP_MS);
+      food = newFood();
+      if (!food) { finish('Bütün alanı doldurdun, kazandın!'); paint(); return; }
+      run();
+    }
+    paint();
+    show();
+  }
+
+  function reset() {
+    stop();
+    snake = [[8, 10], [7, 10], [6, 10]];
+    heading = TURNS.right;
+    wanted = TURNS.right;
+    score = 0;
+    delay = FIRST_MS;
+    state = 'ready';
+    food = newFood();
+    paint();
+    show('Başlamak için "Başlat" düğmesine ya da bir yön tuşuna bas.');
+  }
+
+  function start() {
+    if (state === 'over') reset();
+    state = 'running';
+    show('Oyun sürüyor.');
+    run();
+  }
+
+  function pause() {
+    if (state === 'running') { stop(); state = 'paused'; show('Duraklatıldı. Devam etmek için tekrar bas.'); }
+    else if (state === 'paused') start();
+  }
+
+  function turn(name) {
+    const next = TURNS[name];
+    if (!next || state === 'over') return;
+    if (next[0] === -heading[0] && next[1] === -heading[1]) return;  // a snake cannot turn back into itself
+    wanted = next;
+    if (state !== 'running') start();
+  }
+
+  document.addEventListener('keydown', event => {
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    if (key === ' ' || key === 'p') { event.preventDefault(); pause(); }
+    else if (KEYS[key]) { event.preventDefault(); turn(KEYS[key]); }
+  });
+  document.querySelectorAll('[data-turn]').forEach(button => button.addEventListener('click', () => turn(button.dataset.turn)));
+  text('start').addEventListener('click', () => { if (state !== 'running') start(); });
+  text('pause').addEventListener('click', pause);
+  text('again').addEventListener('click', () => { reset(); start(); });
+  reset();
+})();

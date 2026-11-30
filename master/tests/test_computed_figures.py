@@ -96,3 +96,24 @@ def test_the_platforms_own_check_is_not_a_false_claim():
         return "".join([chunk async for chunk in chat_intent.honest(answer(), "roman_to_int yaz")])
 
     assert "hiçbir işlem" not in json.loads(json.dumps(asyncio.run(run())))
+
+
+def test_what_cannot_be_built_is_said(tmp_path):
+    import capability
+
+    assert "3 boyutlu" in capability.refusal("tarayıcıda 3 boyutlu araba yarışı oyunu yap") and capability.refusal("2 boyutlu yılan oyunu yap") == ""
+    assert capability.NO_NETWORK in capability.before("gerçek zamanlı sohbet uygulaması yap, iki kişi mesajlaşabilsin")
+    assert capability.NOT_A_PHONE_APP in capability.before("Android için su içme hatırlatan mobil uygulama yap")
+    (tmp_path / "app.js").write_text("const x = 1;", encoding="utf-8")
+    assert capability.NO_REMINDER in capability.after("su içmeyi hatırlatan uygulama", tmp_path)
+
+
+def test_a_return_outside_a_function_in_a_page_is_a_syntax_error(tmp_path):
+    import shutil
+
+    import workspace_checks
+
+    if not shutil.which("node"):
+        pytest.skip("node yok")
+    (tmp_path / "index.html").write_text("<script>const a = 1;\nif (a) { return; }</script>", encoding="utf-8")
+    assert "Illegal return" in workspace_checks.js_syntax_problem(tmp_path)[1]

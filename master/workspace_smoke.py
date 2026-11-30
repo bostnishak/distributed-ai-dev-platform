@@ -21,6 +21,7 @@ from typing import Any
 import causal_debug
 import cheat_guard
 import clean_slate
+import cli_run
 import complexity_governor
 import debug_probe
 import failure_rules
@@ -124,7 +125,7 @@ def _diagnose(ws_dir: Path, ok: bool, log: str, routes: list[str]) -> tuple[bool
     """(passed, file to repair, error text) for one probe run."""
     if not ok:
         return False, _failing_file(ws_dir, log), log
-    problem = contract_problem(ws_dir, routes) or static_problem(ws_dir)
+    problem = contract_problem(ws_dir, routes) or static_problem(ws_dir) or cli_run.problem(ws_dir)
     return (True, None, "") if problem is None else (False, problem[0], problem[1])
 
 

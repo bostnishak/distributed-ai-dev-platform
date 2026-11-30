@@ -21,6 +21,22 @@
   const choice = o => (o && typeof o === 'object' ? [o.value ?? o.id ?? o.label, o.label ?? o.ad ?? o.name ?? o.title ?? o.id] : [o, o]);
   const option = o => h('option', { value: choice(o)[0] }, choice(o)[1]);
 
+  // what no record can hold, whatever the screen's own code checks
+  function wrong(fields, values) {
+    for (const f of fields) {
+      const value = values[f.name];
+      const name = `${f.name} ${f.label}`.toLocaleLowerCase('tr');
+      if (typeof value === 'number' && value < 0 && /fiyat|tutar|adet|stok|miktar|ücret|ucret|yaş|yas|sayı|kapasite|price|amount|count/.test(name)) return `${f.label} eksi olamaz.`;
+      if (typeof value !== 'string' || !value) continue;
+      if (/<[a-z!/][^>]*>/i.test(value)) return `${f.label} alanına HTML etiketi yazılamaz.`;
+      if (/telefon|gsm|cep|phone/.test(name) && !/^\+?[\d\s()-]{7,17}$/.test(value.trim())) return `${f.label} geçerli bir telefon numarası olmalı.`;
+      if (/e-?posta|e-?mail/.test(name) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) return `${f.label} geçerli bir e-posta olmalı.`;
+      if (f.type === 'date' && (value < '1920-01-01' || value > '2100-12-31')) return `${f.label} 1920 ile 2100 arasında olmalı.`;
+      if (f.required !== false && !value.trim()) return `${f.label} boş olamaz.`;
+    }
+    return '';
+  }
+
   function h(tag, attrs, ...children) {
     if (!/^[a-z][a-z0-9-]*$/i.test(String(tag))) { children = [tag, ...children]; tag = 'span'; }
     if (String(tag).toLowerCase() === 'nav') tag = 'div';  // the menu is the shell's alone
@@ -156,7 +172,7 @@
       const node = h('form', { class: 'form', onSubmit: e => {
         e.preventDefault();
         const values = Object.fromEntries(inputs.map((input, i) => [fields[i].name, fields[i].type === 'number' ? Number(input.value) : input.value]));
-        const problem = onSubmit(values);
+        const problem = wrong(fields, values) || onSubmit(values);
         if (typeof problem === 'string' && problem) { error.textContent = problem; ui.toast(problem); return; }
         ui.save(); ui.refresh(); ui.toast('Kaydedildi');
       } }, fields.map((f, i) => h('label', null, f.label, inputs[i])), h('button', { type: 'submit', class: 'btn' }, submitLabel), error);

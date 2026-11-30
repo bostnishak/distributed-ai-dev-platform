@@ -42,7 +42,7 @@ _WISH_RE = re.compile(
     r"\b(?:yap|et|aç|ver|göster|gönder|at|koy|bak|çalıştır|başlat|durdur|kapat|kur|yükle|al|getir|yolla|paylaş)\w{0,4}\b|istiyorum|lazım|olsun|\bm[ıiuü]s[ıiuü]n\b|bakalım|\w+(?:alım|elim)\b",
     re.IGNORECASE,
 )
-_ASKS_ABOUT_RE = re.compile(r"\bnedir\b|\bneden\b|\bnasıl\b|\bniye\b|açıkla|anlat|fark(?:ı)? ne|what|why|how", re.IGNORECASE)
+_ASKS_ABOUT_RE = re.compile(r"\bkaç\b|\?\s*$|\bnedir\b|\bneden\b|\bnasıl\b|\bniye\b|açıkla|anlat|fark(?:ı)? ne|what|why|how", re.IGNORECASE)
 _CLAIM_RE = re.compile(
     r"\b(?:çalıştır(?:dım|ıyorum)|gönder(?:dim|iyorum)|yükle(?:dim|niyor)|birleştir(?:dim|iyorum)|dağıt(?:tım|ıyorum)|sil(?:dim|iyorum)|başlat(?:tım|ıyorum)|durdur(?:dum|uyorum)"
     r"|kurdum|kuruyorum|güncelledim|güncelliyorum|değiştirdim|uyguladım|ekledim|ekliyorum|kaydettim|oluşturdum|commit(?:'?ledim|\s+attım|\s+yaptım|\s+yapıyorum)|push(?:'?ladım|\s+ettim|\s+ediyorum)"
@@ -149,7 +149,7 @@ async def honest(source: AsyncIterator[Any], prompt: str = "") -> AsyncIterator[
             said.append(str(event.get("content") or ""))
         elif event.get("type") == "done" and dead_link("".join(said)):
             yield "data: " + json.dumps({"type": "token", "content": NO_SUCH_FILE}, ensure_ascii=False) + "\n\n"
-        elif event.get("type") == "done" and event.get("task_type") not in ("proje", "analiz"):
+        elif event.get("type") == "done" and event.get("task_type") not in ("proje", "analiz", "gorsel", "hesaplama", "dokuman", "grafik"):
             answer = "".join(said).split("**Doğrulama:**")[0]  # the platform's own report of what it ran is not the model's claim
             for note in [NOTHING_DONE] * (claims_an_action(answer, prompt) or about_the_project_work(prompt)) + [FROM_MEMORY] * unsourced(prompt, answer):
                 yield "data: " + json.dumps({"type": "token", "content": note}, ensure_ascii=False) + "\n\n"

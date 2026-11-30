@@ -16,12 +16,18 @@ from fastapi.responses import StreamingResponse
 import assistant_cad_cnc as _cad
 import chat_agents
 import chat_guard
+import chat_stream
 import clarify as _clarify
 import config
+import doc_append
+import doc_revise
+import doc_stream
+import er_diagram
 import followup
 import gcode_chat
 import image_chat as _img
 import office_verify
+import plate_draw
 import project_flow
 import reasoning_mode
 import reply_labels
@@ -29,8 +35,8 @@ import revise_chat
 import run_trace
 import text_tools
 import untrusted
+import zip_fix
 from deck_flow import call_generator as _call_pptx_generator
-from document_chart import chart_series
 
 log = logging.getLogger("master.assistant")
 
@@ -351,6 +357,7 @@ async def _try_zip_workspace_fastpath(prompt: str, file: UploadFile | None) -> S
 
     raw_zip = await file.read()  # type: ignore[union-attr]
     zname = (file.filename or "proje.zip") if file else "proje.zip"
+    wants_fix = bool(re.search(r"düzelt|hata|onar|fix", prompt, re.IGNORECASE))
     wants_exe = any(k in prompt.lower() for k in ("exe", "derle"))
 
     async def _gen():
@@ -364,7 +371,11 @@ async def _try_zip_workspace_fastpath(prompt: str, file: UploadFile | None) -> S
                     ws_dir = wb.safe_workspace_dir(ws_meta["id"])
                     ws_meta = {**wb.load_workspace_meta(ws_dir), "has_exe": True, "exe_name": res["exe_name"]}
                     ws_tree = wb.build_file_tree(ws_dir)
-            yield sse_event({"type": "workspace", "workspace": ws_meta, "tree": ws_tree})
+            if wants_fix:
+                async for piece in zip_fix.stream(ws_meta["id"], prompt):
+                    yield sse_event({"type": "token", "content": piece})
+                ws_meta, ws_tree = wb.load_workspace_meta(wb.safe_workspace_dir(ws_meta["id"])), None
+            yield sse_event({"type": "workspace", "workspace": ws_meta, "tree": ws_tree or wb.build_file_tree(wb.safe_workspace_dir(ws_meta["id"]))})
             yield sse_event({"type": "done", "model": "workspace-importer", "task_type": "proje"})
         except (zipfile.BadZipFile, subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
             yield sse_event({"type": "error", "content": str(exc)})
@@ -397,41 +408,14 @@ async def _try_media_doc_fastpath(
     if mms.is_image_generation_request(prompt, has_file) or (not has_file and _img.is_image_revision(prompt, _img.parse_history(history))):
         return _img.build_image_gen_stream(prompt, history)
 
+    if has_file and file is not None and doc_append.wanted(prompt, file.filename or ""):
+        return chat_stream.reply(doc_append.stream(prompt, await file.read(config.MAX_UPLOAD_BYTES)), "belge-ekleme", "dokuman")
     full = prompt if has_file else followup.merged_request(prompt, history)
     doc_fmt = df.detect_document_request(prompt, has_file) or df.detect_document_request(full, has_file)
     if doc_fmt:
         extracted_ctx = await _extract_upload_context(file, prompt) if has_file else followup.last_answer(prompt, history)
-        return _build_doc_gen_stream(full, doc_fmt, context_text=extracted_ctx)
+        return doc_stream.build(full, doc_fmt, context_text=extracted_ctx)
     return _img.build_image_gen_stream(full, history) if full != prompt and mms.is_image_generation_request(full, has_file) else None
-
-
-def _build_doc_gen_stream(prompt: str, doc_fmt: str, context_text: str = "") -> StreamingResponse:
-    import document_factory as df
-
-    async def _gen():
-        try:
-            res = await office_verify.verified(df.generate_document_deliverable(prompt, doc_fmt, context_text=context_text), doc_fmt)
-            lb = reply_labels.labels(prompt)
-            md = [
-                f"## {res['title']} ({doc_fmt.upper()} {lb['file_ready']})", res.get("summary") or "", "",
-                f"- **{lb['download']}:** [{res['title']} (.{doc_fmt} {lb['get']})]({res['url']})", "",
-            ]
-            headers, rows = res.get("table_headers") or [], res.get("table_rows") or []
-            if headers and rows:
-                md.extend([
-                    "| " + " | ".join(str(h) for h in headers) + " |",
-                    "|" + "|".join("---" for _ in headers) + "|",
-                    *("| " + " | ".join(str(c) for c in r[: len(headers)]) + " |" for r in rows[:15]),
-                ])
-            if doc_fmt in ("docx", "pdf") and re.search(r"(grafik|chart|diyagram)", prompt, re.I) and chart_series([str(h) for h in headers], rows) is None:
-                md.extend(["", f"> **{lb['note']}:** {lb['chart_note']}"])
-            yield sse_event({"type": "artifact", "kind": "document", "format": doc_fmt, "url": res["url"]})
-            yield sse_event({"type": "token", "content": "\n".join(md)})
-            yield sse_event({"type": "done", "model": res["model"], "task_type": "dokuman"})
-        except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError, RuntimeError, ImportError) as exc:
-            yield sse_event({"type": "error", "content": str(exc)})
-
-    return StreamingResponse(_gen(), media_type=_MEDIA_SSE)
 
 
 def _format_project_evt(evt: dict[str, Any]) -> str | None:
@@ -569,7 +553,7 @@ async def dispatch_chat_fastpath(
 ) -> StreamingResponse | None:
     """Try deterministic/tool SSE fast paths before falling back to general LLM chat."""
     has_file = bool(file is not None and file.filename)
-    if (early := _try_guard_fastpaths(prompt, has_file) or revise_chat.fastpath(prompt, history, has_file) or chat_agents.fastpath(prompt, file, history) or _try_abstain_fastpath(prompt, history, has_file)) is not None:
+    if (early := _try_guard_fastpaths(prompt, has_file) or doc_revise.fastpath(prompt, history, has_file) or plate_draw.fastpath(prompt, has_file) or er_diagram.fastpath(prompt, has_file) or revise_chat.fastpath(prompt, history, has_file) or chat_agents.fastpath(prompt, file, history) or _try_abstain_fastpath(prompt, history, has_file)) is not None:
         return early
     if not is_prompt_conv and (question := _clarify.clarifying_question(prompt, history, has_file)):
         return single_token_stream(question, "clarify-policy", "clarify")

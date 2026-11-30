@@ -53,7 +53,7 @@ _AUDIT_EXPLICIT_RE = re.compile(
     re.IGNORECASE,
 )
 _CHART_REQ_RE = re.compile(
-    r"(?:çubuk\s+grafi\w*|cubuk\s+grafi\w*|bar\s+chart|pasta\s+grafi\w*|çizgi\s+grafi\w*|grafi(?:k|ği)\s*(?:çiz\w*|ciz\w*|oluştur\w*|hazırla\w*))",
+    r"(?:çubuk\s+grafi\w*|cubuk\s+grafi\w*|sütun\s+grafi\w*|sutun\s+grafi\w*|bar\s+chart|column\s+chart|pasta\s+grafi\w*|çizgi\s+grafi\w*|grafi[kğ]\w*\s*(?:çiz\w*|ciz\w*|oluştur\w*|hazırla\w*))",
     re.IGNORECASE,
 )
 _RESEARCH_REQ_RE = re.compile(

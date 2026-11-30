@@ -28,8 +28,10 @@ import config
 import data_lab
 import db
 import emoji_policy
+import followup
 import reasoning_mode
 import untrusted
+import upload_answers
 from access_control import require_local_or_admin
 from assistant_cad_cnc import (  # noqa: F401
     CNC_BALLOON_KEYWORDS,
@@ -428,6 +430,9 @@ async def _chat_stream_impl(
 
     user_id, conversation_id = meta["user_id"], meta["conversation_id"]
     has_file = bool(file is not None and file.filename)
+    history = followup.sound(history)
+    if why := await upload_answers.refusal(file, prompt):
+        return single_token_stream(why, "girdi-denetimi", "uyari")
     is_prompt_conv = (not has_file) and _is_prompt_conversion_request(prompt)
     if (fast := await dispatch_chat_fastpath(prompt, file, history, is_prompt_conv)) is not None:
         return fast

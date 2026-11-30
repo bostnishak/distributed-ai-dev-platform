@@ -15,6 +15,7 @@ import httpx
 from fastapi.responses import StreamingResponse
 
 import assistant_cad_cnc as cad
+import capability
 import change_words
 import chat_actions
 import chat_stream
@@ -85,9 +86,10 @@ def _specialised(ws_id: str, ws_dir, prompt: str) -> StreamingResponse | None:
 def _cannot_write(prompt: str, has_file: bool) -> StreamingResponse | None:
     """A build in a language the platform has no way to write is refused, never swapped for another."""
     other = service_run.unsupported_language(prompt)
-    if has_file or not other or not cad.is_project_build_request(prompt, None):
+    why = service_run.refusal(other) if other else capability.refusal(prompt)
+    if has_file or not why or not cad.is_project_build_request(prompt, None):
         return None
-    return chat_stream.reply(_say(service_run.refusal(other)), "dil", "proje")
+    return chat_stream.reply(_say(why), "yapilamaz", "proje")
 
 
 def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | None:
@@ -186,6 +188,7 @@ def _commit_note(ws_id: str, prompt: str) -> str:
 def _page_errors(ws_id: str, prompt: str) -> list[str]:
     """What the browser gate still finds wrong with the page (empty when it passes or cannot run here)."""
     import workspace_builder as wb
+    import workspace_checks
     import workspace_docker
     import workspace_web
 
@@ -193,6 +196,8 @@ def _page_errors(ws_id: str, prompt: str) -> list[str]:
     wanted = spec_contract.extract(prompt)
     absent = spec_contract.missing(ws_dir, {"colors": wanted["colors"][-1:], "labels": [], "sizes": []})
     gaps = [f"İstenen renk dosyalarda yok: {absent[0]}"] if absent else []
+    if broken := workspace_checks.static_problem(ws_dir):
+        gaps.insert(0, broken[1][:220])
     if not workspace_web.has_page(ws_dir) or not workspace_docker.available():
         return gaps
     return gaps + [str(e)[:220] for e in (workspace_web.probe(ws_dir) or {}).get("errors", [])]

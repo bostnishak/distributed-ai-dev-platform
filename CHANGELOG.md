@@ -3,6 +3,33 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Kırma testlerinin düzeltmeleri (2026-12-01)
+
+Ayrıntılar ve her maddenin eski davranışı: `docs/zayiflik-raporu.md`.
+
+### Güvenlik ve komutlar
+- Gizli bilgiler GitHub'a, sunucuya, yerel ağa, önizlemeye ve komut çıktısına çıkmıyor; platform yalnız kendi adlarına cevap veriyor.
+- Reddedilen, sorulan, alıntılanan ya da bir özellik olarak anlatılan cümle komut çalıştırmıyor; sohbetten proje silinmiyor.
+- Renk, süzme, sayfa adı, sayfa listesi, süre sınırı, hangi üreticinin çalışacağı doğru okunuyor; desteklenmeyen dil ve veritabanı açıkça söyleniyor.
+
+### Sayılar ve dosyalar
+- Tablo toplamları (200.000 satır, çok sayfalı Excel), fatura toplamları ve ZIP dosya sayısı koddan hesaplanıyor.
+- CV yalnız yazılan bilgilerle kuruluyor; var olmayan indirme bağlantısı ve çalıştırılmayan kod belirtiliyor.
+- Boş, bozuk ya da güvensiz yüklemeler tek cümleyle cevaplanıyor.
+
+### Üretilen servisler (altı dil)
+- Boş, negatif, aşırı büyük, NaN ve biçimsiz tarih reddediliyor; gövde sınırı, zaman aşımı, HEAD/OPTIONS, sayfalama.
+- Ödeme: anahtar zorunlu, varsayılan sır yok, tekrar gelen webhook reddediliyor, aynı anahtarla farklı tutar 409, kart verisi kabul edilmiyor.
+- Girişli serviste deneme sınırı, çıkış, kayıt sahipliği; "aynı saate iki randevu verilemesin" kuralı uygulanıp sınanıyor.
+
+### Üretim
+- Komut satırı programı her seçeneğiyle ve bozuk veri dosyasıyla deneniyor; sayfa içi script hataları yakalanıyor; teslim mesajı hükümle başlıyor.
+- Mağaza sepeti/sipariş ekranları ve yılan oyunu platformun sınanmış şablonundan; 3B oyun baştan reddediliyor; yapılamayanlar (gerçek zamanlı ağ, APK, hatırlatma) söyleniyor.
+
+### Belge ve görsel
+- Üretilen belgede takip isteği yalnız söylenen yeri değiştiriyor; yüklenen Word'e bölüm ekleniyor; istenen slayt sayısı tutuyor.
+- Logo istenen adla ve düzenlemede aynı tasarımla; afiş adı ve saati; sütun grafiği; ölçülü plaka çizimi (SVG/DXF); ER diyagramı.
+
 ## [Yayınlanmamış] - Zayıf noktalar (2026-11-30)
 
 ### Eklendi

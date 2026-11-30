@@ -33,7 +33,8 @@ _PAGE_NOUN_RE = re.compile(r"\b(?:tanıtım|açılış|karşılama|iniş|portfol
 _NON_CODE_PROJECT_RE = re.compile(
     r"\b(?:"
     r"(?:diyet|ders|egzersiz|spor|antrenman|antreman|beslenme|çalışma|calisma|eğitim|egitim|"
-    r"seyahat|tatil|gezi|etkinlik|toplantı|toplanti|staj|televizyon|tv|radyo|kurs|seminer|konferans)\s+program\w*"
+    r"seyahat|tatil|gezi|etkinlik|toplantı|toplanti|staj|televizyon|tv|radyo|kurs|seminer|konferans|"
+    r"koşu\w*|yürüyüş|yuruyus|yoga|pilates|fitness|kilo|yemek|bakım|okuma|temizlik|vardiya|uyku|başlama|başlangıç|baslangic)\s+(?:\w+\s+)?program\w*"
     r"|proje\s*(?:rapor\w*|sunum\w*|özet\w*|ozet\w*|belge\w*|doküman\w*|dokuman\w*|öneri\w*|oneri\w*|metn\w*|teklif\w*|bütçe\w*|butce\w*|ödev\w*|odev\w*)"
     r")\b",
     re.IGNORECASE,
@@ -79,7 +80,7 @@ _ZIP_WORKSPACE_EDIT_RE = re.compile(
 )
 
 _ZIP_EXPLICIT_IMPORT_RE = re.compile(
-    r"\b(?:workspace|çalışma\s*alan\w*|calisma\s*alan\w*|içe\s*aktar\w*|ice\s*aktar\w*|exe|derle\w*)\b",
+    r"\b(?:workspace|çalışma\s*alan\w*|calisma\s*alan\w*|içe\s*aktar\w*|ice\s*aktar\w*|exe|derle\w*)\b|zip\s+olarak\s+(?:ver|gönder)|düzelt\w*[^.]{0,40}zip",
     re.IGNORECASE,
 )
 

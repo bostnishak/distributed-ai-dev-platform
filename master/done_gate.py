@@ -21,6 +21,7 @@ import a11y
 import arch_scan
 import asset_vault
 import atomic_io
+import cli_run
 import code_audit
 import doc_drift
 import filmstrip
@@ -39,6 +40,7 @@ import spec_pointer
 import state_property
 import torture
 import workspace_builder as wb
+import workspace_checks
 import workspace_docker
 import workspace_requirements
 import workspace_smoke
@@ -73,11 +75,19 @@ class Delivery:
         if self.state == "COMPLETED":
             return f"Teslim durumu: TAMAMLANDI — dört kanıt da geçti ({marks})."
         problems = " | ".join(f"{s}: {self.proofs[s][1]}" for s in STAGES if s in self.proofs and self.proofs[s][0] != PASSED)
-        return f"Teslim durumu: EKSİK, tamamlandı sayılmaz ({marks}). {problems}"[:900]
+        return f"Teslim durumu: {self._verdict()}, tamamlandı sayılmaz ({marks}). {problems}"[:900]
+
+    def _verdict(self) -> str:
+        run = self.proofs.get("C", (MISSING, ""))[0]
+        if run == FAILED:
+            return "ÇALIŞMIYOR (bu hâliyle kullanma; `düzelt` yazarsan onarmayı denerim)"
+        return "AÇILIP DENENDİ ama EKSİK" if run == PASSED else "DENENEMEDİ (çalıştığını söyleyemem)"
 
 
 def static_proof(ws_dir: Path) -> tuple[str, str]:
     problems = list(wb.verify_workspace_files(ws_dir))
+    if broken := workspace_checks.js_syntax_problem(ws_dir):
+        problems.insert(0, broken[1])
     problems += shortcut_audit.findings(ws_dir)
     problems += code_audit.diagnostics(ws_dir)  # what a language server would underline
     problems += flow_analysis.tainted_flows(ws_dir)  # request data reaching a command, SQL or a path through other functions
@@ -120,6 +130,10 @@ def test_proof(ws_dir: Path) -> tuple[str, str]:
     return PASSED, f"testler geçti; bilerek yapılan {tried} bozmanın {tried - len(survived)} tanesi yakalandı"
 
 
+_HUGE_ICON = """() => [...document.querySelectorAll('svg')].some(s => !s.getAttribute('width') && !s.querySelector('text')
+  && s.querySelectorAll('*').length < 5 && s.getBoundingClientRect().width > innerWidth * 0.6 && s.getBoundingClientRect().height > 250)"""
+
+
 def page_problems(url: str) -> tuple[str, str]:
     """Open the real page in a real browser: errors, failed requests and buttons nothing listens to."""
     try:
@@ -141,6 +155,8 @@ def page_problems(url: str) -> tuple[str, str]:
             page.goto(url, timeout=20000)
             page.wait_for_timeout(1200)
             problems += [f"hiçbir şeye bağlı olmayan düğme: {label}" for label in shortcut_audit.unwired(page)]
+            if page.evaluate(_HUGE_ICON):
+                problems.append("boyutu verilmemiş bir SVG şekli sayfayı kaplıyor")
             text = page.inner_text("body").strip()
             browser.close()
     except PlaywrightError as exc:
@@ -236,10 +252,26 @@ def live_proof(ws_dir: Path, warnings: list[str]) -> tuple[str, str]:
     if (served := server_proof(ws_dir)) is not None:
         return served
     if any(f.endswith(".py") for f in wb.list_relative_files(ws_dir)):
-        if any("çalıştırılamadı" in w for w in warnings) or not workspace_docker.available():
-            return MISSING, "proje çalıştırılarak denenemedi"
-        return PASSED, "proje yalıtılmış kutuda başlatıldı ve yanıt verdi"
+        return _python_proof(ws_dir, warnings)
     return MISSING, "çalıştırılacak bir giriş noktası yok"
+
+
+def _python_proof(ws_dir: Path, warnings: list[str]) -> tuple[str, str]:
+    if found := workspace_checks.python_name_problem(ws_dir):
+        return FAILED, found[1]
+    if any("çalıştırılamadı" in w for w in warnings) or not workspace_docker.available():
+        return MISSING, "proje çalıştırılarak denenemedi"
+    return _program_proof(ws_dir)
+
+
+def _program_proof(ws_dir: Path) -> tuple[str, str]:
+    """A command line program is used choice by choice; anything else only proved that it starts."""
+    if cli_run.entry_of(ws_dir) is None:
+        return PASSED, "proje yalıtılmış kutuda başlatıldı ve yanıt verdi"
+    found = cli_run.failures(ws_dir)
+    if found is None:
+        return MISSING, "komut satırı programının seçenekleri denenemedi"
+    return (FAILED, f"program kullanılınca çöküyor — {cli_run.said(found)}"[:600]) if found else (PASSED, "menü seçenekleri ve bozuk veri dosyası yalıtılmış kutuda tek tek denendi, çökme yok")
 
 
 def _evidence_hashes(ws_dir: Path) -> dict[str, str]:

@@ -1,0 +1,70 @@
+App.screen(__INDEX__, (root, ui) => {
+  const cfg = __CONFIG__;
+  const db = ui.state;
+  db.magazaSepeti = Array.isArray(db.magazaSepeti) ? db.magazaSepeti : [];
+  db.magazaSiparisleri = Array.isArray(db.magazaSiparisleri) ? db.magazaSiparisleri : [];
+  const products = Array.isArray(db[cfg.list]) ? db[cfg.list] : [];
+  const money = n => `${Number(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+  const nameOf = id => (products.find(p => p.id === id) || {})[cfg.name] ?? '—';
+  const priceOf = id => Number((products.find(p => p.id === id) || {})[cfg.price]) || 0;
+  const total = () => db.magazaSepeti.reduce((sum, row) => sum + priceOf(row.id) * row.adet, 0);
+  const pieces = () => db.magazaSepeti.reduce((sum, row) => sum + row.adet, 0);
+
+  const change = (id, step) => {
+    const row = db.magazaSepeti.find(r => r.id === id);
+    if (!row && step > 0) db.magazaSepeti.push({ id, adet: step });
+    else if (row) row.adet += step;
+    db.magazaSepeti = db.magazaSepeti.filter(r => r.adet > 0);
+    ui.save();
+    ui.refresh();
+  };
+
+  if (cfg.view === 'products') {
+    root.append(ui.row(ui.stat('Sepetteki ürün', pieces()), ui.stat('Sepet toplamı', money(total()))));
+    root.append(ui.card(cfg.title, ui.gallery(products, p => ui.tile({
+      title: String(p[cfg.name] ?? ''), text: money(p[cfg.price]), art: p.simge || 'sepet',
+      actions: [{ label: 'Sepete Ekle', onClick: () => { change(p.id, 1); ui.toast(`${p[cfg.name]} sepete eklendi`); } }],
+    }), 4)));
+    return;
+  }
+
+  const history = () => ui.card('Verilen siparişler', ui.table({
+    columns: [{ key: 'tarih', label: 'Tarih' }, { key: 'ad', label: 'Ad' }, { key: 'urunler', label: 'Ürünler' }, { key: 'toplam', label: 'Toplam' }],
+    rows: db.magazaSiparisleri,
+  }), ui.h('p', null, 'Siparişler yalnız bu tarayıcıda saklanır; gerçek bir mağazaya gitmez ve ödeme alınmaz.'));
+
+  if (cfg.view === 'orders') {
+    root.append(ui.row(ui.stat('Sipariş sayısı', db.magazaSiparisleri.length), ui.stat('Sepetteki ürün', pieces())));
+    root.append(history());
+    return;
+  }
+
+  root.append(ui.row(ui.stat('Ürün adedi', pieces()), ui.stat('Toplam', money(total()))));
+  root.append(ui.card('Sepet', db.magazaSepeti.length ? ui.table({
+    search: false,
+    columns: [{ key: 'ad', label: 'Ürün' }, { key: 'adet', label: 'Adet' }, { key: 'tutar', label: 'Tutar' }],
+    rows: db.magazaSepeti.map(r => ({ id: r.id, ad: nameOf(r.id), adet: r.adet, tutar: money(priceOf(r.id) * r.adet) })),
+    actions: [
+      { label: 'Artır', onClick: r => change(r.id, 1) },
+      { label: 'Azalt', onClick: r => change(r.id, -1) },
+      { label: 'Çıkar', onClick: r => { db.magazaSepeti = db.magazaSepeti.filter(x => x.id !== r.id); ui.save(); ui.refresh(); } },
+    ],
+  }) : ui.h('p', null, 'Sepet boş. Ürünler sayfasından "Sepete Ekle" ile ürün ekle.')));
+
+  if (db.magazaSepeti.length) root.append(ui.card('Sipariş ver', ui.form(
+    [{ name: 'ad', label: 'Ad soyad' }, { name: 'telefon', label: 'Telefon' }, { name: 'adres', label: 'Adres' }],
+    'Siparişi gönder',
+    values => {
+      if (String(values.ad).trim().length < 3) return 'Ad soyad en az 3 harf olmalı.';
+      if (!/^\+?[\d\s()-]{10,17}$/.test(String(values.telefon).trim())) return 'Telefon numarası geçersiz.';
+      if (String(values.adres).trim().length < 10) return 'Adresi daha açık yaz.';
+      db.magazaSiparisleri.push({
+        id: Date.now(), tarih: new Date().toLocaleDateString('tr-TR'), ad: String(values.ad).trim(), telefon: String(values.telefon).trim(), adres: String(values.adres).trim(),
+        urunler: db.magazaSepeti.map(r => `${r.adet} x ${nameOf(r.id)}`).join(', '), toplam: money(total()),
+      });
+      db.magazaSepeti = [];
+      return '';
+    })));
+
+  root.append(history());
+});

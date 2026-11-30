@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import deliverable_score
+import doc_store
 import json_repair
 import xlsx_builder
 from prompt_loader import load_prompt
@@ -37,6 +38,7 @@ async def generate(prompt: str, target_lang: str, model: str, out_path: Path) ->
         raise RuntimeError(NO_CONTENT)
     spec = best[0]
     xlsx_builder.build_workbook(out_path, spec)
+    doc_store.save(out_path.stem, "workbook", spec)
     first = spec["sheets"][0]
     return {
         "file_id": out_path.stem, "format": "xlsx", "title": spec["title"], "summary": spec["description"], "sections": [],

@@ -6,8 +6,6 @@ AutoFilter/conditional formatting/charts in Excel, Markdown-parsed Word docs, Op
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import logging
 import math
@@ -32,6 +30,9 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 import confidential
+import doc_csv
+import doc_parts
+import doc_store
 import multimodal_studio as mms
 import office_flow
 from document_chart import _coerce_excel_cell, _row_height, chart_series, format_cell, render_bar_chart_png
@@ -155,22 +156,8 @@ def _build_fallback_spec(prompt: str, context_text: str, lang: str) -> dict[str,
     return {"title": topic[:72].rstrip(".,;:") or lbl["report"], "summary": summary, "sections": sections, "table_headers": headers, "table_rows": rows}
 
 
-def _build_csv(out_path: Path, *args: Any, **kwargs: Any) -> None:
-    content = _unpack_doc_content(args, kwargs)
-    lbl, buf = _labels(content.lang), io.StringIO()
-    writer = csv.writer(buf, lineterminator="\r\n")
-    if content.headers and content.rows:
-        w = len(content.headers)
-        writer.writerow(content.headers)
-        writer.writerows([r[i] if i < len(r) else "" for i in range(w)] for r in content.rows)
-    else:
-        writer.writerow([lbl["section"], lbl["content"]])
-        writer.writerows([str(s.get("heading") or ""), str(s.get("content") or "")] for s in content.sections if isinstance(s, dict))
-    out_path.write_text(buf.getvalue(), encoding="utf-8-sig")
-
-
 def _compile_deliverable_file(out_dir: Path, file_id: str, fmt: str, content: _DocContent) -> Path:
-    builders = {"xlsx": _build_xlsx, "docx": _build_docx, "csv": _build_csv, "pdf": _build_pdf}
+    builders = {"xlsx": _build_xlsx, "docx": _build_docx, "csv": lambda path, c: doc_csv.build(path, c, _labels(c.lang)), "pdf": _build_pdf}
     if fmt == "pptx":
         import deep_research as dr
 
@@ -203,6 +190,8 @@ async def generate_document_deliverable(prompt: str, fmt: str, context_text: str
         user_msg += f"\n\n[Not: Belge yaklaşık {pages.group(1)} sayfa olmalı: toplam en az {int(pages.group(1)) * 380} kelime, bölümleri ayrıntılı ve dolu yaz.]"
     if re.search(r"(grafik|chart|diyagram)", prompt, re.I) and not context_text:
         user_msg += "\n\n[Not: Grafik isteniyor. Tabloda 1 kategori sütunu ve en az 1 sayısal sütun olsun; sayısal sütunun başlığına birimini yaz (ör. Gelir (TL)).]"
+    if slides := doc_parts.slides_asked(prompt, fmt):
+        user_msg += doc_parts.slides_note(slides)
     spec = _build_fallback_spec(prompt, context_text, target_lang)
     try:
         import gateway
@@ -219,8 +208,10 @@ async def generate_document_deliverable(prompt: str, fmt: str, context_text: str
         if not context_text.strip():
             raise RuntimeError(_NO_CONTENT_MSG) from exc
         logger.warning("document_factory: LLM call failed (%s); using the uploaded source data only", exc)
+    spec = doc_parts.fit_slides(spec, slides)
     content = _DocContent(str(spec.get("title") or lbl["report"]), str(spec.get("summary") or ""), list(spec.get("sections") or []), [str(h) for h in (spec.get("table_headers") or [lbl["item"], lbl["content"], lbl["value"]])], list(spec.get("table_rows") or []), target_lang)
     out_path = _compile_deliverable_file(mms.media_dir(), file_id, fmt, content := confidential.scrub(content))  # marked values never leave in a file
+    doc_store.save_sections(file_id, content)
     return {"file_id": file_id, "format": fmt, "title": content.title, "summary": content.summary, "sections": content.sections, "table_headers": content.headers, "table_rows": content.rows, "model": model, "url": f"/api/assistant/media/{out_path.name}"}
 
 

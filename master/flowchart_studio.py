@@ -91,6 +91,11 @@ _DRAWING_RE = re.compile(r"diyagram|şema|sema|flow\s*chart|çiz|ciz|draw", re.I
 _PRODUCT_RE = re.compile(r"\bsite\w*|uygulama|yazılım|yazilim|program|platform|satan|hesapla|tablo\w*|\bapp\b|website", re.IGNORECASE)
 
 
+def question_ends(flow: dict[str, Any]) -> list[str]:
+    """Ends that are questions: a process cannot finish on one."""
+    return [s["label"] for s in flow["steps"] if s["type"] == "end" and s["label"].rstrip().endswith("?")]
+
+
 def is_flow_request(prompt: str) -> bool:
     text = prompt or ""
     if not _FLOW_RE.search(text) or _NOT_FLOW_RE.search(text):

@@ -24,9 +24,27 @@ def facts(raw: bytes) -> str:
             + "\n".join(names[:_SHOWN]) + more)
 
 
+_MAX_INNER = 5
+_MAX_INNER_BYTES = 5_000_000
+
+
+def inner(raw: bytes, extract: Callable[[bytes], str]) -> str:
+    """The contents of the archives inside this one (one level)."""
+    parts = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            nested = [i for i in archive.infolist() if i.filename.lower().endswith(".zip") and i.file_size <= _MAX_INNER_BYTES]
+            for info in nested[:_MAX_INNER]:
+                data = archive.read(info)
+                parts.append(f"--- İç arşiv: {info.filename} ---\n{facts(data)}\n{extract(data)[:4000]}")
+    except (zipfile.BadZipFile, OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return "\n\n".join(parts)
+    return "\n\n".join(parts)
+
+
 def read(filename: str, raw: bytes, extract: Callable[[bytes], str]) -> str:
     """The counted contents, then the text of the readable files; when those cannot be read, that is said."""
     try:
-        return f"{facts(raw)}\n\n{extract(raw)}"
+        return f"{facts(raw)}\n\n{extract(raw)}\n\n{inner(raw, extract)}"
     except (zipfile.BadZipFile, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         return f"{facts(raw)}\n\n[ZIP Arşivi: {filename}. Dosya içerikleri OKUNMADI ({exc}); içerik hakkında tahmin yürütme.]"

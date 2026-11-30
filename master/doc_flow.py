@@ -16,6 +16,7 @@ import doc_render_pdf
 import doc_research
 import doc_sanity
 import doc_spec
+import doc_store
 import json_repair
 import typst_render
 from prompt_loader import load_prompt
@@ -149,6 +150,7 @@ async def generate(prompt: str, fmt: str, ctx: tuple[str, str], out_path: Path, 
             break  # a second round only fixes what is clearly wrong; a good-enough result is not worth another 3-5 minutes
         extra = deliverable_score.feedback(best[2])
     spec = best[0]  # type: ignore[index]
+    doc_store.save(out_path.stem, "blocks", {**spec, "sources": [s["url"] for s in sources]})
     tables = next((b for b in spec["blocks"] if b["type"] == "table"), None)
     first_para = next((b["text"] for b in spec["blocks"] if b["type"] == "para"), "")
     return {

@@ -26,6 +26,7 @@ import emoji_policy
 import panel_check
 import panel_mend
 import panel_plan
+import panel_shop
 import panel_templates
 import screen_list
 from prompt_loader import load_prompt
@@ -318,7 +319,7 @@ def _workspace(spec: Spec, model: str) -> tuple[Path, dict[str, Any]]:
 async def _build_screen(spec: Spec, ws_dir: Path, index: int, writers: tuple[Any, Any]) -> list[str]:
     """One screen of a first build; what the user must be told about it."""
     name, text = spec.screens[index]
-    if said := await asyncio.to_thread(panel_templates.filtered, ws_dir, index, name):
+    if said := await asyncio.to_thread(panel_shop.built, ws_dir, spec.screens, index) or await asyncio.to_thread(panel_templates.filtered, ws_dir, index, name):
         return [f"Not: {said}"]
     if left := await _write_screen(spec, ws_dir, index, *writers):
         return [f"Teslim durumu: \"{name}\" ekranında giderilemeyen sorun: {'; '.join(left)[:300]}"]

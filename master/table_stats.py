@@ -81,7 +81,26 @@ def _group_totals(headers: list[str], rows: list[list[str]], values: list[float 
 
 
 def summary(extracted_text: str) -> str:
-    """A 'computed summary' block for a table-like text, or '' when the text is not a table."""
+    """A 'computed summary' block for a table-like text (each sheet of a workbook on its own), or ''."""
+    sheets = re.split(r"^--- Sayfa: (.+?) ---$", extracted_text, flags=re.MULTILINE)
+    if len(sheets) < 5:
+        return _one(extracted_text)
+    blocks, totals = [], {}
+    for name, body in zip(sheets[1::2], sheets[2::2], strict=True):
+        if said := _one(body):
+            blocks.append(f"\n[Sayfa: {name}]{said}")
+        if parsed := _parse(body):
+            headers, rows, _ = parsed
+            for ci, values in _numeric_columns(headers, rows).items():
+                good = [v for v in values if v is not None and v >= 0]
+                found = totals.setdefault(headers[ci], [0.0, 0])
+                found[0] += sum(good)
+                found[1] += 1
+    shared = [f"- {head}: bütün sayfaların toplamı {_fmt(total)}" for head, (total, count) in totals.items() if count > 1]
+    return "".join(blocks) + ("\n\n--- Koddan HESAPLANMIŞ sayfalar arası toplam ---\n" + "\n".join(shared) if shared else "")
+
+
+def _one(extracted_text: str) -> str:
     parsed = _parse(extracted_text)
     if parsed is None:
         return ""
