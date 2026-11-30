@@ -27,7 +27,7 @@ import service_revise
 import spec_contract
 import tier0_edit
 
-_RECENT_TURNS = 8
+_RECENT_TURNS = 40  # as many turns as the page sends: command replies carry no project, the one before them still counts
 _MAX_CHARS = 1500
 _CHANGE_RE = re.compile(
     r"\b(?:düzelt\w*|duzelt\w*|değiştir\w*|degistir\w*|geliştir\w*|gelistir\w*|güncelle\w*|guncelle\w*|düzenle\w*|duzenle\w*|"

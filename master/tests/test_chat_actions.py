@@ -177,3 +177,11 @@ def test_a_service_runs_offline_behind_one_local_port(tmp_path):
         assert "çıkış kodu 0" not in output  # no way out of the container
     finally:
         project_run.stop(ws.name)
+
+
+def test_the_project_is_still_known_after_many_commands():
+    import revise_chat
+
+    history = [{"role": "assistant", "text": "x", "workspace": {"workspace": {"id": "ilk-proje"}}}]
+    history += [{"role": "user", "text": "commit at"}, {"role": "assistant", "text": "tamam"}] * 12
+    assert revise_chat.last_workspace_id(json.dumps(history)) == "ilk-proje"

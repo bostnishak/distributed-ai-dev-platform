@@ -20,7 +20,7 @@ _READ_RE = re.compile(r"^\s*(?:select|with|pragma\s+(?:table_info|integrity_chec
 
 
 def _call(client: httpx.Client, method: str, path: str, body: Any = None) -> tuple[str, int, str]:
-    shown = f"curl -X {method} {client.base_url}{path.lstrip('/')}" + (f" -d '{json.dumps(body, ensure_ascii=False)}'" if body is not None else "")
+    shown = f"curl -X {method} {str(client.base_url).rstrip('/')}/{path.lstrip('/')}" + (f" -d '{json.dumps(body, ensure_ascii=False)}'" if body is not None else "")
     try:
         reply = client.request(method, path, json=body)
     except httpx.HTTPError as exc:
