@@ -45,6 +45,24 @@ def _payment_flow(client: httpx.Client) -> list[tuple[str, int, str, bool]]:
     return steps
 
 
+def _open_page(url: str) -> bool:
+    """Open the app once in a headless browser, as a user would, so it can write its first data."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return False
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page()
+            page.goto(url, wait_until="load")
+            page.wait_for_timeout(3500)
+            browser.close()
+        return True
+    except Error:
+        return False
+
+
 def smoke(ws_dir: Path, meta: dict) -> str:
     """Start the project, send real requests, report each one; the project is left running."""
     info = project_run.start(ws_dir, meta)
@@ -73,8 +91,10 @@ def smoke(ws_dir: Path, meta: dict) -> str:
                     shown, status, text = _call(client, "DELETE", f"/{name}/{created}")
                     steps.append((shown, status, text, status == 200))
         elif meta.get("web_database"):
+            opened = _open_page(info["url"])
             shown, status, text = _call(client, "GET", "/api/state")
-            steps.append((shown, status, text, status == 200))
+            stored = status == 200 and '"state": {}' not in text
+            steps.append((f"(sayfa tarayıcıda açıldı) {shown}" if opened else shown, status, text if stored else "veritabanı boş: sayfa veri yazamadı", stored))
     for shown, status, text, ok in steps:
         lines.append(f"{'✓' if ok else '✗'} `{shown}` → {status} {text[:110]}")
     if signed:

@@ -100,3 +100,10 @@ def test_the_visible_state_of_a_screen_is_read_in_a_real_browser(tmp_path):
     (tmp_path / "index.html").write_text("<header><nav><button>A</button></nav></header><main><section><div class='calendar'>Takvim</div></section></main>", encoding="utf-8")
     counts, shown = panel_check.look(tmp_path, 0)
     assert counts["takvim"] == 1 and "Takvim" in shown
+
+
+def test_a_page_described_by_what_it_does_is_a_new_page():
+    have = ["Üye Listesi", "Gösterge Paneli"]
+    assert panel_revise.new_page_name("ödemesi geciken üyeleri listeleyen bir sayfa ekle", have) == "Geciken Üyeleri"
+    assert panel_revise.new_page_name("yorumlar sayfası ekle", have) == "Yorumlar"
+    assert panel_revise.new_page_name("bir sayfa ekle", have) == "" and panel_revise.new_page_name("bu sayfaya buton ekle", have) == ""

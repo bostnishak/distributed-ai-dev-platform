@@ -152,13 +152,15 @@
         ? h('select', { name: f.name }, f.options.map(option))
         : h('input', { name: f.name, type: f.type || 'text', placeholder: f.label, required: f.required !== false }));
       const error = h('p', { class: 'error' });
-      return h('form', { class: 'form', onSubmit: e => {
+      const node = h('form', { class: 'form', onSubmit: e => {
         e.preventDefault();
         const values = Object.fromEntries(inputs.map((input, i) => [fields[i].name, fields[i].type === 'number' ? Number(input.value) : input.value]));
         const problem = onSubmit(values);
         if (typeof problem === 'string' && problem) { error.textContent = problem; ui.toast(problem); return; }
         ui.save(); ui.refresh(); ui.toast('Kaydedildi');
       } }, fields.map((f, i) => h('label', null, f.label, inputs[i])), h('button', { type: 'submit', class: 'btn' }, submitLabel), error);
+      node.validate = () => node.reportValidity();  // models often ask the form to check itself
+      return node;
     },
     input(attrs, onInput) { const o = attrs || {}; return h('input', { type: o.type || 'text', placeholder: o.placeholder || o.label || '', value: o.value, onInput: e => onInput && onInput(e.target.value) }); },
     select(options, value, onPick) {

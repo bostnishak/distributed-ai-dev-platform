@@ -31,8 +31,9 @@ _COMPLAINT_RE = re.compile(
     r"|\bolsun\b|\byap\b|\bkoy\b|\bgöster|basınca|tıklayınca|renk|\btema\b|daha (?:büyük|küçük|güzel|sade|koyu|açık|fazla|iyi)",
 )
 _ELSEWHERE_RE = re.compile(r"nedir|ne demek|nasıl yapılır|açıkla|yeni (?:bir )?(?:proje|uygulama|site)|başka bir (?:proje|site|uygulama)|sıfırdan|pdf|word|excel|sunum|e-?posta")
-_NEW_PAGE_RE = re.compile(r"([^\W\d_]{3,}(?: [^\W\d_]{3,})?)\s+(?:sayfası|sekmesi|ekranı)\s+(?:da\s+|de\s+)?(?:ekle|olsun|koy|yap|lazım)")
-_NOT_A_NAME = {"bir", "yeni", "ayrı", "bir de", "de yeni", "bir yeni", "şu", "bu"}
+_NEW_PAGE_RE = re.compile(r"((?:[^\W\d_]{2,}\s+){1,5})(?:sayfa(?:sı)?|sekme(?:si)?|ekran(?:ı)?)\s+(?:da\s+|de\s+)?(?:ekle|olsun|koy|yap|lazım|aç)")
+_DOES_RE = re.compile(r"(?:yen|yan|eren|iren|sunan|tutan)$")  # "listeleyen", "gösteren": what the page does, not its name
+_NOT_A_NAME = {"bir", "yeni", "ayrı", "bir de", "de yeni", "bir yeni", "şu", "bu", "de", "da", "ayrıca", "ek", "mevcut", "lütfen", "bana"}
 _COLOR_WORDS = {"mavi": "#2563eb", "lacivert": "#1e3a8a", "yeşil": "#16a34a", "kırmızı": "#dc2626", "turuncu": "#ea580c", "mor": "#7c3aed", "pembe": "#db2777",
                 "sarı": "#eab308", "turkuaz": "#0d9488", "gri": "#475569", "siyah": "#111827", "bordo": "#9f1239", "kahverengi": "#92400e"}
 _DARK = ("#0f172a", "#1e293b")
@@ -76,7 +77,9 @@ def new_page_name(prompt: str, existing: list[str]) -> str:
     if not found:
         return ""
     words = [w for w in found.group(1).split() if w not in _NOT_A_NAME]
-    name = " ".join(words).title()
+    while words and _DOES_RE.search(words[-1]):
+        words.pop()
+    name = " ".join(words[-2:]).title()
     return "" if not name or any(_low(name) in _low(e) or _low(e) in _low(name) for e in existing) else name
 
 

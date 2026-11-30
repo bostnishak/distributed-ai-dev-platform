@@ -112,7 +112,8 @@ def run(ws_dir: Path, meta: dict) -> str:
                 passed = done.returncode == 0
                 lines.append(_step("Sözdizimi denetimi", "node --check *.js", passed, done.stderr))
             else:
-                done = _docker("run", "--rm", "--network", "none", tag, "sh", "-c", steps["test"], timeout_s=200)
+                command = f"{steps['start']} & sleep 4 && {steps['test']}" if steps["kind"] == "web" else steps["test"]
+                done = _docker("run", "--rm", "--network", "none", tag, "sh", "-c", command, timeout_s=200)
                 passed = done.returncode == 0
                 lines.append(_step("Testler", steps["test"], passed, done.stdout + done.stderr))
         finally:
