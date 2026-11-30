@@ -42,7 +42,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("publish", r"github\w*(?:['\u2019]?\w+)?\s+(?:\S+\s+){0,3}?(?:at|gönder|yükle|koy|push\w*|paylaş|yolla)\w*\b|\bgit\s+push\b|commit\s*(?:ve\s+)?push|github deposu\s*:"),
     ("commit", r"^(?:\S+\s+){0,3}?commit\s*(?:at|yap|le|et)\w*"),
     ("package", r"(?:paket|kütüphane)\s+(?:kur|yükle|ekle)\w*\s*:?\s*[A-Za-z0-9_.\-\[\]]+\s*$"),
-    ("database", r"(?:veri\s?tabanı\w*|veritabani\w*|database|sqlite|postgres\w*|mysql)\s+(?:\S+\s+){0,2}?(?:ekle|bağla|kur|olsun|kullan)\w*|veriler\s+(?:kalıcı|sunucuda|veritabanında)\s+\w+"),
+    ("database", r"(?:veri\s?tabanı\w*|veritabani\w*|database|sqlite|postgres\w*|mysql|\bsql)\s+(?:\S+\s+){0,2}?(?:ekle|bağla|kur|olsun|kullan|işle|kaydet|sakla|tut)\w*|veriler\s+(?:kalıcı|sunucuda|veritabanında)\s+\w+"),
     ("command", r"^\s*(?:terminal(?:de)?|komut)\s*:\s*\S|^\s*\$\s+\S"),
     ("lan", r"ağa\s+aç\w*|ip\s+adres\w*\s*(?:ver|ile|le)\w*|(?:telefon\w*|aynı ağ\w*)\s*(?:dan|daki)?\s+(?:\S+\s+){0,2}?(?:aç|eriş|gir|bak)\w*"),
     ("stop", rf"{_OBJECT}\s+(?:durdur|kapat)\w*"),

@@ -47,6 +47,19 @@ def kind_of(ws_dir: Path, prompt: str) -> str:
     return "function" if _FUNCTION_RE.search(prompt) else ""
 
 
+def no_other_language(ws_dir: Path, prompt: str) -> str:
+    """The honest answer when another language is asked for something that is not a backend service."""
+    meta = _meta(ws_dir)
+    if meta.get("service") or meta.get("plan_only") or _OTHER_RE.search(prompt):
+        return ""
+    asked = _DIALECT_RE.search(prompt) or _LANGUAGE_RE.search(prompt)
+    if not (asked and re.search(r"beğenmedim|sevmedim|istemiyorum|başka|ile yaz|diline|dilinde|dilde|çevir", prompt, re.IGNORECASE)):
+        return ""
+    what = "Python ile yazılı bir dosya işleme uygulaması" if meta.get("file_app") else "tarayıcıda çalıştığı için HTML ve JavaScript ile yazılı bir web uygulaması"
+    return (f"Bu proje {what}; bunu başka bir dile çeviremiyorum, çevirmiş gibi de yapmayacağım.\n\nYapabildiğim: aynı konu için **backend servisini** istediğin dilde kurmak "
+            "(Python, Node.js, Go, Java, Rust, C#) ve ona yönetim ekranı eklemek. Örnek: `bu konu için go ile bir REST servisi oluştur`.")
+
+
 def check(ws_dir: Path) -> list[str]:
     """What the service's own black-box test finds after an edit (empty for other projects or when Docker is off)."""
     service = _meta(ws_dir).get("service")

@@ -68,6 +68,8 @@ def last_workspace_id(history: str) -> str:
 
 def _specialised(ws_id: str, ws_dir, prompt: str) -> StreamingResponse | None:
     """Projects with their own way of being changed: exam calculators, file apps and backend services."""
+    if reply := service_revise.no_other_language(ws_dir, prompt):
+        return chat_stream.reply(_say(reply), "dil", "proje")
     if (ws_dir / "exam.json").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt) or re.search(r"\d+\s*soru|yanlış", prompt)):
         return chat_stream.reply(_exam_stream(ws_id, ws_dir, prompt.strip()), "sinav-hesap", "proje")
     if (ws_dir / "processor.py").is_file() and (ws_dir / "check.py").is_file() and (is_revision(prompt) or panel_revise.is_complaint(prompt)) and not tier0_edit.parse(prompt):
@@ -101,6 +103,10 @@ def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | N
     if not is_revision(prompt):
         return None
     return StreamingResponse(_stream(ws_id, prompt), media_type="text/event-stream")
+
+
+async def _say(text: str):
+    yield text
 
 
 async def _exam_stream(ws_id: str, ws_dir, prompt: str):
