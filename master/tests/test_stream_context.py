@@ -49,3 +49,19 @@ def test_a_project_and_every_request_are_remembered_after_hundreds_of_messages()
     remembered = context_pins.journal(history, 16)
     assert "1. kitap servisi kur" in remembered and "revize 1:" in remembered and "revize 140:" in remembered
     assert len(remembered) < 9000 and context_pins.journal(history[:10], 16) == ""
+
+
+def test_a_long_silence_is_filled_with_a_sign_of_life(monkeypatch):
+    monkeypatch.setattr(chat_queue, "_QUIET_S", 0.05)
+    monkeypatch.setattr(chat_queue, "_ollama_down", lambda: False)
+
+    async def source():
+        yield "a"
+        await asyncio.sleep(0.2)
+        yield "b"
+
+    async def read():
+        return [chunk async for chunk in chat_queue.with_queue_notice(source())]
+
+    chunks = asyncio.run(read())
+    assert chunks[0] == "a" and chunks[-1] == "b" and any("Hâlâ çalışıyorum" in c for c in chunks[1:-1])

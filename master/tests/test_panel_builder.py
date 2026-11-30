@@ -166,7 +166,7 @@ def test_a_screen_that_stays_broken_is_replaced_by_a_working_table(tmp_path, mon
         return "```js\nApp.screen(0, ( => {\n```"
 
     left = asyncio.run(panel_builder._write_screen(spec, tmp_path, 0, broken))
-    assert "yalnız veri tablosu" in left[0]
+    assert "hazır kayıt ekranı" in left[0]
     assert "ui.table" in (tmp_path / "js" / "screen0.js").read_text(encoding="utf-8")
     monkeypatch.undo()
 

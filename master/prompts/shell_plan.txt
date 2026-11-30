@@ -3,7 +3,7 @@ Projedeki dosyalar: __FILES__
 Git deposu: __GIT__
 
 Kurallar:
-- Yalnız tek bir kod bloğu yaz; her satır bir komut, en fazla 6 satır. Açıklama yazma.
+- Yalnız tek bir kod bloğu yaz; her satır bir komut, işin gerektirdiği kadar satır (gereksiz satır yazma). Açıklama yazma.
 - Yalnız istenen işi yap; fazladan silme, zorlama (--force), sıfırlama komutu ekleme.
 - Etkileşimli komut kullanma (editör açan, soru soran). Commit için `git commit -m "mesaj"`.
 - Parola, token ya da anahtar isteyen komut yazma.

@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import os
+import pathlib
 import sys
 import time
 import urllib.error
@@ -37,6 +38,36 @@ def call(method, path, body=None, headers=None, raw=None):
 
 def check(name, condition, seen=""):
     results.append((name, bool(condition), str(seen)[:200]))
+
+
+def lookup(value, key):
+    for part in key.split("."):
+        value = len(value) if part == "length" else value[int(part)] if isinstance(value, list) else value[part]
+    return value
+
+
+# functions added later: each with the example its author worked out by hand, on an empty store first
+extras = pathlib.Path(__file__).resolve().parent / "extra_checks.json"
+for example in json.loads(extras.read_text(encoding="utf-8")) if extras.is_file() else []:
+    made = []
+    for item in example["setup"]:
+        record = {k: v for k, v in item["record"].items() if k != "capture"}
+        status, body = call("POST", "/payments", record, {"Idempotency-Key": uuid.uuid4().hex})
+        made.append(str(body.get("id")))
+        if item["record"].get("capture"):
+            call("POST", f"/payments/{made[-1]}/capture")
+    path = example["path"]
+    for number, record_id in enumerate(made):
+        path = path.replace("{" + str(number) + "}", record_id)
+    status, body = call(example["method"], path)
+    check(f"ek islev {example['path']} {example['status']}", status == example["status"], (status, str(body)[:200]))
+    for key, wanted in example["expect"].items():
+        try:
+            seen = lookup(body, key)
+        except (KeyError, IndexError, TypeError, ValueError):
+            seen = "(yok)"
+        same = abs(seen - wanted) < 0.01 if isinstance(wanted, (int, float)) and isinstance(seen, (int, float)) else seen == wanted
+        check(f"ek islev {example['path']}: {key} = {wanted!r}", same, (seen, str(body)[:200]))
 
 
 def pay(amount=1000, token="tok_visa", key=None, currency="TRY"):

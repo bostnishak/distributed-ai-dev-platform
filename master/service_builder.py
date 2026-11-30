@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import ci_flow
 import emoji_policy
 import json_repair
 import service_database
@@ -26,6 +27,7 @@ from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
 _RULE_ATTEMPTS = 3
+_MAX_RESOURCES = 12
 _PAYMENT_RE = re.compile(r"ödeme|odeme|payment|tahsilat|checkout|sanal pos", re.IGNORECASE)
 _BACKEND_RE = re.compile(r"back[\s-]?end|\bap[iı](?:\b|['\u2019]?(?:s[iı]|ler))|\bservis\w*|\bsunucu\w*|mikroservis|microservice|altyapı\w*|altyapi\w*|\brest\b|\bendpoint|veri ?tabanı\w*|veritabani\w*|\bdatabase\b|\bsqlite\b|\bpostgres\w*|\bmysql\b")
 _WISH_RE = re.compile(r"istiyorum|isterim|lazım|gerekiyor|\byap\w*|hazırla\w*|oluştur\w*|\bkur\w*|tasarla\w*|geliştir\w*|\bkodla\w*|\byaz\w*")
@@ -34,7 +36,7 @@ _SIGN_IN_RE = re.compile(r"kullanıcı girişi|giriş yap|üyelik|üye ol|\blogi
 _RULE_RE = re.compile(r"olamaz|olmasın|düşmesin|çakış|\ben fazla|\ben az|büyük olmalı|küçük olmalı|izin verme|engelle|\bkural|negatif|benzersiz|tekrar edemez|geçemez|aşamaz|aşmasın", re.IGNORECASE)
 _DIALECTS = (("postgres", r"postgres\w*|\bpsql\b"), ("mysql", r"\bmysql\b|mariadb"), ("sqlite", r"sqlite|veri ?tabanı|veritaban|database|\bsql\b"))
 _TYPES = ("string", "integer", "number", "boolean")
-_STORED = {"python": "SQLite (data/app.db)", "node": "SQLite (data/app.db)"}
+_STORED = {key: "SQLite (data/app.db)" for key in ("python", "node", "go", "java", "rust", "csharp")}
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,7 @@ def _resources(data: dict[str, Any]) -> list[dict[str, Any]]:
         fields = {k: v for k, v in fields.items() if k and k.lower() != "id"}
         if name and fields and name not in ("health", "auth", *(r["name"] for r in found)) and not name.startswith("auth_"):
             found.append({"name": name, "fields": fields})
-    return found[:4]
+    return found
 
 
 def crud_contract(title: str, resources: list[dict[str, Any]], assumed: str = "") -> Contract:
@@ -97,8 +99,9 @@ async def plan_contract(prompt: str, ask_model: Any) -> Contract:
     if _PAYMENT_RE.search(prompt):
         return payment_contract()
     data = json_repair.loads_top(await ask_model(load_prompt("service_resources.txt"), prompt)) or {}
-    resources = _resources(data)
-    assumed = "" if resources else "Varsayım: istekten kaynak ve alanlar çıkarılamadı; genel bir `records` tablosu (name, amount, active) koydum. Hangi bilgileri tutacağını yazıp yeniden iste."
+    named = _resources(data)
+    resources, left = named[:_MAX_RESOURCES], [r["name"] for r in named[_MAX_RESOURCES:]]
+    assumed = f"Eksik: en fazla {_MAX_RESOURCES} veri türü kuruyorum; şunlar kurulmadı: {', '.join(left)}." if left else "" if resources else "Varsayım: istekten kaynak ve alanlar çıkarılamadı; genel bir `records` tablosu (name, amount, active) koydum. Hangi bilgileri tutacağını yazıp yeniden iste."
     resources = resources or [{"name": "records", "fields": {"name": "string", "amount": "integer", "active": "boolean"}}]
     return crud_contract(" ".join(str(data.get("title") or "REST Servisi").split())[:50], resources, assumed)
 
@@ -150,7 +153,8 @@ async def write_rules(ws_dir: Path, prompt: str, contract: Contract, language: s
 
 
 def _readme(contract: Contract, language: service_run.Language, result: str) -> str:
-    run = f'docker run --rm -p 127.0.0.1:8080:8080 -v "${{PWD}}:/app" -w /app {language.image} sh -c "{language.build} && {language.start}"'
+    run = (f'docker run --rm -p 127.0.0.1:8080:8080 -v "${{PWD}}:/app" -w /app {language.image} sh -c "{language.build} && {language.start}"'
+           if language.key not in service_run.TOOLCHAINS else "docker build -t app . && docker run --rm -p 127.0.0.1:8080:8080 app")
     note = "\n**Test modu:** gerçek bankaya bağlanmaz, kart numarası kabul etmez ve saklamaz. Gerçek sağlayıcıyı bağlamadan canlıda kullanma.\n" if contract.kind == "payment" else ""
     stored = _STORED.get(language.key, "data/db.json dosyası")
     return (f"# {contract.title}\n{note}\n## Çalıştırma\nSohbete `projeyi çalıştır` yazabilir ya da kendin çalıştırabilirsin:\n```\n{run}\n```\n\n"
@@ -211,6 +215,8 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     if dialects:
         service_kit.write_database_files(ws_dir, service_kit.tables_of(contract.kind, contract.resources), dialects, language.key)
     (ws_dir / ".gitignore").write_text("data/\n.env\n__pycache__/\nnode_modules/\nbin/\nobj/\n", encoding="utf-8")
+    if language.key in service_run.TOOLCHAINS:
+        ci_flow.write_dockerfile(ws_dir, meta)
     warnings = [*_notes(prompt, contract, language), *([contract.assumed] if contract.assumed else [])]
     if note := _database_note(dialects, language.key):
         warnings.append(note)

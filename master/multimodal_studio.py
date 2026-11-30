@@ -526,6 +526,8 @@ async def _flow_spec(prompt: str) -> dict[str, Any] | None:
             if not absent and not stuck:
                 break
             ask = f"{prompt}\nÖnceki çizimde eksik adımlar: {'; '.join(absent) or 'yok'}. Sorunlu adımlar (sona ulaşamayan ya da iki farklı yanıtla iki farklı adıma gitmeyen soru): {'; '.join(stuck) or 'yok'}. İkisini de düzelt."
+    if best:
+        best["completed"] = flowchart_studio.close_decisions(best)
     return best
 
 
@@ -542,10 +544,8 @@ def _flow_extras(flow: dict[str, Any], out_svg: Path) -> dict[str, str]:
         page = out_svg.with_suffix(".html")
         page.write_text(interactive_artifacts.page("cytoscape", flow["title"], interactive_artifacts.graph_data(flow)), encoding="utf-8")
         extras["interactive_url"] = media + page.name
-    if unsure := flowchart_studio.broken_decisions(flow):
-        extras["warning"] = "Dikkat: akış mantığı eksik olabilir; iki yola ayrılmayan sorular: " + "; ".join(unsure[:3])
-    elif clipped := flowchart_studio.clipped_labels(flow):
-        extras["warning"] = "Kutuya sığmayan etiket: " + "; ".join(clipped[:3])
+    if note := flowchart_studio.warning(flow):
+        extras["warning"] = note
     return extras
 
 

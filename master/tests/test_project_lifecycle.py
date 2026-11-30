@@ -187,7 +187,7 @@ def test_payment_service_gets_its_desk_and_a_real_flow_and_never_a_guess(tmp_pat
     meta = {"id": ws.name, "name": "Ödeme", "service": {"language": "python", "kind": "payment", "database": ""}}
     wb.save_workspace_meta(ws, meta)
     assert service_revise.kind_of(ws, "kısmi iadeleri gösteren güzel bir tasarım yap") == "design"
-    assert service_revise.kind_of(ws, "taksit özelliği ekle") == "unsupported"
+    assert service_revise.kind_of(ws, "taksit özelliği ekle") == "function"
     service_ui.write(ws, "Ödeme", dict(service_ui._DEFAULT))
     assert "Tahsil et" in (ws / "ui" / "app.js").read_text(encoding="utf-8")
     sync_api = pytest.importorskip("playwright.sync_api")

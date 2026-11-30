@@ -18,6 +18,7 @@ from pathlib import Path
 
 import process_utils
 import service_database
+from prompt_loader import load_prompt
 from workspace_builder_ops import META_FILENAME
 
 _log = logging.getLogger(__name__)
@@ -35,14 +36,36 @@ class Language:
 
 
 _TMP = "/tmp"  # noqa: S108, RUF100  # a folder inside the container
+_JARS = "'/deps/*'"
+# go, java, rust and csharp use a local toolchain image with their SQLite driver in it (prompts/sql_base_*.dockerfile)
+TOOLCHAINS = {"go": "golang:1.23-alpine", "java": "eclipse-temurin:21-jdk-alpine", "rust": "rust:1-alpine", "csharp": "mcr.microsoft.com/dotnet/sdk:8.0-alpine"}
 LANGUAGES = {
     "python": Language("python", "python:3.12-slim", "handler.py", "python -m py_compile server.py handler.py", "python server.py"),
     "node": Language("node", "node:22-slim", "handler.js", "node --check server.js && node --check handler.js", "node server.js"),
-    "go": Language("go", "golang:1.23-alpine", "handler.go", f"GOCACHE={_TMP}/c go build -o {_TMP}/app server.go handler.go", f"{_TMP}/app"),
-    "java": Language("java", "eclipse-temurin:21-jdk-alpine", "Handler.java", f"javac -d {_TMP}/classes Main.java Json.java Handler.java", f"java -cp {_TMP}/classes Main"),
-    "rust": Language("rust", "rust:1-alpine", "main.rs", f"rustc --edition 2021 -O -o {_TMP}/app main.rs", f"{_TMP}/app"),
-    "csharp": Language("csharp", "mcr.microsoft.com/dotnet/sdk:8.0-alpine", "Program.cs", f"dotnet build -nologo -v q -o {_TMP}/out", f"dotnet {_TMP}/out/app.dll"),
+    "go": Language("go", "cm6453-sql-go:1", "handler.go", f"cp /deps/go.mod /deps/go.sum . && go build -o {_TMP}/app server.go handler.go store.go", f"{_TMP}/app"),
+    "java": Language("java", "cm6453-sql-java:1", "Handler.java", f"javac -cp {_JARS} -d {_TMP}/classes Main.java Json.java Store.java Handler.java", f"java -cp {_TMP}/classes:{_JARS} Main"),
+    "rust": Language("rust", "cm6453-sql-rust:1", "main.rs", f"cp /deps/Cargo.lock . && cargo build --release --offline -q && cp /deps/target/release/app {_TMP}/app", f"{_TMP}/app"),
+    "csharp": Language("csharp", "cm6453-sql-csharp:1", "Program.cs", f"dotnet build -nologo -v q --source /deps/nuget -o {_TMP}/out", f"dotnet {_TMP}/out/app.dll"),
 }
+
+
+def toolchain_file(key: str) -> str:
+    return load_prompt(f"sql_base_{key}.dockerfile")
+
+
+def _build_toolchain(language: Language) -> bool:
+    """Make the language's toolchain image once (this one step needs the internet)."""
+    if language.key not in TOOLCHAINS:
+        return True
+    if _docker(["image", "inspect", language.image], 20).returncode == 0:
+        return True
+    if _docker(["image", "inspect", TOOLCHAINS[language.key]], 20).returncode != 0:
+        return False  # the language was never installed here
+    built = subprocess.run(["docker", "build", "-q", "-t", language.image, "-"], input=toolchain_file(language.key), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)  # noqa: S603, S607, RUF100  # fixed program, own recipe
+    if built.returncode != 0:
+        _log.warning("araç imajı kurulamadı (%s): %s", language.key, built.stderr[-500:])
+    return built.returncode == 0
+
 _ALIASES = (("csharp", r"c#|c ?sharp|\.net\b|asp\.net"), ("rust", r"\brust\b"), ("go", r"\bgo(?:lang)?\b"), ("java", r"\bjava\b(?!script)"), ("node", r"node(?:\.?js)?\b|javascript|express"), ("python", r"python|fastapi|flask|django"))
 
 
@@ -58,7 +81,12 @@ def _docker(args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
 
 
 def available(language: Language) -> bool:
+    import machine
+
     try:
+        machine.ensure_docker()
+        if not _build_toolchain(language):
+            return False
         return all(_docker(["image", "inspect", image], 20).returncode == 0 for image in (language.image, TEST_IMAGE))
     except (OSError, subprocess.TimeoutExpired):
         return False

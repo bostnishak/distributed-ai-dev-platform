@@ -26,12 +26,14 @@ import emoji_policy
 import panel_check
 import panel_mend
 import panel_plan
+import panel_templates
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
 _STUB_RE = re.compile(r"(?://|/\*)[^\n]*(?:buraya|burada olacak|eklenecek|TODO|diğer|\.\.\.)|=>\s*\{\s*(?:/\*[^*]*\*/\s*|//[^\n]*\s*)?\}", re.IGNORECASE)
 _ATTEMPTS = 4
+MAX_SCREENS = 12
 _ICON_NAMES = ("ev, kisi, sepet, arama, yildiz, kalp, oynat, onay, takvim, saat, zil, kilit, kamera, enerji, kutu, arac, grafik, muzik, film, ucak, "
                "kitap, yaprak, damla, agirlik, kart, telefon, konum, ayar, yemek, belge, hayvan")
 # measured on an 8 GB card: qwen3.5:9b stays fully on the GPU, writes a screen in about 40 s and fills far more of it
@@ -67,7 +69,7 @@ def _described(prompt: str, names: list[str], name: str) -> str:
 
 
 def parse(prompt: str) -> Spec | None:
-    names = _screen_names(prompt)[:6]
+    names = _screen_names(prompt)[:MAX_SCREENS]
     if len(names) < 3:
         return None
     screens = tuple((name, _described(prompt, names, name)) for name in names)
@@ -197,17 +199,6 @@ def _is_broken(problem: str) -> bool:
     return problem.startswith(panel_check.ERROR) or any(mark in problem for mark in _BROKEN)
 
 
-_FALLBACK = """App.screen(__INDEX__, (root, ui) => {
-  const lists = Object.entries(ui.state).filter(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object').slice(0, 2);
-  for (const [name, rows] of lists) {
-    const keys = Object.keys(rows[0]).filter(k => k !== 'id' && typeof rows[0][k] !== 'object' && !String(rows[0][k]).startsWith('http')).slice(0, 5);
-    root.append(ui.card(name, ui.table({ columns: keys.map(k => ({ key: k, label: k })), rows,
-      actions: [{ label: 'Ayrıntı', onClick: r => ui.modal(String(r[keys[0]]), ...keys.map(k => ui.h('p', null, k + ': ' + r[k]))) }] })));
-  }
-});
-"""
-
-
 def _syntax_line(path: Path) -> str:
     """The browser only says "Unexpected token"; node also shows the line, which the model needs to fix it."""
     node = shutil.which("node")
@@ -230,11 +221,12 @@ def _error_line(path: Path, problems: list[str]) -> str:
 
 
 _ATTEMPT_S = 75  # one write and its browser check on the 8 GB card
+_SCREEN_S = 150  # without a deadline, a screen still gets only this long before the platform's own one stands in
 
 
 def time_for(spec: Spec, index: int, now: float) -> float:
     """Seconds screen `index` may take: what is left, shared between the screens still to be written."""
-    return float("inf") if not spec.deadline else (spec.deadline - now) / max(1, len(spec.screens) - index)
+    return _SCREEN_S if not spec.deadline else (spec.deadline - now) / max(1, len(spec.screens) - index)
 
 
 async def _write_screen(spec: Spec, ws_dir: Path, index: int, generate: Any, last: Any = None) -> list[str]:
@@ -273,9 +265,9 @@ async def _write_screen(spec: Spec, ws_dir: Path, index: int, generate: Any, las
             continue
         ask = f"{_screen_ask(spec, index, data, schema)}\n\nÖnceki denemen şöyle bitti:\n```js\n{code[:6000]}\n```\nTarayıcıda görülen sorunlar:\n- " + "\n- ".join(problems) + "\nSorunları gidererek ekranın tamamını yeniden yaz."
     if any(_is_broken(p) for p in best_problems):  # never hand over a blank or crashing screen
-        best = _FALLBACK.replace("__INDEX__", str(index))
+        best = await asyncio.to_thread(panel_templates.stand_in, ws_dir, index, spec.screens[index][0], spec.screens[index][1])
         reason = next(p for p in best_problems if _is_broken(p))
-        best_problems = [f"ekran yazılamadı, yerine yalnız veri tablosu kondu ({reason[:160]})"]
+        best_problems = [f"ekran model tarafından yazılamadı, yerine platformun hazır kayıt ekranı kondu: ekleme, silme, arama çalışır ama istediğin özel düzen yok ({reason[:120]})"]
     path.write_text(best, encoding="utf-8")
     return best_problems
 
@@ -321,6 +313,17 @@ def _workspace(spec: Spec, model: str) -> tuple[Path, dict[str, Any]]:
     return ws_dir, meta
 
 
+async def _build_screen(spec: Spec, ws_dir: Path, index: int, writers: tuple[Any, Any]) -> list[str]:
+    """One screen of a first build; what the user must be told about it."""
+    name, text = spec.screens[index]
+    if said := await asyncio.to_thread(panel_templates.filtered, ws_dir, index, name):
+        return [f"Not: {said}"]
+    if left := await _write_screen(spec, ws_dir, index, *writers):
+        return [f"Teslim durumu: \"{name}\" ekranında giderilemeyen sorun: {'; '.join(left)[:300]}"]
+    doubt = panel_templates.unchecked(name, text)
+    return [doubt] if doubt else []
+
+
 async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, Any]]:
     import workspace_builder as wb
 
@@ -345,14 +348,13 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     async def records(ask: str) -> str:
         return await wb._ollama_generate(model, load_prompt("panel_data_system.txt"), ask, num_predict=5000, temperature=0.3)
 
-    yield {"type": "status", "message": f"Örnek veri yazılıyor ({model})..."}
+    yield {"type": "status", "message": f"Örnek veri yazılıyor ({model}); {len(spec.screens)} sayfalık uygulama yaklaşık {1 + 2 * len(spec.screens)} dakika sürer..."}
     await _write_data(ws_dir, spec, records)
-    warnings: list[str] = []
+    asked = _screen_names(spec.request)
+    warnings: list[str] = [f"Eksik: en fazla {MAX_SCREENS} sayfa kuruyorum; şunlar kurulmadı: {', '.join(asked[MAX_SCREENS:])}."] if len(asked) > MAX_SCREENS else []
     for index, (name, _text) in enumerate(spec.screens):
-        yield {"type": "status", "message": f"Ekran {index + 1}/{len(spec.screens)} yazılıyor ve tarayıcıda deneniyor: {name}"}
-        left = await _write_screen(spec, ws_dir, index, generate, repair)
-        if left:
-            warnings.append(f"Teslim durumu: \"{name}\" ekranında giderilemeyen sorun: {'; '.join(left)[:300]}")
+        yield {"type": "status", "message": f"Ekran {index + 1}/{len(spec.screens)} yazılıyor ve tarayıcıda deneniyor: {name} (en çok yaklaşık {2 * (len(spec.screens) - index)} dk kaldı)"}
+        warnings += await _build_screen(spec, ws_dir, index, (generate, repair))
     if spec.deadline and warnings:
         warnings.append("Süre sınırı nedeniyle düzeltme turları kısaltıldı; eksikleri 'devam et' ya da sayfayı adıyla yazarak düzelttirebilirsin.")
     wb.create_snapshot(ws_dir, "İlk oluşturma")

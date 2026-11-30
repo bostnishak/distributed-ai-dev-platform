@@ -1,0 +1,204 @@
+// SQLite storage (data/app.db): one table per resource. Only rows that changed are written; values are always bound.
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+var (
+	database *sql.DB
+	schema   = storeSchema()
+	written  = map[string]map[string]string{} // table -> id -> the row as last written
+)
+
+func storeSchema() map[string]map[string]string {
+	text, err := os.ReadFile("resources.json")
+	if err != nil { // a payment service
+		return map[string]map[string]string{"payments": {"amount": "integer", "currency": "string", "status": "string", "refunded_amount": "integer", "idempotency_key": "string"}}
+	}
+	var list []struct {
+		Name   string            `json:"name"`
+		Fields map[string]string `json:"fields"`
+	}
+	if err := json.Unmarshal(text, &list); err != nil {
+		panic(err)
+	}
+	found := map[string]map[string]string{}
+	for _, item := range list {
+		found[item.Name] = item.Fields
+	}
+	return found
+}
+
+func quote(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
+
+func columns(table string) []string {
+	names := []string{}
+	for name := range schema[table] {
+		names = append(names, name)
+	}
+	return names
+}
+
+func must(_ sql.Result, err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func openStore() {
+	if database != nil {
+		return
+	}
+	folder := os.Getenv("DATA_DIR")
+	if folder == "" {
+		folder = "data"
+	}
+	os.MkdirAll(folder, 0o755)
+	opened, err := sql.Open("sqlite", filepath.Join(folder, "app.db"))
+	if err != nil {
+		panic(err)
+	}
+	database = opened
+	database.SetMaxOpenConns(1)
+	for table, fields := range schema {
+		parts := []string{`"id" TEXT PRIMARY KEY`}
+		for name, kind := range fields {
+			parts = append(parts, quote(name)+" "+map[string]string{"string": "TEXT", "integer": "INTEGER", "number": "REAL", "boolean": "INTEGER"}[kind])
+		}
+		must(database.Exec("CREATE TABLE IF NOT EXISTS " + quote(table) + " (" + strings.Join(parts, ", ") + ")"))
+	}
+}
+
+// storeLoad fills `into` with {table: [records]} (payments also get their idempotency "keys").
+func storeLoad(into any) {
+	openStore()
+	state := map[string]any{}
+	keys := map[string]string{}
+	for table := range schema {
+		names := columns(table)
+		quoted := []string{`"id"`}
+		for _, name := range names {
+			quoted = append(quoted, quote(name))
+		}
+		rows, err := database.Query("SELECT " + strings.Join(quoted, ", ") + " FROM " + quote(table) + " ORDER BY rowid")
+		if err != nil {
+			panic(err)
+		}
+		list := []map[string]any{}
+		written[table] = map[string]string{}
+		for rows.Next() {
+			values := make([]any, len(quoted))
+			targets := make([]any, len(quoted))
+			for i := range values {
+				targets[i] = &values[i]
+			}
+			if err := rows.Scan(targets...); err != nil {
+				panic(err)
+			}
+			record := map[string]any{"id": fmt.Sprint(values[0])}
+			for i, name := range names {
+				value := values[i+1]
+				if number, ok := value.(int64); ok && schema[table][name] == "boolean" {
+					value = number != 0
+				}
+				record[name] = value
+			}
+			text, _ := json.Marshal(record)
+			written[table][record["id"].(string)] = string(text)
+			if key, ok := record["idempotency_key"].(string); ok && table == "payments" {
+				keys[key] = record["id"].(string)
+				delete(record, "idempotency_key")
+			}
+			list = append(list, record)
+		}
+		rows.Close()
+		state[table] = list
+	}
+	if _, payments := schema["payments"]; payments {
+		state["keys"] = keys
+	}
+	text, err := json.Marshal(state)
+	if err == nil {
+		err = decodeStore(text, into)
+	}
+	if err != nil {
+		panic(err)
+	}
+}
+
+func decodeStore(text []byte, into any) error {
+	reader := json.NewDecoder(strings.NewReader(string(text)))
+	reader.UseNumber()
+	return reader.Decode(into)
+}
+
+// storeSave writes what differs from what the database holds, in one transaction.
+func storeSave(state any) {
+	openStore()
+	text, err := json.Marshal(state)
+	if err != nil {
+		panic(err)
+	}
+	var whole map[string]any
+	if err := decodeStore(text, &whole); err != nil {
+		panic(err)
+	}
+	keyOf := map[string]string{}
+	if keys, ok := whole["keys"].(map[string]any); ok {
+		for key, id := range keys {
+			keyOf[fmt.Sprint(id)] = key
+		}
+	}
+	transaction, err := database.Begin()
+	if err != nil {
+		panic(err)
+	}
+	defer transaction.Rollback()
+	fresh := map[string]map[string]string{}
+	for table := range schema {
+		fresh[table] = map[string]string{}
+		list, _ := whole[table].([]any)
+		for _, item := range list {
+			record := item.(map[string]any)
+			id := fmt.Sprint(record["id"])
+			if table == "payments" {
+				record["idempotency_key"] = keyOf[id]
+			}
+			row, _ := json.Marshal(record)
+			fresh[table][id] = string(row)
+			if written[table][id] == string(row) {
+				continue
+			}
+			names, marks, values := []string{`"id"`}, []string{"?"}, []any{id}
+			for _, name := range columns(table) {
+				value := record[name]
+				if number, ok := value.(json.Number); ok {
+					if whole, err := number.Int64(); err == nil {
+						value = whole
+					} else {
+						value, _ = number.Float64()
+					}
+				}
+				names, marks, values = append(names, quote(name)), append(marks, "?"), append(values, value)
+			}
+			must(transaction.Exec("INSERT OR REPLACE INTO "+quote(table)+" ("+strings.Join(names, ", ")+") VALUES ("+strings.Join(marks, ", ")+")", values...))
+		}
+		for id := range written[table] {
+			if _, kept := fresh[table][id]; !kept {
+				must(transaction.Exec("DELETE FROM "+quote(table)+` WHERE "id" = ?`, id))
+			}
+		}
+	}
+	if err := transaction.Commit(); err != nil {
+		panic(err)
+	}
+	written = fresh
+}

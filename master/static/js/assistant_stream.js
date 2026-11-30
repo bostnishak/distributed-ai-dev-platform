@@ -35,6 +35,7 @@ function createStreamPlaceholder(fileToSend, els, scrollToBottomIfPinned) {
   const startedAt = performance.now();
   let stageIdx = 0;
   let streaming = false;
+  let note = ''; // what the platform is doing while no text arrives
   const thinkTicker = startManagedInterval(() => {
     const sec = (performance.now() - startedAt) / 1000;
     const secStr = `${Math.floor(sec)} sn`;
@@ -46,7 +47,7 @@ function createStreamPlaceholder(fileToSend, els, scrollToBottomIfPinned) {
         setSanitizedHtml(thinkLabelEl, `${stages[stageIdx]}<span class="sp-think-dots"><i></i><i></i><i></i></span>`);
       }
     } else if (streamTextEl) {
-      streamTextEl.textContent = `Yanıt yazılıyor · ${secStr}`;
+      streamTextEl.textContent = `${note || 'Yanıt yazılıyor'} · ${secStr}`;
     }
   }, 250);
 
@@ -62,6 +63,7 @@ function createStreamPlaceholder(fileToSend, els, scrollToBottomIfPinned) {
     bubble,
     thinkTicker,
     isStreaming: () => streaming,
+    say: (text) => { note = text || ''; },
     setStreaming: (v) => { streaming = v; },
   };
 }
@@ -94,6 +96,7 @@ async function consumeAssistantStream(resp, ui, ctx) {
       let evt;
       try { evt = JSON.parse(line.slice(6)); } catch { continue; }
       if (evt.type === 'token') {
+        ui.say('');
         if (!ui.isStreaming()) {
           ui.setStreaming(true);
           res.ttftMs = Math.max(1, Math.round(performance.now() - reqStartMs));
@@ -110,6 +113,7 @@ async function consumeAssistantStream(resp, ui, ctx) {
         ui.bubble.textContent = 'Yanıt bozulmaya başladı (' + evt.reason + '), yeniden yazılıyor...';
       } else if (evt.type === 'status') {
         if (!ui.isStreaming() && evt.message) ui.bubble.textContent = evt.message;
+        else if (evt.message) ui.say(evt.message);
       } else if (evt.type === 'council') {
         res.councilTrace = evt.council;
       } else if (evt.type === 'workspace') {

@@ -111,3 +111,7 @@ def test_a_page_described_by_what_it_does_is_a_new_page():
 
 def test_the_words_that_describe_a_page_are_not_its_name():
     assert panel_revise.new_page_name("antrenör ekleme formu olan bir sayfa ekle", ["Üye Listesi"]) == "Antrenör Ekleme"
+
+
+def test_the_object_suffix_is_not_part_of_a_page_name():
+    assert panel_revise.new_page_name("antrenörlerin ders saatlerini gösteren bir sayfa ekle", ["Üye Listesi"]) == "Ders Saatleri"

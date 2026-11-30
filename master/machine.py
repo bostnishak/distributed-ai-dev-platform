@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -55,6 +57,41 @@ def open_docker() -> str:
     else:
         return "Docker Desktop bulunamadı. Kurmak için: https://www.docker.com/products/docker-desktop/"
     return "Docker Desktop açılıyor. Hazır olması yaklaşık bir dakika sürer; sonra `docker durumu` yazabilirsin."
+
+
+def ensure_docker(wait_s: int = 150) -> bool:
+    """Docker, opening Docker Desktop first when it is installed but closed."""
+    if project_run.docker_ready():
+        return True
+    if not _local() or (not _DOCKER_DESKTOP.is_file() and not shutil.which("systemctl")):
+        return False
+    open_docker()
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        time.sleep(3)
+        if project_run.docker_ready():
+            return True
+    return False
+
+
+def ensure_ollama(wait_s: int = 25) -> bool:
+    """Ollama, starting it first when it is installed on this computer but not answering."""
+    if ollama_models() is not None:
+        return True
+    if not _local() or not shutil.which("ollama"):
+        return False
+    open_ollama()
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        time.sleep(1)
+        if ollama_models() is not None:
+            return True
+    return False
+
+
+def _local() -> bool:
+    """Only this computer's own programs are started: not in CI, not when Ollama is on another machine."""
+    return not os.environ.get("CI") and urlsplit(config.OLLAMA_URL).hostname in ("127.0.0.1", "localhost", "::1")
 
 
 def open_ollama() -> str:

@@ -69,8 +69,9 @@ kısım bırakılır. Bunlar sahte veri değildir, ama "modelin her şeyi başta
 | Kamera / mikrofon kaydı | sayfa | yok | sentetik aygıtla çalıştı |
 | CSV derin analizi | tüm ölçümler ve grafikler | yalnız yorum (uydurma sayı varsa atılır) | gizlenen düşüş bulundu |
 
-Veritabanı: Python ve Node servisleri SQLite; Go, Java, Rust, C# servisleri `data/db.json` dosyası kullanır.
-PostgreSQL ve MySQL yalnız Python servisinde bağlıdır (gerçek sunucularda testler, yeniden başlatma ve salt okunur sorgu denendi).
+Veritabanı: altı dilin hepsi SQLite (`data/app.db`) kullanır; Go, Java, Rust ve C# için sürücüler bir kez internetten
+indirilip yerel bir derleme imajına konur (`prompts/sql_base_*.dockerfile`), sonraki derlemeler internetsizdir.
+PostgreSQL ve MySQL yalnız Python servisinde bağlıdır.
 
 ## Uçtan uca canlı senaryolar (30 Kasım)
 
@@ -89,14 +90,36 @@ PostgreSQL ve MySQL yalnız Python servisinde bağlıdır (gerçek sunucularda t
 Hâlâ denenmeyenler: gerçek bir uzak sunucuya dağıtım, ağdan (IP) başka bir cihazla erişim (aynı bilgisayardan ve ayrı bir kaptan denendi),
 gerçek kamera ve mikrofon.
 
+## Yanıltmamak ve takılmamak için
+| Durum | Davranış |
+|---|---|
+| "GitHub'a gönderdin mi?" gibi sorular | Modele sorulmaz; commit, depo ve çalışma durumu kayıtlardan okunup yazılır. Soru hiçbir komutu çalıştırmaz. |
+| Komut kalıbına uymayan istek | Model hangi komutun kastedildiğini tahmin eder; yalnız bakan komutlar çalışır, değiştirenler için yazılacak söz önerilir. |
+| Tek mesajda iki iş | `projeyi çalıştır ve github'a at` ikisini sırayla yapar. |
+| Sohbet modelinin "yaptım" demesi | Cevabın altına "hiçbir işlem yapmadım" notu eklenir. |
+| Kaynaksız bilgi cevabı | "Belleğimden, yanlış olabilir" notu eklenir; algoritma soruları web kaynağıyla yanıtlanmaya çalışılır. |
+| Akış diyagramında tek yollu soru | İkinci yol "İşlem sonlanır" diye tamamlanır ve bu söylenir. |
+| Docker ya da Ollama kapalı | Bu bilgisayarda kuruluysa platform kendisi açar. |
+| Uzun sessizlik | 20 saniyede bir "hâlâ çalışıyorum" yazılır; kurulumda kalan süre tahmini verilir. |
+| 3 dakikayı geçen komut | Arka planda sürer: `komut durumu`, `komutu durdur`. |
+| Ağa açma | 8 haneli erişim kodu ister (HTTPS yoktur). |
+| Sınırlar | En fazla 12 sayfa, 12 veri türü, 30 komut; aşılırsa söylenir, sessizce atılmaz ya da başka sayfa değiştirilmez. |
+
+### Web ekranları
+- "Geciken", "süresi dolmuş", "yaklaşan/bitecek", "N'den az/fazla" süzmeleri sayfa adında ya da yeni sayfa isteğinde geçerse
+  platform hesaplar ve kuralı sayfaya yazar. Alan belli değilse tahmin etmez.
+- Model bir ekranı 150 saniye içinde yazamazsa platformun hazır kayıt ekranı konur (ekle, sil, ara, grafik) ve bu söylenir.
+- Formlar uygun örnek değerlerle doldurulup gönderilerek denenir.
+
 ## Bilinen sınırlar
-- Çok ekranlı web uygulamalarında yerel model bazı ekranları yazamıyor; yerine veri tablosu konuyor.
-- Servislerde yalnız kanıtlanabilen değişiklikler yapılır (dil, ekran, rapor/işlev, kural); diğer istekler reddedilir.
-- Web panellerindeki kayıtlar modelin yazdığı **örnek veridir**.
-- Ödeme test modundadır; `tok_decline` dışındaki her belirteç başarılı sayılır.
-- Dosya işleme uygulamasında "örnek dosyada çalıştı" sonucun doğru olduğunu kanıtlamaz; renk kodu gibi ayrıntılar kötü çıkabiliyor.
-- Akış diyagramında küçük model kimi zaman iki yola ayrılmayan soru çiziyor; platform bunu uyarı olarak yazar, her zaman düzeltemez.
-- Sonradan eklenen sayfa hatasız açılsa da mantığı yanlış olabilir (denemede "geciken üyeler" süzgeci ters yazıldı).
-- Algoritma ve kuram sorularında model olgusal hata yapabiliyor (denemede bir kütüphanenin yöntemini yanlış adlandırdı).
+- Küçük yerel modelin yazdığı ekranlarda hesap ve süzme mantığı (yukarıdaki dört kalıp dışında) doğrulanamaz; not düşülür.
+- Bilgi cevaplarında kaynak olması doğruluğu garanti etmez; model kaynağı yanlış aktarabilir.
+- Tek ekran kartında tek model çalışır; aynı anda gelen istekler sırayla işlenir. Kurulum hâlâ dakikalar sürer (ölçülen: 4 ekranlı uygulama 8 dk).
+- Servislerde yalnız kanıtlanabilen değişiklikler yapılır; ödeme servisine Python/Node'da yeni hesap ve rapor eklenebilir, para akışı değiştirilemez.
+  Kanıt tek bir örneğe dayanır (ör. taksit 3 için kanıtlandı; 6 ve 9 elle denendi).
+- Terminalde yasaklı komut listesi yedek önlemdir; asıl güvence komutu görüp onaylamaktır.
+- Ağ erişim kodu şifresiz bağlantıda gider; yalnız güvenilen ağda kullanın.
+- Web panellerindeki kayıtlar modelin yazdığı örnek veridir.
 - Sınav yapısı her yıl değişebilir; resmi kılavuzdan doğrulanmalı. Puan (katsayılı) hesaplanmaz.
-- Kamera ve mikrofon önizleme çerçevesinde ve IP adresinden çalışmaz; `127.0.0.1` adresinden çalışır.
+- Kamera ve mikrofon önizleme çerçevesinde ve IP adresinden çalışmaz.
+- Hiç ölçülmeyenler: yük altında davranış, çok kullanıcı, büyük projeler, günlerce açık kalma, gerçek uzak sunucu, Mac.

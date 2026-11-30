@@ -42,10 +42,17 @@ def dockerfile(steps: dict[str, str]) -> str:
     if steps["kind"] == "static":
         return "FROM nginx:1.27-alpine\nCOPY . /usr/share/nginx/html\nEXPOSE 80\n"
     run = "pip install --no-cache-dir -r requirements.txt" if steps["kind"] == "fileapp" else steps["build"]
+    base = f'FROM {steps["image"]}\n'
+    if key := next((k for k in service_run.TOOLCHAINS if service_run.LANGUAGES[k].image == steps["image"]), ""):
+        base = service_run.toolchain_file(key)  # the same recipe, so the image builds on any computer
     if database := steps.get("database"):
         run = f"pip install --no-cache-dir '{service_database.SERVERS[database].driver}' && {run}"
     quoted = steps["start"].replace('"', '\\"')
-    return f'FROM {steps["image"]}\nWORKDIR /app\nCOPY . .\nRUN {run}\nENV PORT=8080 DATA_DIR=/data\nVOLUME ["/data"]\nEXPOSE 8080\nCMD ["sh", "-c", "{quoted}"]\n'
+    return f'{base}WORKDIR /app\nCOPY . .\nRUN {run}\nENV PORT=8080 DATA_DIR=/data\nVOLUME ["/data"]\nEXPOSE 8080\nCMD ["sh", "-c", "{quoted}"]\n'
+
+
+def write_dockerfile(ws_dir: Path, meta: dict) -> None:
+    (ws_dir / "Dockerfile").write_text(dockerfile(plan(ws_dir, meta)), encoding="utf-8")
 
 
 def compose(steps: dict[str, str]) -> str:
@@ -105,6 +112,9 @@ def _step(name: str, command: str, ok: bool, output: str = "") -> str:
 
 def run(ws_dir: Path, meta: dict) -> str:
     """The workflow's steps on this computer, each with its command and result."""
+    import machine
+
+    machine.ensure_docker()
     if not (ws_dir / ".github" / "workflows" / "ci.yml").is_file():
         write(ws_dir, meta)
     steps = plan(ws_dir, meta)

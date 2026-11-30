@@ -42,11 +42,17 @@ def _run(script: str, args: list[str], cwd: Path) -> list:
     return []
 
 
+def _shell_globals(ws_dir: Path) -> str:
+    """The names a multi-screen app's shell defines for its other files."""
+    shell = ws_dir / "js" / "ui.js"
+    return ', App: "readonly", Chart: "readonly"' if shell.is_file() and "window.App" in shell.read_text(encoding="utf-8", errors="replace") else ""
+
+
 def _eslint(ws_dir: Path, folder: Path, files: list[Path]) -> list[str]:
     modules = _tools().as_uri()
     config_file = folder / "eslint.config.mjs"
     config_file.write_text(f'import globals from "{modules}/globals/index.js";\nexport default [{{ files: ["**/*.js", "**/*.mjs"], languageOptions: {{ ecmaVersion: "latest", '
-                           f'globals: {{ ...globals.browser, ...globals.node }} }}, rules: {json.dumps(_ESLINT_RULES)} }}];\n', encoding="utf-8")
+                           f'globals: {{ ...globals.browser, ...globals.node{_shell_globals(ws_dir)} }} }}, rules: {json.dumps(_ESLINT_RULES)} }}];\n', encoding="utf-8")
     report = _run("eslint/bin/eslint.js", ["--no-config-lookup", "-c", str(config_file), "-f", "json", *[str(f) for f in files]], ws_dir)
     return [f"{Path(entry['filePath']).relative_to(ws_dir.resolve()).as_posix()}:{m.get('line', 0)} {m['message']}" for entry in report for m in entry.get("messages", []) if m.get("severity") == 2]
 

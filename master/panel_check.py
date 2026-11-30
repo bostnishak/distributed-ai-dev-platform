@@ -47,6 +47,15 @@ def _visit(ws_dir: Path, act: Any) -> list[str]:
         return []
 
 
+def records(ws_dir: Path) -> dict[str, Any]:
+    """{list name: first record} of App.data ({} when it cannot be read)."""
+    seen = _isolated(ws_dir, -3)
+    try:
+        return dict(json.loads(seen[0])) if seen else {}
+    except ValueError:
+        return {}
+
+
 def data(ws_dir: Path) -> list[str]:
     return _isolated(ws_dir, -1)
 
@@ -107,6 +116,8 @@ def _forms(page: Any, errors: list[str]) -> list[str]:
         if raised := errors[known:]:
             found.append(f"form gönderilince hata çıkıyor: {raised[0][:160]}")
             del errors[known:]
+        elif result["saves"] and not result["changed"] and result["refused"]:
+            found.append(f"form kaydetmiyor: örnek değerleri \"{result['refused'][:80]}\" diyerek reddetti; geçerli değerlerle kaydettiğinden emin ol")
         elif result["saves"] and not result["changed"]:
             found.append("form kaydetmiyor: alanlar doldurulup gönderildi, ne veri ne ekran değişti; gönderilen değerleri db'deki listeye ekle")
     return found
@@ -130,6 +141,7 @@ _LISTS = "() => Object.fromEntries(Object.entries(window.App.data).filter(([, v]
 _MIN_RECORDS = 8
 
 
+_FIRST = "() => Object.fromEntries(Object.entries(window.App.data).filter(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object').map(([k, v]) => [k, v[0]]))"
 _SCHEMA = """() => Object.entries(window.App.data).map(([key, v]) => {
   if (Array.isArray(v) && v.length && typeof v[0] === 'object') return `db.${key}: ${v.length} kayıt; alanlar: ${Object.keys(v[0]).join(', ')}; örnek: ${JSON.stringify(v[0]).slice(0, 200)}`;
   return `db.${key} = ${JSON.stringify(v).slice(0, 160)}`;
@@ -183,6 +195,8 @@ def _visible(ws_dir: Path, index: int) -> list[str]:
 def _inspect(ws_dir: Path, index: int, wanted: dict[str, int] | None = None) -> list[str]:
     if wanted and wanted.get("__look__"):
         return _visible(ws_dir, index)
+    if index == -3:
+        return _visit(ws_dir, lambda page, _errors: [json.dumps(page.evaluate(_FIRST))])
     if index == -2:
         return _visit(ws_dir, lambda page, _errors: page.evaluate(_SCHEMA).split("\n"))
     if index < 0:

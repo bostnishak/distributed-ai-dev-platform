@@ -1,0 +1,138 @@
+// SQLite storage (data/app.db): one table per resource. Only rows that changed are written; values are always bound.
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+
+public static class Store
+{
+    static readonly Dictionary<string, Dictionary<string, string>> Schema = ReadSchema();
+    static readonly Dictionary<string, Dictionary<string, string>> Written = new(); // table -> id -> the row as last written
+    static readonly SqliteConnection Database = Open();
+
+    static Dictionary<string, Dictionary<string, string>> ReadSchema()
+    {
+        if (!File.Exists("resources.json")) // a payment service
+            return new() { ["payments"] = new() { ["amount"] = "integer", ["currency"] = "string", ["status"] = "string", ["refunded_amount"] = "integer", ["idempotency_key"] = "string" } };
+        return JsonNode.Parse(File.ReadAllText("resources.json"))!.AsArray()
+            .ToDictionary(r => (string)r!["name"]!, r => r!["fields"]!.AsObject().ToDictionary(f => f.Key, f => (string)f.Value!));
+    }
+
+    static string Quote(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
+
+    static void Run(string sql, SqliteTransaction transaction = null, params object[] values)
+    {
+        using var command = Database.CreateCommand();
+        command.CommandText = sql;
+        command.Transaction = transaction;
+        for (var i = 0; i < values.Length; i++) command.Parameters.AddWithValue("$p" + i, values[i] ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    static SqliteConnection Open()
+    {
+        var folder = Environment.GetEnvironmentVariable("DATA_DIR") ?? "data";
+        Directory.CreateDirectory(folder);
+        var connection = new SqliteConnection("Data Source=" + Path.Combine(folder, "app.db"));
+        connection.Open();
+        var types = new Dictionary<string, string> { ["string"] = "TEXT", ["integer"] = "INTEGER", ["number"] = "REAL", ["boolean"] = "INTEGER" };
+        foreach (var (table, fields) in Schema)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"CREATE TABLE IF NOT EXISTS {Quote(table)} (\"id\" TEXT PRIMARY KEY, {string.Join(", ", fields.Select(f => Quote(f.Key) + " " + types[f.Value]))})";
+            command.ExecuteNonQuery();
+        }
+        return connection;
+    }
+
+    /// {table: [records]} (payments also get their idempotency "keys").
+    public static JsonObject Load()
+    {
+        var state = new JsonObject();
+        var keys = new JsonObject();
+        foreach (var (table, fields) in Schema)
+        {
+            var rows = new JsonArray();
+            Written[table] = new();
+            using var command = Database.CreateCommand();
+            command.CommandText = $"SELECT * FROM {Quote(table)} ORDER BY rowid";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var id = reader.GetString(reader.GetOrdinal("id"));
+                var record = new JsonObject { ["id"] = id };
+                foreach (var (field, kind) in fields)
+                {
+                    var at = reader.GetOrdinal(field);
+                    record[field] = reader.IsDBNull(at) ? null : kind switch
+                    {
+                        "integer" => JsonValue.Create(reader.GetInt64(at)),
+                        "number" => JsonValue.Create(reader.GetDouble(at)),
+                        "boolean" => JsonValue.Create(reader.GetInt64(at) != 0),
+                        _ => JsonValue.Create(reader.GetString(at)),
+                    };
+                }
+                Written[table][id] = record.ToJsonString();
+                if (table == "payments" && record["idempotency_key"] is JsonNode key)
+                {
+                    keys[(string)key!] = id;
+                    record.Remove("idempotency_key");
+                }
+                rows.Add(record);
+            }
+            state[table] = rows;
+        }
+        if (Schema.ContainsKey("payments")) state["keys"] = keys;
+        // parsed again so that values read back behave exactly like values read from a request
+        return JsonNode.Parse(state.ToJsonString())!.AsObject();
+    }
+
+    static object Value(JsonNode node)
+    {
+        if (node is null) return null;
+        var element = JsonSerializer.Deserialize<JsonElement>(node.ToJsonString());
+        return element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString(),
+            JsonValueKind.True => 1L,
+            JsonValueKind.False => 0L,
+            JsonValueKind.Number => element.TryGetInt64(out var whole) ? whole : element.GetDouble(),
+            _ => null,
+        };
+    }
+
+    /// Writes what differs from what the database holds, in one transaction.
+    public static void Save(JsonObject state)
+    {
+        var keyOf = new Dictionary<string, string>();
+        if (state["keys"] is JsonObject keys) foreach (var (key, id) in keys) keyOf[(string)id!] = key;
+        using var transaction = Database.BeginTransaction();
+        var fresh = new Dictionary<string, Dictionary<string, string>>();
+        foreach (var (table, fields) in Schema)
+        {
+            var now = new Dictionary<string, string>();
+            var before = Written.GetValueOrDefault(table) ?? new();
+            foreach (var item in state[table] as JsonArray ?? new JsonArray())
+            {
+                var record = item!.DeepClone().AsObject();
+                var id = (string)record["id"]!;
+                if (table == "payments") record["idempotency_key"] = keyOf.GetValueOrDefault(id);
+                var row = record.ToJsonString();
+                now[id] = row;
+                if (before.GetValueOrDefault(id) == row) continue;
+                var names = new List<string> { "\"id\"" };
+                var values = new List<object> { id };
+                foreach (var field in fields.Keys)
+                {
+                    names.Add(Quote(field));
+                    values.Add(Value(record[field]));
+                }
+                var marks = string.Join(", ", values.Select((_, i) => "$p" + i));
+                Run($"INSERT OR REPLACE INTO {Quote(table)} ({string.Join(", ", names)}) VALUES ({marks})", transaction, values.ToArray());
+            }
+            foreach (var id in before.Keys.Where(id => !now.ContainsKey(id))) Run($"DELETE FROM {Quote(table)} WHERE \"id\" = $p0", transaction, id);
+            fresh[table] = now;
+        }
+        transaction.Commit();
+        foreach (var (table, rows) in fresh) Written[table] = rows;
+    }
+}

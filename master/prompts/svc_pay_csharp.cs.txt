@@ -1,24 +1,17 @@
-// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+// Payment rules (TEST MODE). Payments are kept in SQLite (data/app.db, Store.cs); card numbers are never accepted or stored.
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-var folder = Environment.GetEnvironmentVariable("DATA_DIR") ?? "data";
-Directory.CreateDirectory(folder);
-var dataFile = Path.Combine(folder, "db.json");
-var state = File.Exists(dataFile) ? JsonNode.Parse(File.ReadAllText(dataFile))!.AsObject() : new JsonObject();
+var state = Store.Load();
 state["payments"] ??= new JsonArray();
 state["keys"] ??= new JsonObject();
 var payments = state["payments"]!.AsArray();
 var keys = state["keys"]!.AsObject();
 var gate = new object();
 
-void Save()
-{
-    File.WriteAllText(dataFile + ".tmp", state.ToJsonString());
-    File.Move(dataFile + ".tmp", dataFile, true);
-}
+void Save() => Store.Save(state);
 
 IResult Fail(int status, string message) => Results.Json(new { error = message }, statusCode: status);
 IResult Show(JsonNode node, int status = 200) => Results.Content(node.ToJsonString(), "application/json", null, status);

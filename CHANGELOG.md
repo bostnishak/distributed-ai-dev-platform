@@ -3,6 +3,21 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Zayıf noktalar (2026-11-30)
+
+### Eklendi
+- Go, Java, Rust ve C# servislerinde SQLite.
+- Ödeme servisine (Python/Node) sohbetten yeni hesap ve rapor.
+- Platformun hesapladığı tarih/miktar süzmeleri ve yazılamayan ekran için hazır kayıt ekranı.
+- "Yaptın mı?" sorularına kayıtlardan cevap; serbest söylenen komutu anlama; tek mesajda birden çok komut.
+- Docker/Ollama'yı kendisi açma, arka planda süren komut, ağ erişim kodu, ilerleme bildirimi.
+
+### Düzeltildi
+- Sohbet modelinin yapmadığı işi yapmış gibi anlatmasına karşı not; soru cümlesinin komut sayılması.
+- "koyuver" gibi sözcüklerin renk isteği sanılması.
+- 6 sayfadan sonra var olan sayfanın yeniden yazılması; fazla veri türü ve komutların sessizce atılması.
+- Eklenen işlev boş cevap verince bağlantının kopması.
+
 ## [Yayınlanmamış] - Sohbetten geliştirme (2026-11-30)
 
 ### Eklendi

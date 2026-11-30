@@ -1,0 +1,9 @@
+
+Bu servis bir ÖDEME servisidir (test modu). Ek kurallar:
+- Veri: db.all("payments") ve db.get("payments", id); alanlar id, amount (kuruş, tam sayı), currency, status ("authorized", "captured", "refunded"), refunded_amount.
+- Var olan ödeme alma, tahsil ve iade işlemlerini DEĞİŞTİREMEZSİN; yalnız yeni yol eklersin (hesap, plan, rapor). Gerçek bir ödeme sağlayıcısı çağırma.
+- new_fields KULLANMA. Yol "ops" ya da "reports" ile başlar.
+- check.setup kayıtları: {"resource": "payments", "record": {"amount": 1000, "currency": "TRY", "card_token": "tok_visa"}}
+- Sonuç tek bir ödemeye bağlıysa yola onun sırasını süslü parantezle yaz: {0} ilk setup ödemesinin kimliği olur. Örnek: "path": "/ops/installments/{0}/3" ve parts = ["ops", "installments", <kimlik>, "3"].
+- Para tam sayı kuruştur: taksit gibi bölmelerde kalan kuruşları ilk taksite ekle, toplam tutar korunmalı.
+- Kodu KISA yaz (döngü kullan, satırları tek tek tekrarlama); iki blok da mutlaka tamamlanmalı.

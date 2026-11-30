@@ -22,6 +22,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
+import chat_intent
 import code_verify
 import config
 import data_lab
@@ -381,7 +382,7 @@ async def chat_stream(
     reasoning_mode.mark(prompt)
     stream_meta = {**opts, "user_id": uid}
     resp = await _chat_stream_impl(prompt, file, history, stream_meta)
-    resp.body_iterator = with_queue_notice(code_verify.wrap(_tracked_stream(resp.body_iterator, prompt, uid, stream_meta["conversation_id"]), prompt))
+    resp.body_iterator = with_queue_notice(chat_intent.honest(code_verify.wrap(_tracked_stream(resp.body_iterator, prompt, uid, stream_meta["conversation_id"]), prompt), prompt))
     return resp
 
 

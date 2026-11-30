@@ -1,0 +1,53 @@
+App.screen(__INDEX__, (root, ui) => {
+  const cfg = __CONFIG__;
+  const db = ui.state;
+  const isList = v => Array.isArray(v) && v.length > 0 && typeof v[0] === 'object';
+  const key = Array.isArray(db[cfg.list]) ? cfg.list : (Object.entries(db).find(([, v]) => isList(v)) || [])[0];
+  if (!key) { root.append(ui.card(cfg.title, ui.h('p', null, 'Gösterilecek kayıt yok'))); return; }
+  const all = db[key];
+  const sample = all[0] || {};
+  const plain = v => v === null || typeof v !== 'object';
+  const fields = Object.keys(sample).filter(k => k !== 'id' && k !== 'simge' && plain(sample[k]));
+  const shown = [...new Set([...fields.slice(0, 5), ...(cfg.rule ? [cfg.rule.field] : [])])];
+  const label = k => (k.replace(/([a-zçğıöşü])([A-ZÇĞİÖŞÜ])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, c => c.toLocaleUpperCase('tr')));
+  const day = v => {
+    const local = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(String(v));
+    const d = local ? new Date(+local[3], local[2] - 1, +local[1]) : new Date(String(v).length === 10 ? `${v}T00:00:00` : v);
+    return v && !isNaN(d) ? d : null;
+  };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const keep = r => {
+    const rule = cfg.rule;
+    if (!rule) return true;
+    if (rule.op === 'lt') return Number(r[rule.field]) < rule.value;
+    if (rule.op === 'gt') return Number(r[rule.field]) > rule.value;
+    const d = day(r[rule.field]);
+    if (d === null) return false;
+    if (rule.op === 'past') return d < today;
+    return d >= today && d <= new Date(today.getTime() + rule.value * 86400000);
+  };
+  const rows = all.filter(keep);
+  const numbers = fields.filter(k => typeof sample[k] === 'number').slice(0, 2);
+  root.append(ui.row(
+    ui.stat(cfg.rule ? 'Kurala uyan' : 'Kayıt sayısı', rows.length),
+    cfg.rule ? ui.stat('Toplam kayıt', all.length) : null,
+    ...numbers.map(k => ui.stat(`Toplam ${label(k)}`, rows.reduce((sum, r) => sum + (Number(r[k]) || 0), 0)))));
+  if (cfg.rule) root.append(ui.card('Kural', ui.h('p', null, cfg.rule.says.replace('__FIELD__', label(cfg.rule.field)))));
+  const kind = fields.find(k => { const values = new Set(rows.map(r => r[k])); return typeof sample[k] === 'string' && values.size > 1 && values.size <= 8 && values.size < rows.length; });
+  if (kind) {
+    const names = [...new Set(rows.map(r => r[kind]))];
+    root.append(ui.card(`${label(kind)} dağılımı`, ui.chart('bar', names, [{ label: 'Kayıt', data: names.map(n => rows.filter(r => r[kind] === n).length) }], 200)));
+  }
+  if (!cfg.rule) {
+    const inputs = fields.filter(k => typeof sample[k] !== 'boolean').slice(0, 5).map(k => ({
+      name: k, label: label(k), type: typeof sample[k] === 'number' ? 'number' : /^\d{4}-\d{2}-\d{2}$/.test(sample[k]) ? 'date' : 'text' }));
+    root.append(ui.card('Yeni kayıt', ui.form(inputs, 'Ekle', values => { all.push({ id: Date.now(), ...values }); })));
+  }
+  root.append(ui.card(cfg.title, ui.table({
+    columns: shown.map(k => ({ key: k, label: label(k) })), rows,
+    actions: [
+      { label: 'Ayrıntı', onClick: r => ui.modal(String(r[shown[0]] ?? ''), ...fields.map(k => ui.h('p', null, `${label(k)}: ${r[k] ?? '—'}`))) },
+      { label: 'Sil', onClick: r => { db[key] = db[key].filter(x => x !== r); ui.save(); ui.refresh(); ui.toast('Silindi'); } },
+    ] })));
+});

@@ -18,6 +18,7 @@ from fastapi import Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
 import answer_sources
+import chat_intent
 import code_probe
 import config
 import context_pager
@@ -509,7 +510,7 @@ def build_llm_stream_inputs(
     constraints = chat_contracts.inspect_prompt_constraints(ctx["prompt"])
     research_sources, research_note = _build_research_context(ctx["prompt"], ctx["has_file"], ctx["is_prompt_conv"])
     volatile += [research_note, "\n".join(constraints.system_notes or []), reply_labels.now_context(), reply_labels.language_note(ctx["prompt"]),
-                 reasoning_mode.guidance(ctx["prompt"]), pacing.audience_note(ctx["prompt"])]
+                 reasoning_mode.guidance(ctx["prompt"]), pacing.audience_note(ctx["prompt"]), chat_intent.CANNOT_ACT]
 
     volatile.append(_append_history_messages(messages, ctx["history"], ctx["is_prompt_conv"], ctx["prompt"]))
     if not ctx["is_prompt_conv"]:

@@ -5,15 +5,20 @@ every other request is passed through, so the page and the service share one add
 """
 
 import asyncio
+import hmac
 import http.client
+import os
 import pathlib
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST, PORT, LISTEN = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 UI = pathlib.Path(sys.argv[4]) if len(sys.argv) > 4 else None
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
 PASS = ("content-type", "authorization", "idempotency-key", "x-signature", "accept")
+CODE = os.environ.get("ACCESS_CODE", "")  # set when the project is open to the local network
+ASK = b'<!doctype html><meta charset="utf-8"><title>Erisim kodu</title><form>Erisim kodu: <input name="kod" type="password" autofocus> <button>Gir</button></form>'
 
 
 async def pipe(reader, writer):
@@ -54,9 +59,28 @@ class WithInterface(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def allowed(self):
+        """The code comes once in the address (?kod=...), then in a cookie; scripts may send X-Access-Code."""
+        given = self.headers.get("X-Access-Code") or ""
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            given = value if name == "cm_kod" else given
+        return hmac.compare_digest(given.encode(), CODE.encode())
+
     def handle_any(self):
-        path = self.path.split("?")[0]
-        if self.command == "GET" and (path == "/" or path.startswith("/ui/")):
+        path, _, query = self.path.partition("?")
+        if CODE:
+            asked = dict(p.partition("=")[::2] for p in query.split("&")).get("kod")
+            if asked is not None and hmac.compare_digest(asked.encode(), CODE.encode()):
+                self.send_response(303)
+                self.send_header("Set-Cookie", f"cm_kod={CODE}; Path=/; HttpOnly; SameSite=Strict")
+                self.send_header("Location", path)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            if not self.allowed():
+                time.sleep(1)  # guessing is slow
+                return self.send(401, "text/html", ASK)
+        if UI is not None and self.command == "GET" and (path == "/" or path.startswith("/ui/")):
             name = "index.html" if path in ("/", "/ui/") else path[4:]
             target = UI / name
             if "/" in name or name.startswith(".") or target.suffix not in TYPES or not target.is_file():
@@ -81,7 +105,7 @@ class WithInterface(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_any
 
 
-if UI is None:
+if UI is None and not CODE:
     asyncio.run(forward())
 else:
     ThreadingHTTPServer(("0.0.0.0", LISTEN), WithInterface).serve_forever()

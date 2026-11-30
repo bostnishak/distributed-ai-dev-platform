@@ -41,8 +41,9 @@ def kind_of(ws_dir: Path, prompt: str) -> str:
         return "language"
     if _DESIGN_RE.search(prompt) and (service["kind"] == "payment" or not _FUNCTION_RE.search(prompt)):
         return "design"
-    if service["kind"] != "crud":
-        return "unsupported" if _CHANGE_RE.search(prompt) else ""
+    if service["kind"] != "crud":  # a payment service takes new read-and-compute functions in Python and Node.js
+        wanted = _FUNCTION_RE.search(prompt) or _CHANGE_RE.search(prompt)
+        return "" if not wanted else "function" if service["language"] in service_kit.RULE_LANGUAGES else "unsupported"
     if service_builder._RULE_RE.search(prompt) and service["language"] in service_kit.RULE_LANGUAGES:
         return "rule"
     if _FUNCTION_RE.search(prompt):
@@ -93,7 +94,7 @@ def _target_language(prompt: str, current: str) -> str:
 
 
 _WRITTEN = ("handler.py", "handler.js", "handler.go", "Handler.java", "main.rs", "sha.rs", "http.rs", "Program.cs", "app.csproj", "server.py", "server.js", "server.go", "Main.java",
-            "Json.java", "store.py", "store.js", "rules.py", "rules.js", "auth.py", "auth.js", "extra.py", "extra.js", "extra_checks.json", "refused.json")
+            "Json.java", "store.py", "store.js", "store.go", "Store.java", "store.rs", "Store.cs", "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "rules.py", "rules.js", "auth.py", "auth.js", "extra.py", "extra.js", "extra_checks.json", "refused.json")
 
 
 def _rebuild(ws_dir: Path, meta: dict, target: str) -> tuple[list[str], bool]:
@@ -132,7 +133,7 @@ async def _switch(ws_dir: Path, meta: dict, prompt: str) -> AsyncIterator[str]:
     if sign_in and not service_kit.supports_auth(target):
         notes.append(f"Dikkat: kullanıcı girişi {target} dilinde yok.")
     if target not in ("python", "node"):
-        notes.append(f"{target} sürümü SQL yerine `data/db.json` kullanır; ek işlev ve kural yalnız Python/Node'da eklenebilir.")
+        notes.append(f"{target} sürümü verileri SQLite (data/app.db) içinde saklar; ek işlev ve kural yalnız Python/Node'da eklenebilir.")
     yield f"**Servis artık {target} ile yazılı** — testler {tally}{' (hepsi geçti)' if passed else ''}.\n" + "".join(f"\n> {n}" for n in notes)
 
 
@@ -169,6 +170,15 @@ def _refresh_ui_fields(ws_dir: Path) -> None:
         screen.write_text((ws_dir / "resources.json").read_text(encoding="utf-8"), encoding="utf-8")
 
 
+def _open_for_functions(ws_dir: Path, language: str) -> None:
+    """A payment service built before functions could be added gets the current skeleton and its test (neither is ever hand-written)."""
+    suffix = "py" if language == "python" else "js"
+    if (ws_dir / f"extra.{suffix}").is_file():
+        return
+    service_kit.install(ws_dir, language, "payment")
+    (ws_dir / "test_api.py").write_text(service_builder.payment_contract().test, encoding="utf-8")
+
+
 async def _function(ws_dir: Path, meta: dict, prompt: str) -> AsyncIterator[str]:
     import workspace_builder as wb
 
@@ -182,8 +192,10 @@ async def _function(ws_dir: Path, meta: dict, prompt: str) -> AsyncIterator[str]
     model = await wb.pick_coder_model("qwen3.5:9b")
 
     async def generate(system: str, ask: str) -> str:
-        return await wb._ollama_generate(model, system, ask, num_predict=3500, temperature=0.2)
+        return await wb._ollama_generate(model, system, ask, num_predict=6000, temperature=0.2)
 
+    if meta["service"]["kind"] == "payment":
+        _open_for_functions(ws_dir, language.key)
     async for event in service_extend.add(ws_dir, language, prompt, generate):
         if event["type"] == "status":
             yield f"{event['message']}\n\n"

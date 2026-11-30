@@ -23,8 +23,13 @@ _LEFT_OVER = re.compile(r"Çalıştırmamı istiyorsan|komutlara çeviremedim|ç
 _NO_RE = re.compile(r"^\s*(?:hayır|vazgeç|iptal|çalıştırma)\s*[.!]?\s*$", re.IGNORECASE)
 
 
+_JOB_RE = re.compile(r"^\s*(?:komut(?:un)?\s+durumu|komutu\s+(?:durdur|iptal et|kes))\s*[.!?]?\s*$", re.IGNORECASE)
+
+
 def kind_of(prompt: str, key: str, last_answer: str = "") -> str:
     """"yes"/"no" to a waiting command, "nothing" when it is gone, "typed" or "asked" for new work, "" for anything else."""
+    if _JOB_RE.match(prompt):
+        return "job"
     if host_shell.waiting(key) and (_YES_RE.match(prompt) or _NO_RE.match(prompt)):
         return "yes" if _YES_RE.match(prompt) else "no"
     if (_YES_RE.match(prompt) or _NO_RE.match(prompt)) and _LEFT_OVER.search(last_answer):
@@ -55,7 +60,9 @@ async def _plan(prompt: str, cwd: Path) -> str:
 
 async def answer(kind: str, prompt: str, key: str, cwd: Path) -> AsyncIterator[str]:
     try:
-        if kind == "nothing":
+        if kind == "job":
+            yield await asyncio.to_thread(host_shell.job, key, stop="durumu" not in prompt.lower())
+        elif kind == "nothing":
             yield "Çalışmayı bekleyen bir komut yok; hiçbir şey çalıştırmadım. İsteğini yeniden yaz."
         elif kind in ("yes", "no"):
             yield await asyncio.to_thread(host_shell.answer, key, cwd, yes=kind == "yes")

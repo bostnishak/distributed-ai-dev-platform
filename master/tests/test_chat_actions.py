@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize(("said", "action"), [
     ("projeyi çalıştır", "run"), ("uygulamayı localde ayağa kaldır", "run"), ("localhost linki ver", "run"), ("ağa aç", "lan"),
-    ("telefondan açabileyim", "lan"), ("projeyi durdur", "stop"), ("logları göster", "logs"), ("github'a at", "publish"),
+    ("telefondan açabileyim", "lan"), ("şunu telefonumdan görebilir miyim bir link verir misin", "lan"), ("projeyi durdur", "stop"), ("logları göster", "logs"), ("github'a at", "publish"),
     ("bu projeyi githuba yükle", "publish"), ("commit ve push yap", "publish"), ("github deposu: https://github.com/ab/cd", "publish"),
     ("commit at", "commit"), ("github nasıl bağlanır", "guide"), ("otomatik gönder", "auto_on"), ("otomatik gönderimi kapat", "auto_off"),
     ("paket kur: opencv-python-headless", "package"), ("veritabanı ekle", "database"), ("veriler kalıcı olsun", "database"),

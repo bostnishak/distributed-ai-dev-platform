@@ -17,6 +17,8 @@ from typing import Any
 from fastapi.responses import StreamingResponse
 
 import arch_plan
+import chat_intent
+import chat_report
 import chat_shell
 import chat_stream
 import ci_flow
@@ -49,7 +51,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("package", r"(?:paket|kütüphane)\s+(?:kur|yükle|ekle)\w*\s*:?\s*[A-Za-z0-9_.\-\[\]]+\s*$"),
     ("database", r"(?:veri\s?tabanı\w*|veritabani\w*|database|sqlite|postgres\w*|mysql|\bsql)\s+(?:\S+\s+){0,2}?(?:ekle|bağla|kur|olsun|kullan|işle|kaydet|sakla|tut)\w*|veriler\s+(?:kalıcı|sunucuda|veritabanında)\s+\w+"),
     ("command", r"^\s*(?:terminal(?:de)?|komut)\s*:\s*\S|^\s*\$\s+\S"),
-    ("lan", r"ağa\s+aç\w*|ip\s+adres\w*\s*(?:ver|ile|le)\w*|(?:telefon\w*|aynı ağ\w*)\s*(?:dan|daki)?\s+(?:\S+\s+){0,2}?(?:aç|eriş|gir|bak)\w*"),
+    ("lan", r"telefon\w*[^.?!]{0,40}?(?:link|gör|aç|bak)\w*|ağa\s+aç\w*|ip\s+adres\w*\s*(?:ver|ile|le)\w*|(?:telefon\w*|aynı ağ\w*)\s*(?:dan|daki)?\s+(?:\S+\s+){0,2}?(?:aç|eriş|gir|bak)\w*"),
     ("stop", rf"{_OBJECT}\s+(?:durdur|kapat)\w*"),
     ("logs", r"(?:sunucu\s+)?(?:günlüğ\w*|günlük\w*|logları?|log kayıtlarını)\s+(?:göster|ver|getir)\w*"),
     ("run", rf"{_OBJECT}\s+(?:\S+\s+){{0,3}}?(?:çalıştır|ayağa kaldır|başlat|yayına al)\w*|\bayağa kaldır\w*|(?:localhost|local|yerel)\s*\S*\s+(?:\S+\s+){{0,3}}?(?:link|aç|çalıştır|ver)\w*|link\s+ver\w*"),
@@ -57,6 +59,9 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("open_ollama", r"ollama\w*(?:['\u2019]\w+)?\s+(?:aç|başlat)\w*"),
     ("status", r"(?:docker|ollama|sistem|bilgisayar)\w*\s+(?:durumu|açık mı|çalışıyor mu|bağlı mı|hazır mı)"),
 )
+# "gönderdin mi?", "sildi mi", "hazır mı": a question about what happened is not an order to do it
+_ASKS_IF_RE = re.compile(r"\b\w+(?:d[ıiuü]|t[ıiuü]|m[ıiuü]ş)(?:n|m|k|niz|nız)?\s+m[ıiuü](?:y[dm]\w*|s[ıiuü]n)?\b|\bm[ıiuü]\w*\s*\?\s*$|\b(?:neden|niye)\b")
+_LOOKS_ONLY = {"status", "logs", "db_status", "ci_status", "sql", "guide", "smoke", "run", "lan"}  # asking politely ("... verir misin?") is still asking for it
 _NEW_RE = re.compile(r"\b(?:yeni bir|bir \w+ (?:sitesi|uygulaması|servisi))\b|\boluştur\w*|hazırla\w*", re.IGNORECASE)
 _NEEDS_PROJECT = {"deploy", "ci_run", "ci_status", "ci_add", "smoke", "db_status", "sql", "create_repo", "publish", "commit", "package", "database", "command", "lan", "stop", "logs", "run", "auto_on", "auto_off"}
 _TOUCHES_MACHINE = _NEEDS_PROJECT | {"open_docker", "open_ollama", "status"}
@@ -75,8 +80,24 @@ def parse(prompt: str) -> str:
         if re.search(pattern, low):
             if action in ("run", "database") and _NEW_RE.search(low):  # "... sitesi oluştur, veritabanı olsun" builds something new
                 return ""
+            if action not in _LOOKS_ONLY and _ASKS_IF_RE.search(low):
+                return ""
             return action
     return ""
+
+
+_PARTS_RE = re.compile(r"\s*(?:[\n;]+|,?\s+(?:ve(?:\s+(?:sonra|ardından))?|sonra|ardından)\s+|\.\s+)\s*")
+
+
+def parse_all(prompt: str) -> list[str]:
+    """Every command of a message that is nothing but commands ("projeyi çalıştır ve github'a at"), else the one it matches."""
+    parts = [part for part in _PARTS_RE.split(prompt.strip()) if part]
+    if 2 <= len(parts) <= 5:
+        found = [parse(part) for part in parts]
+        if all(found) and len(set(found)) > 1:
+            return found
+    single = parse(prompt)
+    return [single] if single else []
 
 
 def _project(history: str) -> tuple[Path | None, dict[str, Any]]:
@@ -100,19 +121,22 @@ def _has_server_code(ws_dir: Path) -> bool:
     return entry is not None and entry.suffix == ".py" and bool(re.search(r"FastAPI|Flask", entry.read_text(encoding="utf-8", errors="replace")))
 
 
-_SHARED = "**Aynı ağdaki cihazlardan:** {url}\nDikkat: ağdaki herkes erişebilir ve giriş yoksa veriyi değiştirebilir. Windows güvenlik duvarı sorarsa yalnız özel ağa izin ver."
+_SHARED = "**Aynı ağdaki cihazlardan:** {url}\n**Erişim kodu: `{code}`** — kod olmadan sayfa açılmaz; yalnız güvendiğin kişiye ver. Bağlantı şifresizdir (HTTPS yok); Windows güvenlik duvarı sorarsa yalnız özel ağa izin ver."
 
 
 def _run(ws_dir: Path, meta: dict, *, lan: bool) -> str:
     if not meta.get("service") and not meta.get("web_database") and _has_server_code(ws_dir):
         url = project_server.start(ws_dir, lan=lan)
         address = project_run.lan_address() if lan else ""
-        shared = _SHARED.format(url=f"http://{address}:{url.rsplit(':', 1)[1]}") + "\n" if address else "Yerel ağ adresi bulunamadı (ağa bağlı değilsin).\n" if lan else ""
+        code = project_server.code_of(ws_dir.name)
+        url += f"/?kod={code}" if code else ""
+        shared = _SHARED.format(url=f"http://{address}:{url.split(':')[2]}", code=code) + "\n" if address else "Yerel ağ adresi bulunamadı (ağa bağlı değilsin).\n" if lan else ""
         return f"Proje çalışıyor: {url}\n{shared}Kapatmak için: `projeyi durdur`."
     info = project_run.start(ws_dir, meta, lan=lan)
-    lines = [f"**Proje çalışıyor:** {info['url']}"]
+    suffix = f"/?kod={info['code']}" if info.get("code") else ""
+    lines = [f"**Proje çalışıyor:** {info['url']}{suffix}"]
     if info["lan_url"]:
-        lines.append(_SHARED.format(url=info["lan_url"]))
+        lines.append(_SHARED.format(url=info["lan_url"] + suffix, code=info["code"]))
         lines.append("Kamera ve mikrofon IP adresinden açılmaz (tarayıcılar HTTPS ister); bu bilgisayardaki adresten çalışır.")
     elif lan:
         lines.append("Yerel ağ adresi bulunamadı (ağa bağlı değilsin).")
@@ -227,6 +251,47 @@ def perform(action: str, prompt: str, history: str) -> str:
     return _HANDLERS[action](ws_dir, meta, prompt)
 
 
+async def _answer_all(actions: list[str], prompt: str, history: str) -> AsyncIterator[str]:
+    parts = [part for part in _PARTS_RE.split(prompt.strip()) if part] if len(actions) > 1 else [prompt]
+    for number, (action, part) in enumerate(zip(actions, parts, strict=True)):
+        if number:
+            yield f"\n\n---\n**Sıradaki:** {part}\n\n"
+        async for piece in _answer(action, part, history):
+            yield piece
+
+
+async def _guess(prompt: str) -> AsyncIterator[str]:
+    """A wish no pattern recognised: run it only when it merely looks, otherwise say how to ask for it."""
+    yield "Ne istediğini anlamaya çalışıyorum...\n\n"
+    try:
+        action = await chat_intent.classify(prompt)
+    except chat_stream.FAILURES:
+        action = ""
+    yield chat_intent.not_understood(action)
+
+
+def _asks_what_happened(prompt: str) -> bool:
+    low = _low(prompt)
+    return len(low) <= 300 and bool(_ASKS_IF_RE.search(low)) and bool(re.search(r"gönder|github|commit|\bpush|dağıt|yayınla|yükle|\bsil|temizle|çalıştır|kaydet", low)) and not re.search(r"\bneden\b|\bniye\b|nasıl", low)
+
+
+async def _facts(history: str) -> AsyncIterator[str]:
+    ws_dir, meta = _project(history)
+    yield await asyncio.to_thread(chat_report.report, ws_dir, meta)
+
+
+def _guessable(prompt: str, history: str) -> bool:
+    import assistant_cad_cnc as cad
+    import panel_revise
+    import revise_chat
+
+    if not chat_intent.sounds_like_a_request(prompt) or cad.is_project_build_request(prompt, None) or _ASKS_IF_RE.search(_low(prompt)):
+        return False
+    if revise_chat.is_revision(prompt) or revise_chat._UI_RE.search(prompt) or panel_revise.new_palette(prompt, ("", "", "", "", "")):
+        return False  # a change to the code or its look, handled by the revision path
+    return _project(history)[0] is not None
+
+
 async def _answer(action: str, prompt: str, history: str) -> AsyncIterator[str]:
     if action == "deploy" and deploy_flow.target_of(prompt)[0]:
         yield "Sunucuya bağlanılıyor; proje gönderilip orada kuruluyor (ilk seferde birkaç dakika sürebilir)...\n\n"
@@ -295,12 +360,16 @@ def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | N
         return None
     if (terminal := _terminal(prompt, history)) is not None:
         return terminal
-    action = parse(prompt)
-    if not action:
-        return _plan_reply(prompt, history)
-    if action in _TOUCHES_MACHINE and not host_gate.OPERATOR.get():
+    actions = parse_all(prompt)
+    if not actions and _asks_what_happened(prompt):
+        return chat_stream.reply(_facts(history), "proje-komut", "proje")
+    if not actions:
+        if (planned := _plan_reply(prompt, history)) is not None:
+            return planned
+        return chat_stream.reply(_guess(prompt), "proje-komut", "proje") if _guessable(prompt, history) else None
+    if any(action in _TOUCHES_MACHINE for action in actions) and not host_gate.OPERATOR.get():
         return chat_stream.reply(_say(_OWNER_ONLY), "proje-komut", "proje")
-    return chat_stream.reply(_answer(action, prompt, history), "proje-komut", "proje")
+    return chat_stream.reply(_answer_all(actions, prompt, history), "proje-komut", "proje")
 
 
 async def _say(text: str) -> AsyncIterator[str]:

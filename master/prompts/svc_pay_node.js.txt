@@ -1,6 +1,7 @@
 // Payment rules (TEST MODE). Payments are stored by store.js; card numbers are never accepted or stored.
 const crypto = require("node:crypto");
 const Store = require("./store");
+const extra = require("./extra");
 
 const SECRET = process.env.WEBHOOK_SECRET || "test-secret";
 const CURRENCIES = ["TRY", "USD", "EUR"];
@@ -49,6 +50,9 @@ function read(parts) {
 }
 
 module.exports = function handle(method, parts, headers, raw) {
+  if (["ops", "reports", "search"].includes(parts[0])) { // functions added later live in extra.js
+    return extra(method, parts, headers, raw, db) || [404, { error: "bulunamadı" }];
+  }
   if (method === "GET") return read(parts);
   if (method !== "POST") return [405, { error: "yöntem desteklenmiyor" }];
   const [resource, id, action] = parts;

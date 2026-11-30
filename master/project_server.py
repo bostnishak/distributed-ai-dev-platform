@@ -33,6 +33,12 @@ class _Running:
 _running: dict[str, _Running] = {}
 
 
+def code_of(ws_id: str) -> str:
+    """The access code of a server opened to the network, "" otherwise."""
+    entry = _running.get(ws_id)
+    return entry.server.code if entry else ""
+
+
 def start(ws_dir: Path, *, lan: bool = False) -> str:
     """The URL of the project's server; OSError or ValueError says why it could not be opened."""
     ws_id = ws_dir.name

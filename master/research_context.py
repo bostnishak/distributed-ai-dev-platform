@@ -118,6 +118,15 @@ def _web_note(sources: list[dict[str, str]], research: bool = True) -> str:
     )
 
 
+_KNOWLEDGE_RE = re.compile(r"algoritma\w*|teorem\w*|kuram\w*|karmaşıklı\w*|veri yapı\w*|nasıl çalışır|arasındaki fark|farkı (?:nedir|ne)|big[- ]?o\b|protokol\w*", re.IGNORECASE)
+_MAKES_RE = re.compile(r"\byaz\b|\byap\b|oluştur|kodla|tasarla|çiz|\bekle\b|düzelt|projemde|bu kodda", re.IGNORECASE)
+
+
+def is_knowledge_question(prompt: str) -> bool:
+    """A question about how something is known to work, not a request to make something."""
+    return len(prompt) <= 300 and bool(_KNOWLEDGE_RE.search(prompt)) and not _MAKES_RE.search(prompt)
+
+
 def build(prompt: str, research: bool) -> tuple[list[dict[str, str]], str]:
     """(sources, system note) for this prompt, or ([], "") when no grounding applies."""
     if research:
@@ -126,7 +135,7 @@ def build(prompt: str, research: bool) -> tuple[list[dict[str, str]], str]:
             return sources, _web_note(sources)
         wiki_sources, wiki_note = wiki_ground.lookup(prompt, force=True)
         return wiki_sources, wiki_note or NO_SOURCE_NOTE
-    if (_HOWTO_RE.search(prompt) or _SUPER_RE.search(prompt)) and len(prompt) <= 300 and not _NOT_SUPER_RE.search(prompt) and not _ARITH_RE.search(prompt):
+    if (_HOWTO_RE.search(prompt) or _SUPER_RE.search(prompt) or is_knowledge_question(prompt)) and len(prompt) <= 300 and not _NOT_SUPER_RE.search(prompt) and not _ARITH_RE.search(prompt):
         how = page_facts.enrich(web_search(_query(prompt)), _query(prompt), top=3)
         if how:
             extra = (

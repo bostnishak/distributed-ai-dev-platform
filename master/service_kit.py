@@ -17,10 +17,10 @@ from prompt_loader import load_prompt
 _COMMON = {
     "python": {"server.py": "service_server_python.py.txt", "store.py": "svc_store_python.py.txt"},
     "node": {"server.js": "service_server_node.js.txt", "store.js": "svc_store_node.js.txt"},
-    "go": {"server.go": "service_server_go.go.txt"},
-    "java": {"Main.java": "service_server_java.java.txt", "Json.java": "service_json_java.java.txt"},
-    "rust": {"http.rs": "svc_http_rust.rs.txt"},
-    "csharp": {"app.csproj": "service_csproj.txt"},
+    "go": {"server.go": "service_server_go.go.txt", "store.go": "svc_db_go.go.txt"},
+    "java": {"Main.java": "service_server_java.java.txt", "Json.java": "service_json_java.java.txt", "Store.java": "svc_db_java.java.txt"},
+    "rust": {"http.rs": "svc_http_rust.rs.txt", "store.rs": "svc_db_rust.rs.txt", "Cargo.toml": "svc_cargo.toml"},
+    "csharp": {"app.csproj": "service_csproj.txt", "Store.cs": "svc_db_csharp.cs.txt"},
 }
 _CRUD = {
     "python": {"handler.py": "svc_crud_python.py.txt", "rules.py": "svc_rules_python.py.txt", "extra.py": "svc_extra_python.py.txt", "auth.py": "svc_noauth_python.py.txt"},
@@ -31,8 +31,8 @@ _CRUD = {
     "csharp": {"Program.cs": "svc_crud_csharp.cs.txt"},
 }
 _PAYMENT = {
-    "python": {"handler.py": "svc_pay_python.py.txt"},
-    "node": {"handler.js": "svc_pay_node.js.txt"},
+    "python": {"handler.py": "svc_pay_python.py.txt", "extra.py": "svc_extra_python.py.txt"},
+    "node": {"handler.js": "svc_pay_node.js.txt", "extra.js": "svc_extra_node.js.txt"},
     "go": {"handler.go": "svc_pay_go.go.txt"},
     "java": {"Handler.java": "svc_pay_java.java.txt"},
     "rust": {"main.rs": "svc_pay_rust.rs.txt", "sha.rs": "svc_sha_rust.rs.txt"},

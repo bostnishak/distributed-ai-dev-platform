@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -125,10 +125,19 @@ def extract_and_upsert_memories(text: str, user_id: str = "default") -> list[dic
     return extracted
 
 
+def _after(conn: sqlite3.Connection, key: tuple[str, str, str]) -> str:
+    """Now, and strictly later than the fact's previous value: a coarse clock must not give two values the same moment."""
+    moment = datetime.now(UTC)
+    row = conn.execute("SELECT updated_at FROM semantic_memories WHERE user_id = ? AND category = ? AND fact_key = ?", key).fetchone()
+    if row and row[0] >= moment.isoformat():
+        moment = datetime.fromisoformat(row[0]) + timedelta(microseconds=1)
+    return moment.isoformat()
+
+
 def upsert_semantic_fact(category: str, fact_key: str, fact_value: str, user_id: str = "default") -> dict[str, Any]:
     init_memory_db()
-    now = datetime.now(UTC).isoformat()
     with _connect() as conn:
+        now = _after(conn, (user_id, category, fact_key))
         conn.execute(
             """
             INSERT INTO semantic_memories (user_id, category, fact_key, fact_value, confidence, updated_at)

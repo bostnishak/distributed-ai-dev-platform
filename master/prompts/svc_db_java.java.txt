@@ -1,0 +1,149 @@
+// SQLite storage (data/app.db): one table per resource. Only rows that changed are written; values are always bound.
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public class Store {
+    private static final Map<String, Map<String, String>> SCHEMA = schema();
+    private static final Map<String, Map<String, String>> WRITTEN = new HashMap<>(); // table -> id -> the row as last written
+    private static final Connection DATABASE = open();
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Map<String, String>> schema() {
+        var found = new LinkedHashMap<String, Map<String, String>>();
+        try {
+            if (!Files.exists(Path.of("resources.json"))) { // a payment service
+                var fields = new LinkedHashMap<String, String>();
+                fields.put("amount", "integer");
+                fields.put("currency", "string");
+                fields.put("status", "string");
+                fields.put("refunded_amount", "integer");
+                fields.put("idempotency_key", "string");
+                found.put("payments", fields);
+                return found;
+            }
+            for (Object item : (List<Object>) Json.parse(Files.readString(Path.of("resources.json")))) {
+                var resource = (Map<String, Object>) item;
+                found.put((String) resource.get("name"), (Map<String, String>) resource.get("fields"));
+            }
+            return found;
+        } catch (IOException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static String quote(String name) {
+        return '"' + name.replace("\"", "\"\"") + '"';
+    }
+
+    private static Connection open() {
+        String folder = System.getenv("DATA_DIR");
+        Path path = Path.of(folder == null ? "data" : folder);
+        try {
+            Files.createDirectories(path);
+            Connection connection = DriverManager.getConnection("jdbc:sqlite:" + path.resolve("app.db"));
+            for (var table : SCHEMA.entrySet()) {
+                var columns = new ArrayList<String>(List.of("\"id\" TEXT PRIMARY KEY"));
+                table.getValue().forEach((name, kind) -> columns.add(quote(name) + " " + Map.of("string", "TEXT", "integer", "INTEGER", "number", "REAL", "boolean", "INTEGER").get(kind)));
+                try (var statement = connection.createStatement()) {
+                    statement.execute("CREATE TABLE IF NOT EXISTS " + quote(table.getKey()) + " (" + String.join(", ", columns) + ")");
+                }
+            }
+            return connection;
+        } catch (IOException | SQLException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    /** {table: [records]} (payments also get their idempotency "keys"). */
+    public static Map<String, Object> load() {
+        var state = new LinkedHashMap<String, Object>();
+        var keys = new LinkedHashMap<String, Object>();
+        try {
+            for (var table : SCHEMA.entrySet()) {
+                var rows = new ArrayList<Object>();
+                WRITTEN.put(table.getKey(), new HashMap<>());
+                try (var statement = DATABASE.createStatement(); var found = statement.executeQuery("SELECT * FROM " + quote(table.getKey()) + " ORDER BY rowid")) {
+                    while (found.next()) {
+                        var record = new LinkedHashMap<String, Object>();
+                        record.put("id", found.getString("id"));
+                        for (var field : table.getValue().entrySet()) {
+                            Object value = switch (field.getValue()) {
+                                case "integer" -> (Object) found.getLong(field.getKey());
+                                case "number" -> (Object) found.getDouble(field.getKey());
+                                case "boolean" -> (Object) (found.getInt(field.getKey()) != 0);
+                                default -> (Object) found.getString(field.getKey());
+                            };
+                            record.put(field.getKey(), value);
+                        }
+                        WRITTEN.get(table.getKey()).put((String) record.get("id"), Json.write(record));
+                        if (table.getKey().equals("payments") && record.get("idempotency_key") != null) keys.put((String) record.remove("idempotency_key"), record.get("id"));
+                        rows.add(record);
+                    }
+                }
+                state.put(table.getKey(), rows);
+            }
+        } catch (SQLException error) {
+            throw new IllegalStateException(error);
+        }
+        if (SCHEMA.containsKey("payments")) state.put("keys", keys);
+        return state;
+    }
+
+    /** Writes what differs from what the database holds, in one transaction. */
+    @SuppressWarnings("unchecked")
+    public static void save(Map<String, ?> state) throws IOException {
+        var keyOf = new HashMap<Object, Object>();
+        if (state.get("keys") instanceof Map<?, ?> keys) keys.forEach((key, id) -> keyOf.put(id, key));
+        try {
+            DATABASE.setAutoCommit(false);
+            var fresh = new HashMap<String, Map<String, String>>();
+            for (var table : SCHEMA.entrySet()) {
+                var name = table.getKey();
+                var now = new HashMap<String, String>();
+                var before = WRITTEN.getOrDefault(name, Map.of());
+                Object list = state.get(name);
+                for (Object item : list instanceof List<?> found ? found : List.of()) {
+                    var record = new LinkedHashMap<>((Map<String, Object>) item);
+                    var id = (String) record.get("id");
+                    if (name.equals("payments")) record.put("idempotency_key", keyOf.get(id));
+                    var row = Json.write(record);
+                    now.put(id, row);
+                    if (row.equals(before.get(id))) continue;
+                    var columns = new ArrayList<String>(List.of("\"id\""));
+                    var values = new ArrayList<Object>(List.of(id));
+                    for (String field : table.getValue().keySet()) {
+                        columns.add(quote(field));
+                        values.add(record.get(field));
+                    }
+                    var marks = String.join(", ", columns.stream().map(c -> "?").toList());
+                    try (var statement = DATABASE.prepareStatement("INSERT OR REPLACE INTO " + quote(name) + " (" + String.join(", ", columns) + ") VALUES (" + marks + ")")) {
+                        for (int i = 0; i < values.size(); i++) statement.setObject(i + 1, values.get(i));
+                        statement.executeUpdate();
+                    }
+                }
+                for (String id : before.keySet()) {
+                    if (now.containsKey(id)) continue;
+                    try (var statement = DATABASE.prepareStatement("DELETE FROM " + quote(name) + " WHERE \"id\" = ?")) {
+                        statement.setString(1, id);
+                        statement.executeUpdate();
+                    }
+                }
+                fresh.put(name, now);
+            }
+            DATABASE.commit();
+            DATABASE.setAutoCommit(true);
+            WRITTEN.putAll(fresh);
+        } catch (SQLException error) {
+            throw new IOException(error);
+        }
+    }
+}

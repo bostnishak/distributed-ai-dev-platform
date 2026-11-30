@@ -1,5 +1,6 @@
-// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+// Payment rules (TEST MODE). Payments are kept in SQLite (data/app.db); card numbers are never accepted or stored.
 mod http;
+mod store;
 mod sha;
 
 use http::{fail, new_id, Json, Request};
@@ -16,7 +17,7 @@ impl State {
     }
     fn persist(&self) {
         let payments = Json::List(self.payments.iter().cloned().map(Json::Map).collect());
-        http::save(&Json::object(vec![("payments", payments), ("keys", Json::Map(self.keys.clone()))]));
+        store::save(&Json::object(vec![("payments", payments), ("keys", Json::Map(self.keys.clone()))]));
     }
 }
 
@@ -122,7 +123,7 @@ fn handle(state: &mut State, request: &Request) -> (u16, Json) {
 
 fn main() {
     let mut state = State { payments: Vec::new(), keys: BTreeMap::new() };
-    if let Some(saved) = http::load() {
+    if let Some(saved) = store::load() {
         if let Some(Json::List(list)) = saved.get("payments") {
             state.payments = list.iter().filter_map(|p| match p { Json::Map(map) => Some(map.clone()), _ => None }).collect();
         }

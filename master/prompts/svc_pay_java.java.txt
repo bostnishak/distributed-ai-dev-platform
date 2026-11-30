@@ -1,9 +1,6 @@
-// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+// Payment rules (TEST MODE). Payments are kept in SQLite (data/app.db, Store.java); card numbers are never accepted or stored.
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -22,33 +19,15 @@ public class Handler {
         load();
     }
 
-    private static Path dataFile() {
-        String folder = System.getenv("DATA_DIR");
-        Path path = Path.of(folder == null ? "data" : folder);
-        try {
-            Files.createDirectories(path);
-        } catch (IOException error) {
-            throw new IllegalStateException(error);
-        }
-        return path.resolve("db.json");
-    }
-
     @SuppressWarnings("unchecked")
     private static void load() {
-        try {
-            if (!Files.exists(dataFile())) return;
-            var state = (Map<String, Object>) Json.parse(Files.readString(dataFile()));
-            PAYMENTS.addAll((List<Map<String, Object>>) state.get("payments"));
-            KEYS.putAll((Map<String, Object>) state.get("keys"));
-        } catch (IOException | IllegalArgumentException error) {
-            System.err.println("veri okunamadı: " + error.getMessage());
-        }
+        var state = Store.load();
+        PAYMENTS.addAll((List<Map<String, Object>>) state.get("payments"));
+        KEYS.putAll((Map<String, Object>) state.get("keys"));
     }
 
     private static void save() throws IOException {
-        Path temporary = Path.of(dataFile() + ".tmp");
-        Files.writeString(temporary, Json.write(Map.of("payments", PAYMENTS, "keys", KEYS)));
-        Files.move(temporary, dataFile(), StandardCopyOption.REPLACE_EXISTING);
+        Store.save(Map.of("payments", PAYMENTS, "keys", KEYS));
     }
 
     /** True when the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır. */

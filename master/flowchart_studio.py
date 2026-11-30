@@ -42,6 +42,38 @@ def broken_decisions(flow: dict[str, Any]) -> list[str]:
     return found
 
 
+def close_decisions(flow: dict[str, Any]) -> list[str]:
+    """Give every question left with one way out its other answer, ending the process there; the questions it did this to.
+
+    A guess about the user's process, so the caller must say which ones were completed by the platform.
+    """
+    completed = []
+    for step in list(flow["steps"]):
+        outs = [e for e in flow["edges"] if e["from"] == step["id"]]
+        if not step["label"].endswith("?") or len(outs) != 1:
+            continue
+        taken = outs[0]["label"].strip().casefold()
+        other = "Evet" if taken.startswith(("hay", "no")) else "Hayır"
+        if not taken:
+            outs[0]["label"] = "Evet"
+        end = f"{step['id']}_son"
+        flow["steps"].append({"id": end, "type": "end", "label": "İşlem sonlanır"})
+        flow["edges"].append({"from": step["id"], "to": end, "label": other})
+        step["type"] = "decision"
+        completed.append(f"\"{step['label']}\" ({other})")
+    return completed
+
+
+def warning(flow: dict[str, Any]) -> str:
+    """What the reader of the drawing must be told about it, or ""."""
+    if completed := flow.get("completed"):
+        return "Dikkat: şu soruların ikinci yolunu model çizmedi, platform \"İşlem sonlanır\" olarak tamamladı; doğrusu farklıysa yaz: " + "; ".join(completed[:3])
+    if unsure := broken_decisions(flow):
+        return "Dikkat: akış mantığı eksik olabilir; iki yola ayrılmayan sorular: " + "; ".join(unsure[:3])
+    clipped = clipped_labels(flow)
+    return "Kutuya sığmayan etiket: " + "; ".join(clipped[:3]) if clipped else ""
+
+
 def stuck_steps(flow: dict[str, Any]) -> list[str]:
     """Steps from which no end can be reached: the process would loop for ever there (checked over every path)."""
     finishing = {s["id"] for s in flow["steps"] if s["type"] == "end"}

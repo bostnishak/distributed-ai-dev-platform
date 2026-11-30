@@ -1,5 +1,6 @@
-// CRUD rules for the resources in resources.json. Records are kept in data/db.json and survive restarts.
+// CRUD rules for the resources in resources.json. Records are kept in SQLite (data/app.db) and survive restarts.
 mod http;
+mod store;
 
 use http::{fail, new_id, Json, Request};
 use std::collections::BTreeMap;
@@ -33,7 +34,7 @@ fn read(raw: &[u8], wanted: &BTreeMap<String, String>) -> Result<BTreeMap<String
 }
 
 fn persist(tables: &BTreeMap<String, Json>) {
-    http::save(&Json::Map(tables.clone()));
+    store::save(&Json::Map(tables.clone()));
 }
 
 fn handle(state: &mut State, request: &Request) -> (u16, Json) {
@@ -102,7 +103,7 @@ fn main() {
             fields.insert(name, found.iter().map(|(k, v)| (k.clone(), v.str().to_string())).collect());
         }
     }
-    let tables = match http::load() {
+    let tables = match store::load() {
         Some(Json::Map(found)) => found,
         _ => BTreeMap::new(),
     };

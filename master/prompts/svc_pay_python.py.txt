@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 
+import extra
 from store import Store
 
 SECRET = os.environ.get("WEBHOOK_SECRET", "test-secret").encode()
@@ -73,6 +74,8 @@ def _read(parts):
 
 
 def handle(method, parts, headers, raw):
+    if parts and parts[0] in ("ops", "reports", "search"):  # functions added later live in extra.py
+        return extra.handle(method, parts, headers, raw, db) or (404, {"error": "bulunamadı"})
     if method == "GET":
         return _read(parts)
     if method != "POST":

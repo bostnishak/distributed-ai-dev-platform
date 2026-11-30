@@ -20,6 +20,7 @@ import json_repair
 import panel_builder
 import panel_check
 import panel_mend
+import panel_templates
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
@@ -54,19 +55,28 @@ def is_complaint(prompt: str) -> bool:
     return len(prompt) <= 2000 and bool(_COMPLAINT_RE.search(low)) and not _ELSEWHERE_RE.search(low)
 
 
+# whole words only: "koyuver" is not "koyu", "açıkla" is not "açık", "moral" is not "mor"
+_DARK_RE = r"\bkoyu(?:\b|laştır\w*|ca\b)|\bkaranlık|\bdark\b"
+_LIGHT_RE = r"\baçık\s+(?:tema|renk|olsun|yap)|\baydınlık|\bbeyaz(?:\b|a\b)|\blight\b"
+
+
+def _color(word: str) -> str:
+    return rf"\b{word}(?:y?[ae]|y?[ıiuü]|l[ae]r\w*|ims[ıi]|ums[uü]|l[ıiuü]k)?\b"
+
+
 def new_palette(prompt: str, colors: tuple[str, ...]) -> tuple[str, ...] | None:
     """The palette after a request about colours or the theme; None when the message is not about them."""
     low = _low(prompt)
-    if not re.search(r"renk|tema|arka ?plan|koyu|açık|#[0-9a-f]{6}|" + "|".join(_COLOR_WORDS), low):
+    if not re.search(rf"\brenk|\brengi|\btema|arka ?plan|#[0-9a-f]{{6}}|{_DARK_RE}|{_LIGHT_RE}|" + "|".join(_color(word) for word in _COLOR_WORDS), low):
         return None
     bg, card, main, accent, extra = colors
-    if re.search(r"koyu|karanlık|dark", low):
+    if re.search(_DARK_RE, low):
         bg, card = _DARK
         extra = "#f8fafc"
-    elif re.search(r"açık (?:tema|renk|olsun|yap)|aydınlık|beyaz|light", low):
+    elif re.search(_LIGHT_RE, low):
         bg, card = _LIGHT
         extra = "#0f172a"
-    named = re.findall(r"#[0-9a-f]{6}", low) or [code for word, code in _COLOR_WORDS.items() if re.search(rf"\b{word}", low)]
+    named = re.findall(r"#[0-9a-f]{6}", low) or [code for word, code in _COLOR_WORDS.items() if re.search(_color(word), low)]
     if named:
         main, accent = named[0], named[1] if len(named) > 1 else accent
     changed = (bg, card, main, accent, extra)
@@ -83,6 +93,8 @@ def new_page_name(prompt: str, existing: list[str]) -> str:
         words.pop()
     if does and words and words[-1].endswith(("leri", "ları")):  # "üyeleri listeleyen": the object's suffix is not part of the name
         words[-1] = words[-1][:-1]
+    elif does and words and words[-1].endswith(("ini", "ını", "unu", "ünü")):  # "ders saatlerini gösteren" -> "Ders Saatleri"
+        words[-1] = words[-1][:-2]
     name = " ".join(words[-2:]).title()
     return "" if not name or any(_low(name) in _low(e) or _low(e) in _low(name) for e in existing) else name
 
@@ -165,6 +177,50 @@ def _add_page(ws_dir: Path, spec: panel_builder.Spec, name: str, prompt: str) ->
     return bigger
 
 
+def _recolour(spec: panel_builder.Spec, ws_dir: Path, meta: dict[str, Any], palette: tuple[str, ...]) -> panel_builder.Spec:
+    spec = replace(spec, colors=palette)
+    (ws_dir / "css" / "styles.css").write_text(panel_builder.styles(spec), encoding="utf-8")
+    meta["colors"] = list(palette)
+    return spec
+
+
+async def _new_page(spec: panel_builder.Spec, ws_dir: Path, name: str, prompt: str, generate: Any) -> list[str]:
+    spec = _add_page(ws_dir, spec, name, prompt)
+    last = len(spec.screens) - 1
+    if said := await asyncio.to_thread(panel_templates.filtered, ws_dir, last, name, prompt):
+        lines = [said]
+    elif left := await panel_builder._write_screen(spec, ws_dir, last, generate):
+        lines = [f"\"{name}\" sayfası eklendi (kalan sorun: {left[0][:200]})"]
+    else:
+        lines = [f"\"{name}\" sayfası eklendi ve tarayıcıda sorunsuz açıldı", *filter(None, [panel_templates.unchecked(name, prompt)])]
+    _save(ws_dir, spec, "", [])
+    return lines
+
+
+async def _change_page(spec: panel_builder.Spec, ws_dir: Path, index: int, prompt: str, generate: Any) -> tuple[bool, str]:
+    name = spec.screens[index][0]
+    if said := await asyncio.to_thread(panel_templates.filtered, ws_dir, index, name):
+        return True, said
+    ok, said = await change_screen(spec, ws_dir, index, prompt, generate)
+    doubt = panel_templates.unchecked(name, prompt) if ok else ""
+    return ok, f"{said}. {doubt}" if doubt else said
+
+
+def _only_colours(prompt: str, palette: tuple[str, ...] | None) -> bool:
+    """A request about the look alone changes no page."""
+    return bool(palette) and not re.search(r"grafik|tablo|düğme|buton|form|liste|kart|sayfa|çalışm|yok|eksik|ekle", _low(prompt))
+
+
+def _record(ws_dir: Path, meta: dict[str, Any], prompt: str, applied: bool) -> None:
+    import workspace_builder as wb
+
+    meta["updated_at"] = datetime.now(UTC).isoformat()
+    if applied:
+        wb.create_snapshot(ws_dir, f"Değişiklik: {prompt[:60]}")
+        meta["versions"] = wb.list_snapshots(ws_dir)
+    wb.save_workspace_meta(ws_dir, meta)
+
+
 async def stream(ws_id: str, prompt: str) -> AsyncIterator[dict[str, Any]]:
     """{"type": "status"|"done", ...} events of one change request."""
     import workspace_builder as wb
@@ -187,38 +243,29 @@ async def stream(ws_id: str, prompt: str) -> AsyncIterator[dict[str, Any]]:
         return await wb._ollama_generate(model, instruction, ask, num_predict=200, temperature=0.0)
 
     lines: list[str] = []
-    applied = False
     palette = new_palette(prompt, spec.colors)
     if palette:
-        spec = replace(spec, colors=palette)
-        (ws_dir / "css" / "styles.css").write_text(panel_builder.styles(spec), encoding="utf-8")
-        meta["colors"] = list(palette)
-        applied = True
+        spec = _recolour(spec, ws_dir, meta, palette)
         lines.append(f"Renkler değiştirildi: arka plan {palette[0]}, ana renk {palette[2]}")
-    added = new_page_name(prompt, [name for name, _ in spec.screens]) if len(spec.screens) < 6 else ""
-    if added:
-        spec = _add_page(ws_dir, spec, added, prompt)
-        yield {"type": "status", "message": f"\"{added}\" sayfası yazılıyor..."}
-        left = await panel_builder._write_screen(spec, ws_dir, len(spec.screens) - 1, generate)
+    added = new_page_name(prompt, [name for name, _ in spec.screens])
+    only_colors = _only_colours(prompt, palette)
+    applied = bool(palette)
+    if added and len(spec.screens) >= panel_builder.MAX_SCREENS:  # said, never turned into a rewrite of another page
+        lines.append(f"\"{added}\" sayfasını eklemedim: uygulamada zaten {len(spec.screens)} sayfa var ve en fazla {panel_builder.MAX_SCREENS} sayfa kurabiliyorum. Var olan hiçbir sayfaya dokunmadım.")
+    elif added:
+        yield {"type": "status", "message": f"\"{added}\" sayfası yazılıyor (en çok yaklaşık 3 dk)..."}
+        lines += await _new_page(spec, ws_dir, added, prompt, generate)
         applied = True
-        lines.append(f"\"{added}\" sayfası eklendi" + (f" (kalan sorun: {left[0][:160]})" if left else " ve tarayıcıda sorunsuz açıldı"))
-        _save(ws_dir, spec, "", [])
-    only_colors = palette and not re.search(r"grafik|tablo|düğme|buton|form|liste|kart|sayfa|çalışm|yok|eksik|ekle", _low(prompt))
-    if not added and not only_colors:
-        chosen = await targets(spec, prompt, choose)
+    elif not only_colors:
         done: list[int] = []
-        for index in chosen:
+        for index in await targets(spec, prompt, choose):
             yield {"type": "status", "message": f"\"{spec.screens[index][0]}\" sayfası isteğine göre yeniden yazılıyor ve tarayıcıda deneniyor..."}
-            ok, said = await change_screen(spec, ws_dir, index, prompt, generate)
+            ok, said = await _change_page(spec, ws_dir, index, prompt, generate)
             lines.append(said)
             if ok:
                 applied = True
                 done.append(index)
         _save(ws_dir, spec, prompt, done)
-    meta["updated_at"] = datetime.now(UTC).isoformat()
-    if applied:
-        wb.create_snapshot(ws_dir, f"Değişiklik: {prompt[:60]}")
-        meta["versions"] = wb.list_snapshots(ws_dir)
-    wb.save_workspace_meta(ws_dir, meta)
+    _record(ws_dir, meta, prompt, applied)
     _log.info("panel değişikliği: %s", json.dumps(lines, ensure_ascii=False))
     yield {"type": "done", "applied": applied, "lines": lines, "workspace": meta, "tree": wb.build_file_tree(ws_dir)}

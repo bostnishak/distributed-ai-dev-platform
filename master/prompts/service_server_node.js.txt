@@ -17,6 +17,7 @@ http.createServer((request, response) => {
         console.log(error.stack);
         [status, body] = [500, { error: "internal error" }];
       }
+      if (!Number.isInteger(status)) [status, body] = [400, { error: "bu istek karşılanamadı; değerleri kontrol et" }];
       const data = JSON.stringify(body === undefined ? {} : body);
       response.writeHead(status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) });
       response.end(data);

@@ -1,0 +1,149 @@
+// SQLite storage (data/app.db): one table per resource. Only rows that changed are written; values are always bound.
+use crate::http::Json;
+use rusqlite::{params_from_iter, types::Value, Connection};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+type Schema = BTreeMap<String, BTreeMap<String, String>>;
+
+struct Opened {
+    database: Connection,
+    schema: Schema,
+    written: BTreeMap<String, BTreeMap<String, String>>, // table -> id -> the row as last written
+}
+
+static OPENED: Mutex<Option<Opened>> = Mutex::new(None);
+
+fn schema() -> Schema {
+    let mut found = Schema::new();
+    let Ok(text) = std::fs::read_to_string("resources.json") else {
+        // a payment service
+        let fields = [("amount", "integer"), ("currency", "string"), ("status", "string"), ("refunded_amount", "integer"), ("idempotency_key", "string")];
+        found.insert("payments".to_string(), fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        return found;
+    };
+    let Some(Json::List(list)) = Json::parse(&text) else { panic!("resources.json okunamadı") };
+    for resource in list {
+        let name = resource.get("name").map(Json::str).unwrap_or_default().to_string();
+        if let Some(Json::Map(fields)) = resource.get("fields") {
+            found.insert(name, fields.iter().map(|(k, v)| (k.clone(), v.str().to_string())).collect());
+        }
+    }
+    found
+}
+
+fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+fn open() -> Opened {
+    let folder = std::env::var("DATA_DIR").unwrap_or_else(|_| "data".to_string());
+    std::fs::create_dir_all(&folder).expect("veri klasörü");
+    let database = Connection::open(std::path::Path::new(&folder).join("app.db")).expect("veritabanı açılamadı");
+    let schema = schema();
+    for (table, fields) in &schema {
+        let columns: Vec<String> = fields
+            .iter()
+            .map(|(name, kind)| format!("{} {}", quote(name), match kind.as_str() { "string" => "TEXT", "number" => "REAL", _ => "INTEGER" }))
+            .collect();
+        database.execute(&format!("CREATE TABLE IF NOT EXISTS {} (\"id\" TEXT PRIMARY KEY, {})", quote(table), columns.join(", ")), []).expect("tablo");
+    }
+    Opened { database, schema, written: BTreeMap::new() }
+}
+
+/// {table: [records]} (payments also get their idempotency "keys"); None while the database is empty.
+pub fn load() -> Option<Json> {
+    let mut guard = OPENED.lock().expect("depo kilidi");
+    let opened = guard.get_or_insert_with(open);
+    let mut state = BTreeMap::new();
+    let mut keys = BTreeMap::new();
+    for (table, fields) in opened.schema.clone() {
+        let names: Vec<&String> = fields.keys().collect();
+        let columns: Vec<String> = std::iter::once("\"id\"".to_string()).chain(names.iter().map(|n| quote(n))).collect();
+        let mut statement = opened.database.prepare(&format!("SELECT {} FROM {} ORDER BY rowid", columns.join(", "), quote(&table))).expect("sorgu");
+        let mut found = statement.query([]).expect("sorgu");
+        let mut rows = Vec::new();
+        let mut written = BTreeMap::new();
+        while let Some(row) = found.next().expect("satır") {
+            let id: String = row.get(0).expect("id");
+            let mut record = BTreeMap::new();
+            record.insert("id".to_string(), Json::Str(id.clone()));
+            for (at, name) in names.iter().enumerate() {
+                let value = match row.get::<_, Value>(at + 1).expect("değer") {
+                    Value::Integer(number) if fields[*name] == "boolean" => Json::Bool(number != 0),
+                    Value::Integer(number) if fields[*name] == "number" => Json::Num(number as f64),
+                    Value::Integer(number) => Json::Int(number),
+                    Value::Real(number) => Json::Num(number),
+                    Value::Text(text) => Json::Str(text),
+                    _ => Json::Null,
+                };
+                record.insert((*name).clone(), value);
+            }
+            written.insert(id.clone(), Json::Map(record.clone()).write());
+            if table == "payments" {
+                if let Some(Json::Str(key)) = record.remove("idempotency_key") {
+                    keys.insert(key, Json::Str(id));
+                }
+            }
+            rows.push(Json::Map(record));
+        }
+        opened.written.insert(table.clone(), written);
+        state.insert(table, Json::List(rows));
+    }
+    if opened.schema.contains_key("payments") {
+        state.insert("keys".to_string(), Json::Map(keys));
+    }
+    Some(Json::Map(state))
+}
+
+fn bound(value: Option<&Json>) -> Value {
+    match value {
+        Some(Json::Str(text)) => Value::Text(text.clone()),
+        Some(Json::Int(number)) => Value::Integer(*number),
+        Some(Json::Num(number)) => Value::Real(*number),
+        Some(Json::Bool(flag)) => Value::Integer(i64::from(*flag)),
+        _ => Value::Null,
+    }
+}
+
+/// Writes what differs from what the database holds, in one transaction.
+pub fn save(state: &Json) {
+    let mut guard = OPENED.lock().expect("depo kilidi");
+    let opened = guard.get_or_insert_with(open);
+    let mut key_of = BTreeMap::new();
+    if let Some(Json::Map(keys)) = state.get("keys") {
+        for (key, id) in keys {
+            key_of.insert(id.str().to_string(), key.clone());
+        }
+    }
+    let transaction = opened.database.unchecked_transaction().expect("işlem");
+    for (table, fields) in &opened.schema {
+        let before = opened.written.remove(table).unwrap_or_default();
+        let mut now = BTreeMap::new();
+        let list = match state.get(table) {
+            Some(Json::List(rows)) => rows.clone(),
+            _ => Vec::new(),
+        };
+        for item in list {
+            let Json::Map(mut record) = item else { continue };
+            let id = record.get("id").map(Json::str).unwrap_or_default().to_string();
+            if table == "payments" {
+                record.insert("idempotency_key".to_string(), key_of.get(&id).map(|k| Json::Str(k.clone())).unwrap_or(Json::Null));
+            }
+            let row = Json::Map(record.clone()).write();
+            now.insert(id.clone(), row.clone());
+            if before.get(&id) == Some(&row) {
+                continue;
+            }
+            let columns: Vec<String> = std::iter::once("\"id\"".to_string()).chain(fields.keys().map(|n| quote(n))).collect();
+            let values: Vec<Value> = std::iter::once(Value::Text(id)).chain(fields.keys().map(|n| bound(record.get(n)))).collect();
+            let marks = vec!["?"; values.len()].join(", ");
+            transaction.execute(&format!("INSERT OR REPLACE INTO {} ({}) VALUES ({})", quote(table), columns.join(", "), marks), params_from_iter(values)).expect("yazma");
+        }
+        for id in before.keys().filter(|id| !now.contains_key(*id)) {
+            transaction.execute(&format!("DELETE FROM {} WHERE \"id\" = ?", quote(table)), [id]).expect("silme");
+        }
+        opened.written.insert(table.clone(), now);
+    }
+    transaction.commit().expect("işlem kapanışı");
+}

@@ -1,21 +1,14 @@
-// CRUD rules for the resources in resources.json. Records are kept in data/db.json and survive restarts.
+// CRUD rules for the resources in resources.json. Records are kept in SQLite (data/app.db, Store.cs).
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-var folder = Environment.GetEnvironmentVariable("DATA_DIR") ?? "data";
-Directory.CreateDirectory(folder);
-var dataFile = Path.Combine(folder, "db.json");
 var fields = JsonNode.Parse(File.ReadAllText("resources.json"))!.AsArray()
     .ToDictionary(r => (string)r!["name"]!, r => r!["fields"]!.AsObject().ToDictionary(f => f.Key, f => (string)f.Value!));
-var tables = File.Exists(dataFile) ? JsonNode.Parse(File.ReadAllText(dataFile))!.AsObject() : new JsonObject();
+var tables = Store.Load();
 foreach (var name in fields.Keys) if (tables[name] is null) tables[name] = new JsonArray();
 var gate = new object();
 
-void Save()
-{
-    File.WriteAllText(dataFile + ".tmp", tables.ToJsonString());
-    File.Move(dataFile + ".tmp", dataFile, true);
-}
+void Save() => Store.Save(tables);
 
 IResult Fail(int status, string message) => Results.Json(new { error = message }, statusCode: status);
 

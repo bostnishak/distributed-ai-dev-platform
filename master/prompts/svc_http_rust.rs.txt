@@ -200,24 +200,6 @@ pub fn new_id() -> String {
     raw.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-fn data_file() -> std::path::PathBuf {
-    let folder = std::env::var("DATA_DIR").unwrap_or_else(|_| "data".to_string());
-    std::fs::create_dir_all(&folder).ok();
-    std::path::Path::new(&folder).join("db.json")
-}
-
-pub fn load() -> Option<Json> {
-    Json::parse(&std::fs::read_to_string(data_file()).ok()?)
-}
-
-pub fn save(state: &Json) {
-    let target = data_file();
-    let temporary = target.with_extension("tmp");
-    if std::fs::write(&temporary, state.write()).is_ok() {
-        std::fs::rename(&temporary, &target).ok();
-    }
-}
-
 pub struct Request {
     pub method: String,
     pub parts: Vec<String>,

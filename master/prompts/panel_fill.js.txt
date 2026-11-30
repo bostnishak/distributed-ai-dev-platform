@@ -1,8 +1,12 @@
 (form) => {
   const sample = { number: '3', date: '2026-01-15', email: 'deneme@ornek.com', tel: '05550000000', time: '10:00', month: '2026-01', range: '3', url: 'https://ornek.com' };
+  const named = [[/tc|kimlik/, '12345678901'], [/tel|phone|gsm/, '05321234567'], [/mail|posta/, 'deneme@ornek.com'], [/yas|yaş|age/, '30'],
+    [/tarih|date/, '2026-01-15'], [/ucret|ücret|fiyat|tutar|miktar|adet|stok|sayi|sayı/, '3']];
   for (const field of form.querySelectorAll('input, textarea')) {
+    const hint = `${field.name} ${field.placeholder}`.toLocaleLowerCase('tr');
+    const fitting = (named.find(([pattern]) => pattern.test(hint)) || [])[1];
     if (['checkbox', 'radio'].includes(field.type)) field.checked = true;
-    else if (!['file', 'submit', 'button', 'hidden'].includes(field.type)) field.value = sample[field.type] || 'Deneme';
+    else if (!['file', 'submit', 'button', 'hidden'].includes(field.type)) field.value = sample[field.type] || (fitting && field.type === 'text' ? fitting : 'Deneme');
     field.dispatchEvent(new Event('input', { bubbles: true }));
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }
@@ -13,5 +17,5 @@
   const before = seen();
   const saves = /kaydet|ekle|oluştur|gönder/i.test(form.querySelector('[type=submit]')?.textContent || '');
   form.requestSubmit();
-  return new Promise(done => setTimeout(() => done({ saves, changed: seen() !== before }), 300));
+  return new Promise(done => setTimeout(() => done({ saves, changed: seen() !== before, refused: [...section.querySelectorAll('.error')].map(e => e.textContent.trim()).filter(Boolean)[0] || '' }), 300));
 }

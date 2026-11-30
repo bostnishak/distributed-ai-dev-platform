@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import secrets
 import shutil
 import sqlite3
 import tempfile
@@ -24,6 +25,7 @@ import process_utils
 import workspace_docker
 import workspace_requirements
 import workspace_smoke
+from prompt_loader import load_prompt
 from sandbox import runner
 
 _READY_S = 60
@@ -38,11 +40,26 @@ def _docker(*args: str, timeout_s: int = 60) -> process_utils.ProcessResult:
     return process_utils.run_process([exe, *args], timeout_s=timeout_s)
 
 
+def _gate(name: str, port: int, stage: Path) -> str:
+    """The published port for a project opened to the network: it asks for an access code, the project itself is not published."""
+    code = secrets.token_hex(4)
+    forward = stage / ".forward.py"
+    forward.write_text(load_prompt("run_forward.py.txt"), encoding="utf-8")
+    address = _docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name).stdout.strip()
+    bind = "0.0.0.0"  # noqa: S104, RUF100  # every address only when the user asks for it
+    started = _docker("run", "-d", "--name", f"{name}-gate", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--memory", "256m", "-p", f"{bind}:{port}:8000",
+                      "-e", f"ACCESS_CODE={code}", "-v", f"{forward.resolve()}:/forward.py:ro", "--user", runner.SANDBOX_UID_GID, runner.SANDBOX_IMAGE, "python", "/forward.py", address, str(_INSIDE), "8000")
+    if not address or started.returncode != 0:
+        raise OSError(f"ağ kapısı açılamadı: {started.stderr[-300:]}")
+    return code
+
+
 class LiveServer:
     def __init__(self, name: str, port: int, files: Path | None = None) -> None:
         self.name, self.port, self.files = name, port, files
         self.url = f"http://127.0.0.1:{port}"
         self.ready_s = 0.0
+        self.code = ""  # the access code of a project opened to the network
 
     def rows(self) -> dict[str, int]:
         """{"file.table": rows} of every SQLite database the running copy has written."""
@@ -74,7 +91,7 @@ class LiveServer:
         return _docker("inspect", "-f", "{{.State.Running}}", self.name).stdout.strip() == "true"
 
     def wait(self) -> None:
-        """Any answer below 500 on /health or / means the server is up."""
+        """Any answer below 500 on /health or / means the server is up (the gate's request for a code counts)."""
         deadline = time.time() + _READY_S
         while time.time() < deadline:
             for path in ("/health", "/"):
@@ -117,24 +134,26 @@ def serve(ws_dir: Path, *, lan: bool = False) -> Iterator[LiveServer]:
     command = _command(ws_dir, entry)
     packages = sorted({*workspace_requirements.declared_packages(ws_dir), "uvicorn", "fastapi"} if "uvicorn" in command else {*workspace_requirements.declared_packages(ws_dir), "flask"})
     port = process_registry.lease_port()
-    bind = "0.0.0.0" if lan else "127.0.0.1"  # noqa: S104, RUF100  # every address only when the user asks for it
     name = f"cm6453-live-{uuid.uuid4().hex[:8]}"
     stage = Path(tempfile.mkdtemp(prefix="cm6453_live_"))
     try:
         workspace_docker._stage(ws_dir, packages, stage)
+        published = ["-p", f"127.0.0.1:{port}:{_INSIDE}"]
         args = ["run", "-d", "--name", name, "--user", runner.SANDBOX_UID_GID, "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-                "--memory", "512m", "--cpus", "1", "--pids-limit", "128", "-p", f"{bind}:{port}:{_INSIDE}", "-v", f"{stage.resolve()}:/sandbox", "-w", "/sandbox",
+                "--memory", "512m", "--cpus", "1", "--pids-limit", "128", *([] if lan else published), "-v", f"{stage.resolve()}:/sandbox", "-w", "/sandbox",
                 "-e", "PYTHONPATH=/sandbox/.deps:/sandbox", "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "HOME=/tmp", runner.SANDBOX_IMAGE, *command]
         started = _docker(*args, timeout_s=120)
         if started.returncode != 0:
             raise OSError(f"kap açılamadı: {started.stderr[-300:]}")
         server = LiveServer(name, port, stage)
+        if lan:
+            server.code = _gate(name, port, stage)
         began = time.time()
         server.wait()
         server.ready_s = round(time.time() - began, 1)
         yield server
     finally:
-        _docker("rm", "-f", name)
+        _docker("rm", "-f", name, f"{name}-gate")
         process_registry.release_port(port)
         with contextlib.suppress(OSError):
             atomic_io.remove_tree(stage)

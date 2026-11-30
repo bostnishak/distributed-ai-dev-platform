@@ -43,3 +43,20 @@ def test_statistics_reject_luck_and_regressions():
     _low, high = eval_stats.bootstrap_difference([10.0, 12.0, 11.0], [5.0, 6.0, 5.5])
     assert high < 0
     assert eval_stats.sprt([True] * 20) == "accept" and eval_stats.sprt([False] * 8) == "reject" and eval_stats.sprt([True]) == "continue"
+
+
+def test_two_values_written_at_the_same_instant_keep_their_order(data, monkeypatch):
+    from datetime import UTC, datetime
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 1, tzinfo=UTC)
+
+    monkeypatch.setattr(memory_engine, "datetime", Frozen)
+    Frozen.fromisoformat = datetime.fromisoformat
+    memory_timeline.install()
+    memory_engine.upsert_semantic_fact("tercih", "tema", "açık")
+    memory_engine.upsert_semantic_fact("tercih", "tema", "koyu")
+    first = memory_timeline.history("tema")[0]["valid_from"]
+    assert memory_timeline.as_of(first)["tema"] == "açık"

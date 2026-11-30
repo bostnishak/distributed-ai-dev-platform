@@ -51,6 +51,13 @@ def _names(ws_id: str) -> dict[str, str]:
     return {"app": base, "gate": f"{base}-gate", "db": f"{base}-db", "net": f"{base}-net", "volume": f"{base}-data"}
 
 
+def _need_docker() -> None:
+    import machine
+
+    if not machine.ensure_docker():
+        raise OSError("Docker açılamadı (kurulu değil ya da hazır olmadı). Docker Desktop'ı kendin açıp tekrar dene.")
+
+
 def lan_address() -> str:
     """The address of this computer on the local network ("" when there is none)."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
@@ -103,11 +110,11 @@ def _stage(ws_dir: Path, database: str) -> Path:
     return stage
 
 
-def _wait(url: str, names: dict[str, str]) -> None:
+def _wait(url: str, names: dict[str, str], code: str = "") -> None:
     deadline = time.time() + _READY_S
     while time.time() < deadline:
         try:
-            if httpx.get(f"{url}/health", timeout=2).status_code < 500:
+            if httpx.get(f"{url}/health", headers={"X-Access-Code": code} if code else None, timeout=4).status_code < 500:
                 return
         except httpx.HTTPError:
             pass
@@ -120,8 +127,7 @@ def _wait(url: str, names: dict[str, str]) -> None:
 
 def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
     """{"url", "lan_url", "kind"}; OSError or ValueError says why it could not be opened."""
-    if not docker_ready():
-        raise OSError("Docker çalışmıyor. `docker aç` yaz (ya da Docker Desktop'ı kendin aç), yaklaşık bir dakika sonra tekrar dene.")
+    _need_docker()
     kind, image, command = plan(ws_dir, meta)
     database = str((meta.get("service") or {}).get("database") or "")
     stop(ws_dir.name)
@@ -143,28 +149,29 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
         if app.returncode != 0:
             raise OSError(f"Kap açılamadı (imaj yoksa: docker pull {image}): {app.stderr[-300:]}")
         bind = "0.0.0.0" if lan else "127.0.0.1"  # noqa: S104, RUF100  # every address only when the user asks for it
-        gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *_LIMITS,
+        code = secrets.token_hex(4) if lan else ""
+        gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *_LIMITS, "-e", f"ACCESS_CODE={code}",
                        "-v", f"{forward.resolve()}:/forward.py:ro", *(["-v", f"{interface.resolve()}:/ui:ro"] if interface else []), _WEB_IMAGE,
                        "python", "/forward.py", "app", str(_INSIDE), "8000", *(["/ui"] if interface else []), timeout_s=120)
         if gate.returncode != 0 or _docker("network", "connect", names["net"], names["gate"]).returncode != 0:
             raise OSError(f"Port açılamadı: {gate.stderr[-300:]}")
         url = f"http://127.0.0.1:{port}"
-        _wait_for(url, names, kind)
+        _wait_for(url, names, kind, code)
     except (OSError, ValueError):
         stop(ws_dir.name)
         raise
     address = lan_address() if lan else ""
-    return {"url": url, "lan_url": f"http://{address}:{port}" if address else "", "kind": kind}
+    return {"url": url, "lan_url": f"http://{address}:{port}" if address else "", "kind": kind, "code": code}
 
 
-def _wait_for(url: str, names: dict[str, str], kind: str) -> None:
+def _wait_for(url: str, names: dict[str, str], kind: str, code: str = "") -> None:
     if kind != "static":
-        _wait(url, names)
+        _wait(url, names, code)
         return
     deadline = time.time() + 40
     while time.time() < deadline:
         try:
-            httpx.get(url, timeout=2)
+            httpx.get(url, headers={"X-Access-Code": code} if code else None, timeout=4)
             return
         except httpx.HTTPError:
             time.sleep(0.5)
@@ -200,8 +207,7 @@ def logs(ws_id: str) -> str:
 
 def run_command(ws_dir: Path, meta: dict, command: str) -> str:
     """One command in a throw-away, offline container on a copy of the project; its output."""
-    if not docker_ready():
-        raise OSError("Docker çalışmıyor; komutlar yalnız yalıtılmış kapta çalıştırılır. `docker aç` yaz.")
+    _need_docker()
     service = meta.get("service")
     image = service_run.LANGUAGES[service["language"]].image if service else "node:22-slim" if command.split()[0] in ("node", "npm", "npx") else _WEB_IMAGE
     with tempfile.TemporaryDirectory(prefix="cm6453_cmd_", ignore_cleanup_errors=True) as tmp:

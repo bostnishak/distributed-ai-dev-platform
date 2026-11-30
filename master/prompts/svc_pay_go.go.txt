@@ -1,4 +1,4 @@
-// Payment rules (TEST MODE). Payments are kept in data/db.json; card numbers are never accepted or stored.
+// Payment rules (TEST MODE). Payments are kept in SQLite (data/app.db, store.go); card numbers are never accepted or stored.
 package main
 
 import (
@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -30,36 +29,16 @@ type state struct {
 
 var db = load()
 
-func dataFile() string {
-	folder := os.Getenv("DATA_DIR")
-	if folder == "" {
-		folder = "data"
-	}
-	os.MkdirAll(folder, 0o755)
-	return filepath.Join(folder, "db.json")
-}
-
 func load() *state {
 	found := &state{}
-	if text, err := os.ReadFile(dataFile()); err == nil {
-		json.Unmarshal(text, found)
-	}
+	storeLoad(found)
 	if found.Keys == nil {
 		found.Keys = map[string]string{}
 	}
 	return found
 }
 
-func save() {
-	text, err := json.Marshal(db)
-	if err != nil {
-		return
-	}
-	temporary := dataFile() + ".tmp"
-	if os.WriteFile(temporary, text, 0o600) == nil {
-		os.Rename(temporary, dataFile())
-	}
-}
+func save() { storeSave(db) }
 
 // charge reports whether the money was taken. TEST MODE: gerçek sağlayıcı çağrısı buraya bağlanır.
 func charge(amount int64, currency, token string) bool {

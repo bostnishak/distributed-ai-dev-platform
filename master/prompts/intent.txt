@@ -1,0 +1,13 @@
+Kullanıcı bir yazılım projesi hakkında gündelik dille bir şey yazdı. Hangi işi istediğini seç.
+İşler:
+__ACTIONS__
+
+Yalnız JSON döndür: {"action": "<iş adı>"}
+Hiçbiri değilse (soru, sohbet, tasarım ya da kod değişikliği) {"action": "none"}
+Emin değilsen "none" seç.
+
+Örnekler:
+"telefonumdan da açabileyim" -> {"action": "lan"}
+"artık gerek kalmadı, kapat şunu" -> {"action": "stop"}
+"kendi makinemde açıp bakayım" -> {"action": "run"}
+"internetteki sunucuma koy" -> {"action": "deploy"}
