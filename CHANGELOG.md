@@ -3,6 +3,27 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Sohbetten geliştirme (2026-11-30)
+
+### Eklendi
+- Sohbetten çalıştırma, durdurma, ağa açma, kayıtlar, yalıtılmış komut, Docker/Ollama durumu ve açma.
+- GitHub: commit ve gönderim, gizli depo, bağlanma adımları, isteğe bağlı otomatik gönderim.
+- Veritabanı: web panellerine SQLite arka ucu; SQLite/PostgreSQL/MySQL şemaları.
+- Önce mimari: onaydan sonra kurulum.
+- Sınav net hesaplayıcı (web araştırmalı), dosya işleme uygulamaları, kamera/mikrofon uygulaması.
+- CSV için derin analiz: eğilim, anlamlılık testi, ilişki, sıra dışı noktalar, grafik, sınırlar.
+- Servislerde sohbetten dil değiştirme, yönetim ve ödeme ekranı, kanıtlanan yeni işlev, eksik alan ekleme.
+- Projeyi kendi isteklerle test etme, veritabanı durumu, salt okunur SQL, CI/CD dosyaları ve yerel pipeline.
+- GitHub'da depo yalnız açıkça istenince açılır.
+
+### Değişti
+- Ödeme ve kayıt servisleri modelin yazdığı koddan değil, altı dilde denenmiş iskeletlerden kurulur.
+- Projenin altındaki ayrı geliştirme kutusu kaldırıldı.
+- Ekranlarda `undefined` yerine tire gösterilir ve denetimde hata sayılır.
+- Platform bir boşluğu kendisi doldurursa bunu "Varsayım" diye yazar.
+
+Ayrıntı ve sınırlar: `docs/sohbetten-gelistirme.md`.
+
 ## [Yayınlanmamış] - Kod üretimi (2026-11-29/30)
 
 ### Eklendi
