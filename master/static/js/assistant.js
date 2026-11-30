@@ -301,6 +301,15 @@ export function initAssistant() {
     selectedFile = null; els.fileInput.value = ''; els.fileChip.classList.remove('active');
   });
   els.sendBtn.addEventListener('click', () => sendMessage());
+  document.addEventListener('chat-prefill', (event) => {
+    const { text, send } = event.detail || {};
+    if (!text) return;
+    if (send) { sendMessage(text); return; }
+    els.promptInput.value = text;
+    els.promptInput.dispatchEvent(new Event('input'));
+    els.promptInput.focus();
+    els.promptInput.setSelectionRange(text.length, text.length);
+  });
   els.promptInput.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey) return;
     if (getPrefs().send_with_enter !== false || e.ctrlKey || e.metaKey) { e.preventDefault(); sendMessage(); }

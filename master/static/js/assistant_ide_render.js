@@ -1,5 +1,5 @@
-// UX-02 Modular Split: IDE Workbench icons, syntax highlighting, terminal/git/search drawer, and iteration bar.
-import { safeFetch, safeFetchJson } from './storage.js';
+// UX-02 Modular Split: IDE Workbench icons, syntax highlighting, terminal/git/search drawer, and follow-up bar.
+import { safeFetchJson } from './storage.js';
 import { uiPrompt } from './ui_dialog.js';
 
 export function wsSvgIcon(name, isDir, isOpen = true) {
@@ -144,51 +144,32 @@ export function createTerminalDrawer(wsId, termToggleBtn, gitWsBtn, searchWsBtn)
   return termDrawer;
 }
 
-export function createIterationBar(wsId, onStreamEvent) {
-  const iterBar = document.createElement('div');
-  iterBar.className = 'ide-iter-bar';
-  const iterIn = document.createElement('input');
-  iterIn.type = 'text';
-  iterIn.placeholder = 'AI ile bu projeyi geliştir (ör. "Karanlık mod ekle", "Yeni sayfa/özellik ekle")...';
-  const iterBtn = document.createElement('button');
-  iterBtn.type = 'button';
-  iterBtn.className = 'ide-btn primary';
-  iterBtn.textContent = 'Geliştir';
-  iterBar.append(iterIn, iterBtn);
+// Under the project: no second input box. The chat below carries on; these only put a sentence into it.
+const FOLLOW_UPS = [
+  ['Değiştir', 'Projede ', 'Ne değişsin, sohbete yaz'],
+  ['Çalıştır', 'projeyi çalıştır', 'Bu bilgisayarda aç ve adresini ver'],
+  ['Veritabanı ekle', 'veritabanı ekle', 'Verileri kalıcı sakla'],
+  ['GitHub\u2019a at', "github'a at", 'Commit yap ve gönder'],
+];
 
-  iterBtn.addEventListener('click', async () => {
-    const instr = iterIn.value.trim();
-    if (!instr) return;
-    iterBtn.disabled = true;
-    iterBtn.textContent = 'Güncelleniyor...';
-    try {
-      const resp = await safeFetch(`/api/studio/workspaces/${wsId}/iterate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ instruction: instr }),
-      });
-      const reader = resp.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop();
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          let evt;
-          try { evt = JSON.parse(line.slice(6)); } catch { continue; }
-          await onStreamEvent(evt);
-        }
-      }
-      iterIn.value = '';
-    } finally {
-      iterBtn.disabled = false;
-      iterBtn.textContent = 'Geliştir';
-    }
-  });
-  iterIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') iterBtn.click(); });
-  return iterBar;
+export function sendToChat(text, send = false) {
+  document.dispatchEvent(new CustomEvent('chat-prefill', { detail: { text, send } }));
+}
+
+export function createFollowUpBar() {
+  const bar = document.createElement('div');
+  bar.className = 'ide-follow-bar';
+  const hint = document.createElement('span');
+  hint.textContent = 'Devamını aşağıdaki sohbete yaz:';
+  bar.append(hint);
+  for (const [label, text, title] of FOLLOW_UPS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'ide-btn';
+    chip.textContent = label;
+    chip.title = title;
+    chip.addEventListener('click', () => sendToChat(text));
+    bar.append(chip);
+  }
+  return bar;
 }

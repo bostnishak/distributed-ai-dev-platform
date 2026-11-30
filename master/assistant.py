@@ -354,7 +354,8 @@ async def _tracked_stream(source, prompt: str, user_id: str, conversation_id: st
             latency_ms = round((time.monotonic() - started) * 1000)
             evt["usage"] = {"prompt_tokens": p_tok, "completion_tokens": c_tok, "estimated": not usage}
             evt["latency_ms"] = latency_ms
-            await enrich_done_event_with_verification(evt, prompt, answer, (model_used, conversation_id))
+            if task_type != "proje":  # a command result or a build log has no claims to score
+                await enrich_done_event_with_verification(evt, prompt, answer, (model_used, conversation_id))
             _persist_stream_usage((user_id, conversation_id, model_used, task_type), prompt, answer, (p_tok, c_tok, latency_ms, not usage))
             yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
         else:

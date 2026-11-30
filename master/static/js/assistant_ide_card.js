@@ -1,6 +1,5 @@
 // UX-02 Modular Split: Inline IDE Workbench card controller (<= 400 lines).
 import { attachGlassTools, rememberTabs, savedTabs } from './glass_box.js';
-import { createChangeLog } from './ide_change_log.js';
 import { attachInspector } from './assistant_ide_inspect.js';
 import {
   buildCodePane,
@@ -14,7 +13,7 @@ import {
   renderOpenTabs,
 } from './assistant_ide_parts.js';
 import {
-  createIterationBar,
+  createFollowUpBar,
   createTerminalDrawer,
   detectLangLabel,
   highlightCodeHtml,
@@ -255,26 +254,12 @@ export function buildInlineWorkspaceCard(wsMeta, wsTree) {
   bindInspectTools(ctx, ctrl);
   bindEditTools(ctx, ctrl);
 
-  const changes = createChangeLog();
   const reloadPreview = () => { if (st.viewMode === 'preview' || st.viewMode === 'split') pp.iframe.src = `/api/studio/workspaces/${wsId}/preview/index.html?t=${Date.now()}`; };
-  const iterBar = createIterationBar(wsId, async (evt) => {
-    if (evt.type === 'run') changes.clear();
-    if (evt.type === 'file_done') {
-      st.fileCache.delete(evt.path);
-      changes.add(evt);
-      reloadPreview(); // console errors of the half-finished change show up while the work is still running
-    } else if (evt.type === 'done' && evt.tree) {
-      st.currentTree = evt.tree;
-      ctrl.renderTree();
-      if (st.activePath) { st.fileCache.delete(st.activePath); await ctrl.selectFile(st.activePath); }
-      reloadPreview();
-      tb.refreshVersions();
-    }
-  });
-  card.append(changes.box, iterBar, status.statusBar);
-  attachErrorBridge(pp.iframe, iterBar, card);
+  const followBar = createFollowUpBar();
+  card.append(followBar, status.statusBar);
+  attachErrorBridge(pp.iframe, followBar, card);
   attachInspector(card, {
-    wsId, iframe: pp.iframe, iterBar, toolbar: dom.editToggleBtn.parentElement, hasPreview: Boolean(wsMeta.has_web_preview),
+    wsId, iframe: pp.iframe, followBar, toolbar: dom.editToggleBtn.parentElement, hasPreview: Boolean(wsMeta.has_web_preview),
     openPreview: () => { if (st.viewMode === 'code') tb.btnModeSplit.click(); },
   });
 

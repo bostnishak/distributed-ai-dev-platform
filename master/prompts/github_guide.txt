@@ -1,14 +1,16 @@
 ### GitHub bağlantısı (bir kez yapılır)
 
-1. GitHub hesabın yoksa aç: https://github.com/signup
-2. GitHub CLI kurulu değilse indir: https://cli.github.com (Git için: https://git-scm.com/downloads)
-3. Bir terminal aç ve giriş yap. Tarayıcı açılır, ekrandaki kodu onaylarsın:
+**Adım 1.** GitHub hesabın yoksa aç: https://github.com/signup
+
+**Adım 2.** GitHub CLI kurulu değilse indir: https://cli.github.com (Git için: https://git-scm.com/downloads)
+
+**Adım 3.** Bir terminal aç ve giriş yap. Tarayıcı açılır, ekrandaki kodu onaylarsın:
 
 ```powershell
 gh auth login --hostname github.com --git-protocol https --web
 ```
 
-4. Git'in adını bilmiyorsa bir kez tanıt (kendi bilgilerinle):
+**Adım 4.** Git'in adını bilmiyorsa bir kez tanıt (kendi bilgilerinle):
 
 ```powershell
 git config --global user.name "Adın Soyadın"
@@ -18,7 +20,7 @@ git config --global user.name "Adın Soyadın"
 git config --global user.email "eposta-adresin"
 ```
 
-5. Sonra buraya `github'a at` yaz. Depo yoksa **gizli (private)** bir depo açıp gönderirim; herkese açık olsun istersen `github'a herkese açık at` yaz.
+**Adım 5.** Sonra buraya `github'a at` yaz. Depo yoksa **gizli (private)** bir depo açıp gönderirim; herkese açık olsun istersen `github'a herkese açık at` yaz.
 
 CLI kullanmak istemezsen: https://github.com/new adresinden boş bir depo aç, sonra buraya `github deposu: https://github.com/kullanici/depo` yaz.
 

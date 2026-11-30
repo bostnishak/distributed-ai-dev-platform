@@ -19,6 +19,7 @@ import checkpoint
 import github_flow
 import host_gate
 import panel_revise
+import service_revise
 import spec_contract
 import tier0_edit
 
@@ -32,6 +33,7 @@ _CHANGE_RE = re.compile(
 )
 _UI_RE = re.compile(r"\b(?:buton|düğme|renk|rengi|sayfa|başlık|font|yazı|panel|menü|form|liste|kart|arka ?plan|tema|tasarım|button|colou?r|page|header|layout)\w*", re.IGNORECASE)
 _MAKE_RE = re.compile(r"\b(?:yap|olsun|yapalım|make|should)\b", re.IGNORECASE)
+_IN_PROJECT_RE = re.compile(r"^\s*(?:bu )?(?:projede|projeye|projeden|uygulamada|uygulamaya|sitede|siteye)\b", re.IGNORECASE)
 _NOT_EDIT_RE = re.compile(
     r"\?\s*$|\b(?:nedir|neden|nasıl|nasil|açıkla|what|why|how|explain|yeni (?:bir )?(?:proje|uygulama|site|oyun)|başka bir|sıfırdan|new (?:app|project|site)|pdf|word|excel|sunum)\b",
     re.IGNORECASE,
@@ -41,6 +43,8 @@ _NOT_EDIT_RE = re.compile(
 def is_revision(prompt: str) -> bool:
     if len(prompt) > _MAX_CHARS or _NOT_EDIT_RE.search(prompt):
         return False
+    if _IN_PROJECT_RE.match(prompt) or (_UI_RE.search(prompt) and panel_revise.is_complaint(prompt)):
+        return True
     return bool(tier0_edit.parse(prompt) or tier0_edit._LINT_RE.match(prompt) or _CHANGE_RE.search(prompt) or (_UI_RE.search(prompt) and _MAKE_RE.search(prompt)))
 
 
@@ -75,6 +79,8 @@ def fastpath(prompt: str, history: str, has_file: bool) -> StreamingResponse | N
         panel = panel_revise.is_panel(ws_dir)
     except (ValueError, OSError):
         return None
+    if service_revise.is_rule(ws_dir, prompt):
+        return StreamingResponse(service_revise.stream(ws_dir, prompt.strip()), media_type="text/event-stream")
     if panel and panel_revise.is_complaint(prompt) and not tier0_edit.parse(prompt):
         return StreamingResponse(_panel_stream(ws_id, prompt.strip()), media_type="text/event-stream")
     if not is_revision(prompt):
@@ -135,6 +141,8 @@ def _test_errors(ws_id: str, changed: list[str]) -> list[str]:
     import workspace_requirements
 
     ws_dir = wb.safe_workspace_dir(ws_id)
+    if broken := service_revise.check(ws_dir):
+        return broken
     only = repo_map.affected_tests(ws_dir, changed)
     if not only or not workspace_docker.available():
         return []
