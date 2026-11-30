@@ -30,6 +30,18 @@ def missing_steps(prompt: str, flow: dict[str, Any]) -> list[str]:
     return [c for c in clauses if not any(w[:4] in labels for w in re.findall(r"\w{4,}", c.casefold()))]
 
 
+def broken_decisions(flow: dict[str, Any]) -> list[str]:
+    """Questions that do not branch: fewer than two answers, the same answer twice, or both answers to one step."""
+    found = []
+    for step in flow["steps"]:
+        if not step["label"].endswith("?"):
+            continue
+        outs = [e for e in flow["edges"] if e["from"] == step["id"]]
+        if len({e["to"] for e in outs}) < 2 or len({e["label"].strip().casefold() for e in outs}) < 2:
+            found.append(step["label"])
+    return found
+
+
 def stuck_steps(flow: dict[str, Any]) -> list[str]:
     """Steps from which no end can be reached: the process would loop for ever there (checked over every path)."""
     finishing = {s["id"] for s in flow["steps"] if s["type"] == "end"}
@@ -205,7 +217,7 @@ def _edge(e: dict[str, str], pos: dict[str, tuple[int, int]], kinds: dict[str, s
     ty = y2 - (DH // 2 if kinds[e["to"]] == "decision" else H // 2)
     if y2 > y1 + DH + GY + 10:  # skips a layer: detour along the left margin so the arrow never runs behind another step
         side = min(p[0] for p in pos.values()) - W // 2 - 45
-        path, lx, ly = f"M{x1},{sy} V{sy + 16} H{side} V{ty - 16} H{x2} V{ty}", x1 + 6, sy + 12
+        path, lx, ly = f"M{x1},{sy} V{sy + 16} H{side} V{ty - 16} H{x2} V{ty}", side + 6, sy + 36  # beside its own line, not on the other answer
     elif y2 > y1:
         mid = (sy + ty) // 2
         path, lx, ly = f"M{x1},{sy} V{mid} H{x2} V{ty}", (x1 + x2) // 2 + 6, mid - 6
