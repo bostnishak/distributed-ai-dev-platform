@@ -130,6 +130,8 @@ def status(ws_dir: Path) -> str:
     if not exe or not github_flow.signed_in():
         return f"Sonuçları okuyamıyorum (GitHub CLI bağlı değil). Tarayıcıdan bak: {github_flow.remote(ws_dir).removesuffix('.git')}/actions"
     done = process_utils.run_process([exe, "run", "list", "--limit", "5"], cwd=ws_dir, timeout_s=40)
+    if done.returncode != 0 and "404" in done.stderr + done.stdout:
+        return f"**Boru hattı yok: {github_flow.remote(ws_dir)} adresinde bir depo bulunamadı.** Önce depoyu aç (`github deposu aç` ya da https://github.com/new), sonra `github'a at` yaz."
     if done.returncode != 0:
         return f"GitHub'dan okunamadı:\n```\n{(done.stderr or done.stdout)[-500:]}\n```"
     return f"```\n{done.stdout.strip() or 'Henüz çalışma yok.'}\n```"
