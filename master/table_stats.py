@@ -15,11 +15,11 @@ _MAX_ROWS = 1_000_000
 _TOTAL_RE = re.compile(r"^\s*(?:genel\s+|ara\s+)?(?:toplam|total|subtotal|grand total|yekün|yekun)\b", re.IGNORECASE)  # a row that already adds the others up
 
 
-def _parse(text: str) -> tuple[list[str], list[list[str]], list[str]] | None:
+def _parse(text: str, minimum: int = 2) -> tuple[list[str], list[list[str]], list[str]] | None:
     """(headers, data rows, notes about rows left out). A total row or an empty row is not a record."""
     table = text.split("\n### ", 1)[0]  # a profile appended after the table is not part of it
     lines = [ln for ln in table.splitlines() if " | " in ln or ln.endswith(" |")]
-    if len(lines) < 3:
+    if len(lines) < minimum + 1:
         return None
     rows = [[c.strip() for c in f"{ln} ".split(" | ")] for ln in lines[: _MAX_ROWS + 1]]
     width = len(rows[0])
@@ -29,7 +29,7 @@ def _parse(text: str) -> tuple[list[str], list[list[str]], list[str]] | None:
     left = [f"\"{next(c for c in r if c)}\" satırı bir toplam satırı; kayıt sayılmadı" for r in totals[:3]]
     if len(lines) > _MAX_ROWS + 1:
         left.append(f"yalnız ilk {_MAX_ROWS} satır hesaplandı, dosya daha uzun")
-    return (rows[0], body, left) if width >= 2 and len(body) >= 2 else None
+    return (rows[0], body, left) if width >= 2 and len(body) >= minimum else None
 
 
 def _fmt(x: float) -> str:
@@ -43,7 +43,7 @@ def _numeric_columns(headers: list[str], rows: list[list[str]]) -> dict[int, lis
     cols: dict[int, list[float | None]] = {}
     for ci in range(len(headers)):
         vals = [to_number(r[ci]) for r in rows]
-        if sum(v is not None for v in vals) >= max(2, int(0.5 * len(rows))):
+        if sum(v is not None for v in vals) >= max(min(2, len(rows)), int(0.5 * len(rows))):
             cols[ci] = vals
     return cols
 
@@ -72,7 +72,7 @@ def _group_totals(headers: list[str], rows: list[list[str]], values: list[float 
     for ci, h in enumerate(headers):
         names = [r[ci] for r in rows]
         distinct = set(names)
-        if any(to_number(n) is not None for n in names) or not 2 <= len(distinct) <= max(2, len(rows) // 2) or len(distinct) > 15:
+        if any(to_number(n) is not None or n.startswith("=") for n in names) or not 2 <= len(distinct) <= max(2, len(rows) // 2) or len(distinct) > 15:
             continue
         sums = {k: sum(v for r, v in zip(rows, values, strict=True) if r[ci] == k and v is not None) for k in distinct}
         ranked = sorted(sums.items(), key=lambda kv: -kv[1])
@@ -85,23 +85,38 @@ def summary(extracted_text: str) -> str:
     sheets = re.split(r"^--- Sayfa: (.+?) ---$", extracted_text, flags=re.MULTILINE)
     if len(sheets) < 5:
         return _one(extracted_text)
-    blocks, totals = [], {}
+    blocks, totals, products = [], {}, []
     for name, body in zip(sheets[1::2], sheets[2::2], strict=True):
-        if said := _one(body):
+        if said := _one(body, 1):  # a sheet with a single row still counts
             blocks.append(f"\n[Sayfa: {name}]{said}")
-        if parsed := _parse(body):
-            headers, rows, _ = parsed
-            for ci, values in _numeric_columns(headers, rows).items():
-                good = [v for v in values if v is not None and v >= 0]
-                found = totals.setdefault(headers[ci], [0.0, 0])
-                found[0] += sum(good)
-                found[1] += 1
-    shared = [f"- {head}: bütün sayfaların toplamı {_fmt(total)}" for head, (total, count) in totals.items() if count > 1]
+        parsed = _parse(body, 1)
+        if not parsed:
+            continue
+        headers, rows, _ = parsed
+        numeric = _numeric_columns(headers, rows)
+        for ci, values in numeric.items():
+            found = totals.setdefault(headers[ci], [0.0, 0])
+            found[0] += sum(v for v in values if v is not None and v >= 0)
+            found[1] += 1
+        if (value := _product(headers, numeric)) is not None:
+            products.append((name, value))
+    shared = [f"- {head}: bütün sayfaların toplamı {_fmt(total)}" for head, (total, count) in totals.items() if count > 1 and not _PRICE_RE.search(head)]  # unit prices do not add up
+    if len(products) > 1:
+        shared.append(f"- Ciro (adet x fiyat): {'; '.join(f'{n}: {_fmt(v)}' for n, v in products)}; BÜTÜN SAYFALAR TOPLAMI {_fmt(sum(v for _, v in products))}")
     return "".join(blocks) + ("\n\n--- Koddan HESAPLANMIŞ sayfalar arası toplam ---\n" + "\n".join(shared) if shared else "")
 
 
-def _one(extracted_text: str) -> str:
-    parsed = _parse(extracted_text)
+def _product(headers: list[str], numeric: dict[int, list[float | None]]) -> float | None:
+    """Quantity times unit price over the rows where both are sound, when the sheet has such columns."""
+    qty = _col(headers, _QTY_RE, set())
+    price = _col(headers, _PRICE_RE, {qty} if qty is not None else set())
+    if qty not in numeric or price not in numeric:
+        return None
+    return sum(q * p for q, p in zip(numeric[qty], numeric[price], strict=True) if q is not None and p is not None and q >= 0 and p >= 0)
+
+
+def _one(extracted_text: str, minimum: int = 2) -> str:
+    parsed = _parse(extracted_text, minimum)
     if parsed is None:
         return ""
     headers, rows, left = parsed

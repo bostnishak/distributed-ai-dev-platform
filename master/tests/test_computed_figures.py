@@ -117,3 +117,9 @@ def test_a_return_outside_a_function_in_a_page_is_a_syntax_error(tmp_path):
         pytest.skip("node yok")
     (tmp_path / "index.html").write_text("<script>const a = 1;\nif (a) { return; }</script>", encoding="utf-8")
     assert "Illegal return" in workspace_checks.js_syntax_problem(tmp_path)[1]
+
+
+def test_a_one_row_sheet_still_counts_towards_the_total():
+    text = "--- Sayfa: Ocak ---\nurun | adet | fiyat | tutar\nkalem | 10 | 5 | =B2*C2\ndefter | 4 | 20 | =B3*C3\n--- Sayfa: Subat ---\nurun | adet | fiyat\ncanta | 3 | 250"
+    said = table_stats.summary(text)
+    assert "BÜTÜN SAYFALAR TOPLAMI 880" in said
