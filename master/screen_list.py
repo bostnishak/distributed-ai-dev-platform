@@ -43,7 +43,12 @@ def _pieces(prompt: str, after: str) -> list[str]:
         return found
     if first.startswith("1)"):
         return [p.strip(" ,.;") for p in _NUMBERED_RE.split(first) if p.strip(" ,.;")]
-    parts = _top_commas(_sentence(after))
+    sentence = _sentence(after)
+    parts = _top_commas(sentence)
+    if len(parts) == 1 and len(sentence.split()) <= 2:  # a full stop typed where a comma was meant
+        following = _top_commas(_sentence(after[len(sentence) + 1 :].lstrip()))
+        if len(following) >= 2 and all(len(p.split()) <= 3 for p in following):
+            parts += following
     if parts and "(" not in parts[-1] and f"{parts[-1]}:" not in prompt:  # "özet, üyeler ve ödemeler"
         parts[-1:] = [p.strip() for p in re.split(r"\s+(?:ve|and)\s+", parts[-1]) if p.strip()]
     return parts

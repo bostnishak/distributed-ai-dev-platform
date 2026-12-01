@@ -15,8 +15,10 @@ from pathlib import Path
 from typing import Any
 
 import agent_contracts
+import android_apk
 import asset_vault
 import capability
+import chat_app
 import codeswitch
 import complexity_governor
 import config
@@ -40,6 +42,7 @@ import panel_plan
 import plan_matrix
 import post_checks
 import preferences
+import reminder_app
 import req_ledger
 import security_scan
 import service_builder
@@ -281,6 +284,10 @@ async def _shipped(prompt: str, project_type: str, model_override: str | None) -
     """The events of a build the platform has a tested template for, else None."""
     import workspace_builder as wb
 
+    if project_type in ("auto", "web") and reminder_app.wants(prompt):
+        return reminder_app.stream_generate(security_scan.redact(prompt))
+    if project_type in ("auto", "web") and chat_app.wants(prompt):
+        return chat_app.stream_generate(security_scan.redact(prompt))
     if project_type in ("auto", "web", "game") and game_templates.wants(prompt):
         return game_templates.stream_generate(security_scan.redact(prompt))
     if project_type in ("auto", "web") and landing_page.wants(prompt):
@@ -312,7 +319,7 @@ async def stream_generate(prompt: str, project_type: str = "auto", model_overrid
         yield {"type": "status", "message": limit}
     emojis = emoji_policy.wanted(prompt)
     async for evt in events:
-        yield _delivered(evt, prompt, emojis) if evt["type"] == "done" else evt
+        yield await asyncio.to_thread(_delivered, evt, prompt, emojis) if evt["type"] == "done" else evt
 
 
 def _delivered(evt: dict[str, Any], prompt: str, emojis: bool) -> dict[str, Any]:
@@ -325,6 +332,8 @@ def _delivered(evt: dict[str, Any], prompt: str, emojis: bool) -> dict[str, Any]
         warnings.append("Not: önizleme penceresi kamera/mikrofona izin vermez. `projeyi çalıştır` yazıp verilen 127.0.0.1 adresinden aç ve izin ver.")
     if not emojis and emoji_policy.clean_workspace(ws_dir):
         _log.info("üretilen dosyalardan emoji temizlendi")
+    if android_apk.wanted(prompt) and (ws_dir / "index.html").is_file():
+        warnings.insert(0, android_apk.note(ws_dir, str(evt["workspace"].get("name") or "Uygulama")))
     return {**evt, "warnings": warnings}
 
 

@@ -1,7 +1,8 @@
 """Sign-up and sign-in: passwords are salted and hashed (PBKDF2), sessions are random tokens.
 
 Reading and writing need a token. A record is changed only by the user who added it. Five wrong passwords lock the
-name for five minutes. POST /auth/logout ends the session. REGISTRATION=closed stops new accounts.
+name for five minutes. POST /auth/logout ends the session. The first account is free; later ones are opened by a signed-in
+user (REGISTRATION=open lets anyone, REGISTRATION=closed nobody).
 """
 
 import hashlib
@@ -81,8 +82,9 @@ def handle(method, parts, headers, raw, db):
     users = db.find("auth_users", "username", username)
     if parts[1] == "login":
         return _login(username, password, users, db)
-    if os.environ.get("REGISTRATION") == "closed":
-        return 403, {"error": "yeni kayıt kapalı"}
+    mode = os.environ.get("REGISTRATION", "")  # "open": anyone; "closed": no one; else the first account, then members
+    if mode == "closed" or (mode != "open" and db.all("auth_users") and not _session(headers, db)):
+        return 403, {"error": "yeni kayıt kapalı: yeni kullanıcıyı giriş yapmış biri ekleyebilir"}
     if users:
         return 409, {"error": "bu kullanıcı adı alınmış"}
     salt = secrets.token_hex(16)

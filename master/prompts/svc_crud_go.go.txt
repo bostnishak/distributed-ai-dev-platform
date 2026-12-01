@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"regexp"
@@ -86,7 +87,7 @@ var (
 	clock    = regexp.MustCompile(`^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$`)
 )
 
-var neverNegative = regexp.MustCompile(`(?i)stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$`)
+var mayBeNegative = regexp.MustCompile(`(?i)temp|sicaklik|balance|bakiye|change|degisim|delta|diff|fark|latitude|longitude|enlem|boylam|offset|profit|kar_?zarar|net|score|puan|rakim|altitude|zone`)
 
 // problem says why a value of the right type still cannot be stored, or "".
 func problem(name string, value any) string {
@@ -106,8 +107,45 @@ func problem(name string, value any) string {
 		if err != nil || math.IsInf(amount, 0) || math.Abs(amount) > maxInteger {
 			return "'" + name + "' çok büyük"
 		}
-		if amount < 0 && neverNegative.MatchString(name) {
+		if amount < 0 && !mayBeNegative.MatchString(name) {
 			return "'" + name + "' negatif olamaz"
+		}
+	}
+	return ""
+}
+
+// unique.json: [{"resource", "fields"}] — two records may not share all of these fields
+var unique = loadUnique()
+
+func loadUnique() []struct {
+	Resource string   `json:"resource"`
+	Fields   []string `json:"fields"`
+} {
+	var rules []struct {
+		Resource string   `json:"resource"`
+		Fields   []string `json:"fields"`
+	}
+	if text, err := os.ReadFile("unique.json"); err == nil {
+		if err := json.Unmarshal(text, &rules); err != nil {
+			panic(err)
+		}
+	}
+	return rules
+}
+
+func taken(resource string, made record, id string) string {
+	for _, rule := range unique {
+		if rule.Resource != resource {
+			continue
+		}
+		for _, row := range tables[resource] {
+			same := row["id"] != id
+			for _, field := range rule.Fields {
+				same = same && fmt.Sprint(row[field]) == fmt.Sprint(made[field])
+			}
+			if same {
+				return "aynı " + strings.Join(rule.Fields, " + ") + " ile bir kayıt zaten var"
+			}
 		}
 	}
 	return ""
@@ -158,6 +196,9 @@ func handle(method string, parts []string, headers map[string]string, raw []byte
 		if problem != "" {
 			return fail(400, problem)
 		}
+		if why := taken(name, made, ""); why != "" {
+			return fail(409, why)
+		}
 		made["id"] = newID()
 		tables[name] = append(tables[name], made)
 		save()
@@ -179,6 +220,9 @@ func handle(method string, parts []string, headers map[string]string, raw []byte
 		changed, problem := read(raw, fields[name])
 		if problem != "" {
 			return fail(400, problem)
+		}
+		if why := taken(name, changed, parts[1]); why != "" {
+			return fail(409, why)
 		}
 		changed["id"] = parts[1]
 		tables[name][index] = changed

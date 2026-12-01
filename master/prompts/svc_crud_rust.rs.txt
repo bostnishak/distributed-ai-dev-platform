@@ -21,7 +21,7 @@ fn fits(value: &Json, kind: &str) -> bool {
 
 const MAX_TEXT: usize = 10_000;
 const MAX_INTEGER: f64 = 9_007_199_254_740_991.0; // every language reads it back exactly
-const NEVER_NEGATIVE: [&str; 11] = ["stock", "stok", "price", "fiyat", "amount", "tutar", "quantity", "adet", "miktar", "count", "capacity"];
+const MAY_BE_NEGATIVE: [&str; 20] = ["temp", "sicaklik", "balance", "bakiye", "change", "degisim", "delta", "diff", "fark", "latitude", "longitude", "enlem", "boylam", "offset", "profit", "net", "score", "puan", "rakim", "altitude"];
 
 /// "date", "start_date", "birthDate" ... and the same for times
 fn named(name: &str, words: &[&str], last_only: bool) -> bool {
@@ -75,7 +75,7 @@ fn wrong(name: &str, value: &Json) -> Option<String> {
     if !amount.is_finite() || amount.abs() > MAX_INTEGER {
         return Some(format!("'{name}' çok büyük"));
     }
-    (amount < 0.0 && (NEVER_NEGATIVE.iter().any(|word| low.contains(word)) || low == "age" || low == "yas")).then(|| format!("'{name}' negatif olamaz"))
+    (amount < 0.0 && !MAY_BE_NEGATIVE.iter().any(|word| low.contains(word))).then(|| format!("'{name}' negatif olamaz"))
 }
 
 fn read(raw: &[u8], wanted: &BTreeMap<String, String>) -> Result<BTreeMap<String, Json>, String> {
@@ -93,6 +93,20 @@ fn read(raw: &[u8], wanted: &BTreeMap<String, String>) -> Result<BTreeMap<String
         };
     }
     Ok(record)
+}
+
+/// unique.json: [{"resource", "fields"}] — two records may not share all of these fields
+fn taken(resource: &str, made: &BTreeMap<String, Json>, rows: &[Json], id: &str) -> Option<String> {
+    let text = std::fs::read_to_string("unique.json").ok()?;
+    let Json::List(rules) = Json::parse(&text)? else { return None };
+    for rule in rules.iter().filter(|r| r.get("resource").map(Json::str) == Some(resource)) {
+        let Some(Json::List(fields)) = rule.get("fields") else { continue };
+        let clash = rows.iter().any(|row| row.get("id").map(Json::str) != Some(id) && fields.iter().all(|f| row.get(f.str()).map(Json::write) == made.get(f.str()).map(Json::write)));
+        if clash {
+            return Some(format!("aynı {} ile bir kayıt zaten var", fields.iter().map(Json::str).collect::<Vec<_>>().join(" + ")));
+        }
+    }
+    None
 }
 
 fn persist(tables: &BTreeMap<String, Json>) {
@@ -124,6 +138,9 @@ fn handle(state: &mut State, request: &Request) -> (u16, Json) {
             Ok(record) => record,
             Err(problem) => return fail(400, &problem),
         };
+        if let Some(why) = taken(parts[0], &record, &rows, "") {
+            return fail(409, &why);
+        }
         record.insert("id".to_string(), Json::Str(new_id()));
         rows.push(Json::Map(record.clone()));
         state.tables.insert(parts[0].to_string(), Json::List(rows));
@@ -140,6 +157,9 @@ fn handle(state: &mut State, request: &Request) -> (u16, Json) {
                 Ok(record) => record,
                 Err(problem) => return fail(400, &problem),
             };
+            if let Some(why) = taken(parts[0], &record, &rows, parts[1]) {
+                return fail(409, &why);
+            }
             record.insert("id".to_string(), Json::text(parts[1]));
             rows[index] = Json::Map(record);
             rows[index].clone()

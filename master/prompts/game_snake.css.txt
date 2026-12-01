@@ -9,3 +9,6 @@ canvas { width: 100%; max-width: 400px; height: auto; border: 2px solid #334155;
 button { padding: 8px 16px; border: 0; border-radius: 8px; background: #22c55e; color: #052e16; font-size: 16px; font-weight: 600; cursor: pointer; }
 .pad button { background: #334155; color: #e2e8f0; min-width: 72px; }
 .help { color: #94a3b8; font-size: 14px; }
+
+.wide { max-width: 832px; }
+#stage canvas { border: 0; max-width: 100%; }

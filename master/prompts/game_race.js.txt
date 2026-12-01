@@ -1,0 +1,148 @@
+/* 3D car race with three.js: steer between three lanes, pass the traffic, the road gets faster. */
+(() => {
+  const LANES = [-3, 0, 3];
+  const START_SPEED = 22;      // units each second
+  const TOP_SPEED = 60;
+  const SPEED_UP = 1.2;        // added every second
+  const AHEAD = 90;            // how far away new traffic appears
+  const GAP = 18;              // road between two cars of the traffic
+
+  const $ = id => document.getElementById(id);
+  const stage = $('stage');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  stage.append(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 40, AHEAD);
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
+  camera.position.set(0, 5.5, 9);
+  camera.lookAt(0, 0, -8);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+  sun.position.set(5, 10, 4);
+  scene.add(sun);
+
+  const box = (w, h, d, color, x = 0, y = 0, z = 0) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+    mesh.position.set(x, y, z);
+    return mesh;
+  };
+  const car = color => {
+    const group = new THREE.Group();
+    group.add(box(1.8, 0.6, 3.4, color, 0, 0.7, 0), box(1.4, 0.5, 1.6, 0xdbeafe, 0, 1.2, 0.2));
+    for (const [x, z] of [[-0.95, -1.1], [0.95, -1.1], [-0.95, 1.1], [0.95, 1.1]]) group.add(box(0.3, 0.7, 0.7, 0x111827, x, 0.4, z));
+    return group;
+  };
+
+  scene.add(box(11, 0.1, AHEAD * 2, 0x374151, 0, -0.05, -AHEAD / 2), box(60, 0.1, AHEAD * 2, 0x3f8f4a, 0, -0.2, -AHEAD / 2));
+  const stripes = [];
+  for (let i = 0; i < 30; i += 1) {
+    for (const x of [-1.5, 1.5]) {
+      const stripe = box(0.15, 0.02, 2, 0xf9fafb, x, 0.02, -i * 4);
+      stripes.push(stripe);
+      scene.add(stripe);
+    }
+  }
+
+  const player = car(0xdc2626);
+  scene.add(player);
+  let lane, speed, score, traffic, state, sinceLast, previous;
+  let best = Number(localStorage.getItem('race-best')) || 0;
+
+  const show = message => {
+    $('score').textContent = Math.floor(score);
+    $('best').textContent = best;
+    $('speed').textContent = Math.round(speed * 4);
+    if (message !== undefined) $('status').textContent = message;
+    $('pause').textContent = state === 'paused' ? 'Devam et' : 'Duraklat';
+  };
+
+  function reset() {
+    (traffic || []).forEach(other => scene.remove(other));
+    traffic = [];
+    lane = 1;
+    speed = START_SPEED;
+    score = 0;
+    sinceLast = 0;
+    state = 'ready';
+    player.position.set(LANES[lane], 0, 2);
+    show('Başlamak için "Başlat" düğmesine ya da sağ / sol ok tuşuna bas.');
+  }
+
+  function start() {
+    if (state === 'over') reset();
+    state = 'running';
+    previous = null;
+    show('Yarış sürüyor.');
+  }
+
+  function pause() {
+    if (state === 'running') { state = 'paused'; show('Duraklatıldı.'); }
+    else if (state === 'paused') start();
+  }
+
+  function turn(step) {
+    if (state === 'over') return;
+    if (state !== 'running') start();
+    lane = Math.max(0, Math.min(2, lane + step));
+  }
+
+  function crash() {
+    state = 'over';
+    if (score > best) { best = Math.floor(score); localStorage.setItem('race-best', String(best)); }
+    show(`Çarptın! Skorun: ${Math.floor(score)}. "Yeniden başlat" ile tekrar dene.`);
+  }
+
+  function update(seconds) {
+    speed = Math.min(TOP_SPEED, speed + SPEED_UP * seconds);
+    const moved = speed * seconds;
+    score += moved / 4;
+    sinceLast += moved;
+    if (sinceLast >= GAP) {
+      sinceLast = 0;
+      const other = car([0x2563eb, 0xf59e0b, 0x7c3aed, 0x059669][Math.floor(Math.random() * 4)]);
+      other.position.set(LANES[Math.floor(Math.random() * 3)], 0, -AHEAD + 10);
+      traffic.push(other);
+      scene.add(other);
+    }
+    for (const other of traffic) other.position.z += moved;
+    for (const stripe of stripes) stripe.position.z = stripe.position.z + moved > 8 ? stripe.position.z + moved - 120 : stripe.position.z + moved;
+    traffic = traffic.filter(other => {
+      if (other.position.z < 14) return true;
+      scene.remove(other);
+      return false;
+    });
+    player.position.x += (LANES[lane] - player.position.x) * Math.min(1, seconds * 12);
+    if (traffic.some(other => Math.abs(other.position.z - player.position.z) < 3.2 && Math.abs(other.position.x - player.position.x) < 1.7)) crash();
+    show();
+  }
+
+  function frame(now) {
+    if (state === 'running') {
+      if (previous !== null) update(Math.min(0.05, (now - previous) / 1000));
+      previous = now;
+    }
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+
+  function resize() {
+    const width = Math.min(stage.clientWidth, 800);
+    renderer.setSize(width, Math.round(width * 9 / 16));
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft' || event.key === 'a') { event.preventDefault(); turn(-1); }
+    else if (event.key === 'ArrowRight' || event.key === 'd') { event.preventDefault(); turn(1); }
+    else if (event.key === ' ' || event.key === 'p') { event.preventDefault(); pause(); }
+  });
+  $('left').addEventListener('click', () => turn(-1));
+  $('right').addEventListener('click', () => turn(1));
+  $('start').addEventListener('click', () => { if (state !== 'running') start(); });
+  $('pause').addEventListener('click', pause);
+  $('again').addEventListener('click', () => { reset(); start(); });
+  window.addEventListener('resize', resize);
+  resize();
+  reset();
+  requestAnimationFrame(frame);
+})();

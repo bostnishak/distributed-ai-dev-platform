@@ -46,8 +46,8 @@ public class Handler {
 
     private static final int MAX_TEXT = 10_000;
     private static final double MAX_INTEGER = 9007199254740991d; // every language reads it back exactly
-    private static final java.util.regex.Pattern NEVER_NEGATIVE =
-            java.util.regex.Pattern.compile("(?i)stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$");
+    private static final java.util.regex.Pattern MAY_BE_NEGATIVE =
+            java.util.regex.Pattern.compile("(?i)temp|sicaklik|balance|bakiye|change|degisim|delta|diff|fark|latitude|longitude|enlem|boylam|offset|profit|kar_?zarar|net|score|puan|rakim|altitude|zone");
 
     private static final java.util.regex.Pattern DATE_NAME = java.util.regex.Pattern.compile("(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|enddate|duedate)(?:_|$)|[a-z](?:Date|Tarih|Tarihi)$");
     private static final java.util.regex.Pattern TIME_NAME = java.util.regex.Pattern.compile("(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$");
@@ -64,7 +64,32 @@ public class Handler {
         if (value instanceof Number number) {
             double amount = number.doubleValue();
             if (!Double.isFinite(amount) || Math.abs(amount) > MAX_INTEGER) return "'" + name + "' çok büyük";
-            if (amount < 0 && NEVER_NEGATIVE.matcher(name).find()) return "'" + name + "' negatif olamaz";
+            if (amount < 0 && !MAY_BE_NEGATIVE.matcher(name).find()) return "'" + name + "' negatif olamaz";
+        }
+        return "";
+    }
+
+    private static final List<Object> UNIQUE = loadUnique(); // two records may not share all fields of a rule
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> loadUnique() {
+        try {
+            return Files.exists(Path.of("unique.json")) ? (List<Object>) Json.parse(Files.readString(Path.of("unique.json"))) : List.of();
+        } catch (IOException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static String taken(String resource, Map<String, Object> made, String id) {
+        for (Object item : UNIQUE) {
+            var rule = (Map<?, ?>) item;
+            if (!resource.equals(rule.get("resource"))) continue;
+            var fields = (List<?>) rule.get("fields");
+            for (var row : TABLES.getOrDefault(resource, List.of())) {
+                if (!row.get("id").equals(id) && fields.stream().allMatch(f -> String.valueOf(row.get(f)).equals(String.valueOf(made.get(f))))) {
+                    return "aynı " + String.join(" + ", fields.stream().map(String::valueOf).toList()) + " ile bir kayıt zaten var";
+                }
+            }
         }
         return "";
     }
@@ -111,6 +136,8 @@ public class Handler {
             if (!method.equals("POST")) return fail(405, "yöntem desteklenmiyor");
             var made = read(raw, FIELDS.get(parts[0]), problem);
             if (made == null) return fail(400, problem[0]);
+            String clash = taken(parts[0], made, "");
+            if (!clash.isEmpty()) return fail(409, clash);
             made.put("id", UUID.randomUUID().toString().replace("-", ""));
             rows.add(made);
             save();
@@ -125,6 +152,8 @@ public class Handler {
             case "PUT", "PATCH":
                 var changed = read(raw, FIELDS.get(parts[0]), problem);
                 if (changed == null) return fail(400, problem[0]);
+                String clashing = taken(parts[0], changed, parts[1]);
+                if (!clashing.isEmpty()) return fail(409, clashing);
                 changed.put("id", parts[1]);
                 rows.set(index, changed);
                 save();

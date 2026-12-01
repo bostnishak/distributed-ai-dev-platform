@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <h1>__TITLE__</h1>
+  <section class="card">
+    <p class="big"><strong id="count">0</strong> / <span id="goal-shown">8</span> __UNIT__</p>
+    <progress id="progress" value="0" max="8" aria-label="Günlük ilerleme"></progress>
+    <div class="row">
+      <button type="button" id="add">__ADD__</button>
+      <button type="button" id="undo" class="ghost">Geri al</button>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Hatırlatma</h2>
+    <label>Kaç dakikada bir <input id="every" type="number" min="15" max="720" value="60"></label>
+    <label>Günlük hedef (__UNIT__) <input id="goal" type="number" min="1" max="50" value="8"></label>
+    <div class="row">
+      <button type="button" id="start">Hatırlatmayı başlat</button>
+      <button type="button" id="stop" class="ghost">Durdur</button>
+    </div>
+    <p id="status" role="status"></p>
+  </section>
+  <section class="card">
+    <h2>Son 7 gün</h2>
+    <table><thead><tr><th>Gün</th><th>__UNIT__</th></tr></thead><tbody id="history"></tbody></table>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

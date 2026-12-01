@@ -122,3 +122,10 @@ def test_page_lists_are_read_however_they_are_written(said, names):
 @pytest.mark.parametrize(("said", "seconds"), [("acelem var", 600), ("5 dakikada bitir", 300), ("yarım saat", 1800), ("30 saniyede yap", 30), ("30 dakikalık randevu sistemi", 0)])
 def test_time_budgets(said, seconds):
     assert panel_plan.budget_seconds(said) == seconds
+
+
+def test_a_full_stop_typed_for_a_comma_does_not_lose_the_pages():
+    spec = panel_builder.parse("Uygulama. Ekranlar: Özet. Üyeler, Ödemeler, Raporlar")
+    assert [name for name, _ in spec.screens] == ["Özet", "Üyeler", "Ödemeler", "Raporlar"]
+    kept = panel_builder.parse("Ekranlar: Özet, Üyeler. Renkler mavi olsun, koyu tema kullan.")
+    assert [name for name, _ in kept.screens] == ["Özet", "Üyeler"]

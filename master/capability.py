@@ -9,6 +9,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import android_apk
+import chat_app
+import game_templates
+
 _THREE_D_RE = re.compile(r"\b3 ?boyutlu\b|\b3[- ]?d\b|üç boyutlu|\bwebgl\b|three\.?js", re.IGNORECASE)
 _PRINT_RE = re.compile(r"yazıcı|printer|\bstl\b|\bcad\b|dxf|step|\bçiz", re.IGNORECASE)  # 3D drawings and models are another matter
 _REALTIME_RE = re.compile(r"gerçek zamanlı|canlı sohbet|mesajlaş|iki kişi|farklı (?:tarayıcı|cihaz|bilgisayar)\w*(?:\W+\w+){0,3}?\W+(?:mesaj|oyna|bağlan)|çok oyunculu|multiplayer|real[- ]?time chat", re.IGNORECASE)
@@ -26,15 +30,18 @@ NO_CHARGE = "Eksik: gerçek ödeme alınmaz; ödeme ekranı yalnız görünümd�
 
 def refusal(prompt: str) -> str:
     """The answer for a build that cannot work at all, "" when it can be built."""
-    if _THREE_D_RE.search(prompt) and re.search(r"oyun|game|sahne|yarış|simülasyon|gezin", prompt, re.IGNORECASE) and not _PRINT_RE.search(prompt):
-        return ("**3 boyutlu oyun/sahne kuramıyorum**, bu yüzden dakikalarca çalışmayacak bir şey üretmedim: 3B kütüphanesi (three.js) bu internetsiz ortamda yok ve yerel model WebGL kodunu güvenilir yazamıyor.\n\n"
+    if _THREE_D_RE.search(prompt) and re.search(r"oyun|game|sahne|yarış|simülasyon|gezin", prompt, re.IGNORECASE) and not _PRINT_RE.search(prompt) and not game_templates.wants(prompt):
+        return ("**Bu 3 boyutlu oyunu/sahneyi kuramıyorum**, bu yüzden dakikalarca çalışmayacak bir şey üretmedim: yerel model WebGL kodunu güvenilir yazamıyor. Sınanmış tek 3 boyutlu oyunum araba yarışı.\n\n"
                 "Yapabildiğim: aynı oyunu **2 boyutlu** (canvas) kurmak. İstersen `aynı oyunu 2 boyutlu yap` diye yaz.")
     return ""
 
 
 def before(prompt: str) -> list[str]:
     """Limits worth knowing before the wait."""
-    return [note for rx, note in ((_REALTIME_RE, NO_NETWORK), (_MOBILE_RE, NOT_A_PHONE_APP), (_CHARGE_RE, NO_CHARGE)) if rx.search(prompt) and not re.search(r"\bapi\b|servis|backend|arka uç", prompt, re.IGNORECASE)]
+    if re.search(r"\bapi\b|servis|backend|arka uç", prompt, re.IGNORECASE):
+        return []
+    checks = ((_REALTIME_RE, NO_NETWORK, chat_app.wants(prompt)), (_MOBILE_RE, NOT_A_PHONE_APP, android_apk.wanted(prompt)), (_CHARGE_RE, NO_CHARGE, False))
+    return [note for rx, note, built in checks if rx.search(prompt) and not built]
 
 
 def _code(ws_dir: Path) -> str:
@@ -46,6 +53,7 @@ def after(prompt: str, ws_dir: Path) -> list[str]:
     notes = before(prompt)
     if (ws_dir / "js" / "data.js").is_file():
         notes.append("Not: ekranlardaki kayıtlar ve sayılar örnek veridir; yalnız bu tarayıcıda saklanır.")
-    if _REMIND_RE.search(prompt):
-        notes.append(REMINDER_OPEN_ONLY if _TIMER_RE.search(_code(ws_dir)) else NO_REMINDER)
+    code = _code(ws_dir) if _REMIND_RE.search(prompt) else ""
+    if code and not (android_apk.wanted(prompt) and "AndroidBridge" in code):  # in the package the reminder arrives with the app closed
+        notes.append(REMINDER_OPEN_ONLY if _TIMER_RE.search(code) else NO_REMINDER)
     return notes

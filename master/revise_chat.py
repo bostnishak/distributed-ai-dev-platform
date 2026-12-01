@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from fastapi.responses import StreamingResponse
 
+import android_apk
 import assistant_cad_cnc as cad
 import capability
 import change_words
@@ -73,6 +74,8 @@ def last_workspace_id(history: str) -> str:
 
 def _specialised(ws_id: str, ws_dir, prompt: str) -> StreamingResponse | None:
     """Projects with their own way of being changed: exam calculators, file apps and backend services."""
+    if _APK_RE.search(prompt) and (ws_dir / "index.html").is_file():
+        return chat_stream.reply(_apk_stream(ws_dir), "android-paketi", "proje")
     if (ws_dir / "game.js").is_file() and (said := game_templates.revise(ws_dir, prompt)):
         return chat_stream.reply(_say(f"**Değişiklik uygulandı.** {said}\n\nÖnizlemeden dene.\n"), "oyun-ayari", "proje")
     if reply := service_revise.no_other_language(ws_dir, prompt):
@@ -133,6 +136,17 @@ def only_talk(prompt: str) -> bool:
     if phrasing.reports(low) and not phrasing.describes_a_screen(low):
         return True
     return phrasing.asks(low) and not _BROKEN_RE.search(low)
+
+
+_APK_RE = re.compile(r"\bapk\b|android (?:paketi|uygulaması(?:na)?)\s*(?:çevir|yap|ver|olarak)", re.IGNORECASE)
+
+
+async def _apk_stream(ws_dir):
+    import workspace_builder as wb
+
+    yield "Android paketi derleniyor...\n\n"
+    said = await asyncio.to_thread(android_apk.note, ws_dir, str(wb.load_workspace_meta(ws_dir).get("name") or "Uygulama"))
+    yield said.removeprefix("Not: ") + "\n"
 
 
 async def _say(text: str):

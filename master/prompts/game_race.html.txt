@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3B Araba Yarışı</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="wide">
+  <h1>3B Araba Yarışı</h1>
+  <p class="stats"><span>Skor: <strong id="score">0</strong></span> <span>En yüksek: <strong id="best">0</strong></span> <span>Hız: <strong id="speed">0</strong></span></p>
+  <div id="stage"></div>
+  <p id="status" role="status"></p>
+  <div class="buttons">
+    <button type="button" id="start">Başlat</button>
+    <button type="button" id="pause">Duraklat</button>
+    <button type="button" id="again">Yeniden başlat</button>
+  </div>
+  <div class="pad" aria-label="Yön düğmeleri">
+    <button type="button" id="left">Sol</button>
+    <button type="button" id="right">Sağ</button>
+  </div>
+  <p class="help">Sağ / sol ok tuşları ya da A ve D ile şerit değiştir. Boşluk ya da P: duraklat.</p>
+</main>
+<script src="vendor/three/build/three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

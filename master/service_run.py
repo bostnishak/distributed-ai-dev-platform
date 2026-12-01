@@ -152,7 +152,7 @@ def verify(ws_dir: Path, language: Language, test_file: str = "test_api.py", por
     with tempfile.TemporaryDirectory(prefix="cm6453_svc_") as tmp:
         stage = Path(tmp) / "ws"
         shutil.copytree(ws_dir, stage, ignore=shutil.ignore_patterns(".history", ".git", "node_modules", "data"))
-        mount = ["-v", f"{stage.resolve()}:/app", "-w", "/app", "-e", f"PORT={port}", "-e", "WEBHOOK_SECRET=test-secret", "-e", "PAYMENT_API_KEY=test-key", "-e", f"HOME={_TMP}"]
+        mount = ["-v", f"{stage.resolve()}:/app", "-w", "/app", "-e", f"PORT={port}", "-e", "WEBHOOK_SECRET=test-secret", "-e", "PAYMENT_API_KEY=test-key", "-e", "REGISTRATION=open", "-e", f"HOME={_TMP}"]
         try:
             built = _docker(["run", "--rm", "--network", "none", *_LIMITS, *mount, language.image, "sh", "-c", language.build], 240)
             if built.returncode != 0:
@@ -166,7 +166,7 @@ def verify(ws_dir: Path, language: Language, test_file: str = "test_api.py", por
                                "sh", "-c", f"{language.build} && {language.start}"], 120)
             if started.returncode != 0:
                 return False, "BAŞLATMA HATASI:\n" + started.stderr[-2000:]
-            tested = _docker(["run", "--rm", "--network", name, *_LIMITS, "-v", f"{stage.resolve()}:/app", "-w", "/app", "-e", "WEBHOOK_SECRET=test-secret", "-e", "PAYMENT_API_KEY=test-key",
+            tested = _docker(["run", "--rm", "--network", name, *_LIMITS, "-v", f"{stage.resolve()}:/app", "-w", "/app", "-e", "WEBHOOK_SECRET=test-secret", "-e", "PAYMENT_API_KEY=test-key", "-e", "REGISTRATION=open",
                               TEST_IMAGE, "python", test_file, f"http://service:{port}"], 240)
             report = (tested.stdout + tested.stderr)[-4000:]
             if tested.returncode != 0:

@@ -1,0 +1,83 @@
+(() => {
+  const $ = id => document.getElementById(id);
+  let name = sessionStorage.getItem('chat-name') || '';
+  let last = 0;
+  let listening = false;
+
+  const say = (text, bad) => { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; };
+
+  function show(message) {
+    const row = document.createElement('li');
+    row.className = message.name === name ? 'mine' : '';
+    const who = document.createElement('strong');
+    who.textContent = message.name;
+    const when = document.createElement('time');
+    when.textContent = new Date(message.at * 1000).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    const what = document.createElement('p');
+    what.textContent = message.text;
+    row.append(who, ' ', when, what);
+    $('messages').append(row);
+    $('messages').scrollTop = $('messages').scrollHeight;
+  }
+
+  async function listen() {
+    if (listening) return;
+    listening = true;
+    let first = true;
+    for (;;) {
+      try {
+        const reply = await fetch(`api/messages?after=${last}&name=${encodeURIComponent(name)}${first ? '&now=1' : ''}`);
+        if (!reply.ok) throw new Error(reply.status);
+        const data = await reply.json();
+        data.messages.filter(m => m.id > last).forEach(m => { show(m); last = m.id; });
+        $('online').textContent = data.online.join(', ') || '-';
+        first = false;
+        say('');
+      } catch (error) {
+        say('Sunucuya ulaşılamıyor, yeniden deneniyor...', true);
+        await new Promise(done => setTimeout(done, 3000));
+      }
+    }
+  }
+
+  function enter() {
+    $('who').hidden = true;
+    $('room').hidden = false;
+    $('me').textContent = `Sen: ${name}`;
+    $('text').focus();
+    listen();
+  }
+
+  $('who').addEventListener('submit', event => {
+    event.preventDefault();
+    const wanted = $('name').value.trim();
+    if (wanted.length < 2) { say('Adın en az 2 harf olmalı.', true); return; }
+    name = wanted;
+    sessionStorage.setItem('chat-name', name);
+    say('');
+    enter();
+  });
+
+  $('rename').addEventListener('click', () => {
+    $('room').hidden = true;
+    $('who').hidden = false;
+    $('name').value = name;
+    $('name').focus();
+  });
+
+  $('send').addEventListener('submit', async event => {
+    event.preventDefault();
+    const text = $('text').value.trim();
+    if (!text) return;
+    try {
+      const reply = await fetch('api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, text }) });
+      if (!reply.ok) throw new Error((await reply.json()).error);
+      $('text').value = '';
+      say('');
+    } catch (error) {
+      say(`Gönderilemedi: ${error.message}`, true);
+    }
+  });
+
+  if (name) enter();
+})();

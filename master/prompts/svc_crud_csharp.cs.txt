@@ -25,7 +25,7 @@ bool Fits(JsonNode value, string kind)
     };
 }
 
-var neverNegative = new System.Text.RegularExpressions.Regex("stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+var mayBeNegative = new System.Text.RegularExpressions.Regex("temp|sicaklik|balance|bakiye|change|degisim|delta|diff|fark|latitude|longitude|enlem|boylam|offset|profit|kar_?zarar|net|score|puan|rakim|altitude|zone", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
 var dateName = new System.Text.RegularExpressions.Regex(@"(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|enddate|duedate)(?:_|$)|[a-z](?:Date|Tarih|Tarihi)$");
 var timeName = new System.Text.RegularExpressions.Regex(@"(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$");
@@ -45,7 +45,7 @@ string Wrong(string name, JsonNode value)
     }
     if (element.ValueKind != JsonValueKind.Number) return "";
     if (!element.TryGetDouble(out var amount) || !double.IsFinite(amount) || Math.Abs(amount) > 9007199254740991d) return $"'{name}' çok büyük";
-    return amount < 0 && neverNegative.IsMatch(name) ? $"'{name}' negatif olamaz" : "";
+    return amount < 0 && !mayBeNegative.IsMatch(name) ? $"'{name}' negatif olamaz" : "";
 }
 
 async Task<(JsonObject Record, string Problem)> Read(HttpRequest request, Dictionary<string, string> wanted)
@@ -65,6 +65,20 @@ async Task<(JsonObject Record, string Problem)> Read(HttpRequest request, Dictio
         record[name] = data[name]!.DeepClone();
     }
     return (record, null);
+}
+
+// unique.json: [{"resource", "fields"}] — two records may not share all of these fields
+var unique = File.Exists("unique.json") ? JsonNode.Parse(File.ReadAllText("unique.json"))!.AsArray() : new JsonArray();
+
+string Taken(string resource, JsonObject made, string id)
+{
+    foreach (var rule in unique.Where(r => (string)r!["resource"]! == resource))
+    {
+        var wanted = rule!["fields"]!.AsArray().Select(f => (string)f!).ToArray();
+        if (tables[resource]!.AsArray().Any(row => (string)row!["id"]! != id && wanted.All(f => row[f]?.ToJsonString() == made[f]?.ToJsonString())))
+            return $"aynı {string.Join(" + ", wanted)} ile bir kayıt zaten var";
+    }
+    return "";
 }
 
 int IndexOf(JsonArray rows, string id)
@@ -133,6 +147,8 @@ app.MapPost("/{resource}", async (string resource, HttpRequest request) =>
     if (problem is not null) return Fail(400, problem);
     lock (gate)
     {
+        var clash = Taken(resource, record, "");
+        if (clash.Length > 0) return Fail(409, clash);
         record["id"] = Guid.NewGuid().ToString("N");
         tables[resource]!.AsArray().Add(record);
         Save();
@@ -163,6 +179,8 @@ app.MapMethods("/{resource}/{id}", new[] { "GET", "PUT", "PATCH", "DELETE" }, as
             Save();
             return Results.Json(new { deleted = id });
         }
+        var clashing = Taken(resource, changed!, id);
+        if (clashing.Length > 0) return Fail(409, clashing);
         changed!["id"] = id;
         rows[index] = changed;
         Save();

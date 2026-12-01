@@ -29,6 +29,7 @@ _LIBRARIES = (
     (r"katex[^?#]*\.css", ("katex/dist/katex.min.css",), "css"),
     (r"katex[^?#]*\.js|katex(?:@[\d.]+)?$", ("katex/dist/katex.min.js",), "js"),
     (r"cytoscape", ("cytoscape/dist/cytoscape.min.js",), "js"),
+    (r"(?:/|@)three(?:@[\d.]+)?(?:/|$)|three(?:\.min)?\.js", ("three/build/three.min.js",), "js"),
     (r"plotly", ("plotly.js-basic-dist-min/plotly-basic.min.js",), "js"),
 )
 _FONTS = {"inter": "fontsource-inter", "jetbrains mono": "fontsource-jetbrains-mono", "plus jakarta sans": "fontsource-plus-jakarta-sans"}

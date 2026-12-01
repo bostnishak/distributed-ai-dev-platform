@@ -101,9 +101,9 @@ def test_the_platforms_own_check_is_not_a_false_claim():
 def test_what_cannot_be_built_is_said(tmp_path):
     import capability
 
-    assert "3 boyutlu" in capability.refusal("tarayıcıda 3 boyutlu araba yarışı oyunu yap") and capability.refusal("2 boyutlu yılan oyunu yap") == ""
-    assert capability.NO_NETWORK in capability.before("gerçek zamanlı sohbet uygulaması yap, iki kişi mesajlaşabilsin")
-    assert capability.NOT_A_PHONE_APP in capability.before("Android için su içme hatırlatan mobil uygulama yap")
+    assert "3 boyutlu" in capability.refusal("tarayıcıda 3 boyutlu uzay savaşı oyunu yap") and capability.refusal("tarayıcıda 3 boyutlu araba yarışı oyunu yap") == "" and capability.refusal("2 boyutlu yılan oyunu yap") == ""
+    assert capability.NO_NETWORK in capability.before("çok oyunculu bir satranç oyunu yap")
+    assert capability.NOT_A_PHONE_APP in capability.before("iPhone için su içme hatırlatan mobil uygulama yap")
     (tmp_path / "app.js").write_text("const x = 1;", encoding="utf-8")
     assert capability.NO_REMINDER in capability.after("su içmeyi hatırlatan uygulama", tmp_path)
 

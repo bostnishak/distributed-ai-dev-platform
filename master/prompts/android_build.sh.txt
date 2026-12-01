@@ -1,0 +1,12 @@
+set -eu
+cd /work
+TOOLS=$ANDROID_HOME/build-tools/34.0.0
+JAR=$ANDROID_HOME/platforms/android-34/android.jar
+mkdir -p classes dex out
+$TOOLS/aapt2 link -o app.unsigned.apk -I "$JAR" --manifest AndroidManifest.xml -A assets
+javac -nowarn --release 11 -classpath "$JAR" -d classes src/*.java
+$TOOLS/d8 --min-api 26 --lib "$JAR" --output dex $(find classes -name '*.class')
+cd dex && zip -q ../app.unsigned.apk classes.dex && cd ..
+$TOOLS/zipalign -f 4 app.unsigned.apk aligned.apk
+$TOOLS/apksigner sign --ks /opt/debug.keystore --ks-pass pass:android --key-pass pass:android --out out/app.apk aligned.apk
+$TOOLS/apksigner verify out/app.apk

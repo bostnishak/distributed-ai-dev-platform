@@ -1,5 +1,5 @@
       - name: Servisi başlat
-        run: docker run -d --name app -p 8080:8080 -e WEBHOOK_SECRET=test-secret -e PAYMENT_API_KEY=test-key__OPTIONS__ app:ci
+        run: docker run -d --name app -p 8080:8080 -e WEBHOOK_SECRET=test-secret -e PAYMENT_API_KEY=test-key -e REGISTRATION=open__OPTIONS__ app:ci
       - name: Hazır olmasını bekle
         run: 'for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/health && break; sleep 1; done'
       - name: __NAME__

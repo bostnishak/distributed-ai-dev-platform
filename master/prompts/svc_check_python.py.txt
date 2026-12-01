@@ -10,7 +10,7 @@ _DATE_NAME = re.compile(r"(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startda
 _TIME_NAME = re.compile(r"(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$")
 _DAY = re.compile(r"^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$")
 _CLOCK = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$")
-_NEVER_NEGATIVE = re.compile(r"stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$", re.IGNORECASE)
+_MAY_BE_NEGATIVE = re.compile(r"temp|sicaklik|balance|bakiye|change|degisim|delta|diff|fark|latitude|longitude|enlem|boylam|offset|profit|kar_?zarar|net|score|puan|rakim|altitude|zone", re.IGNORECASE)
 
 
 def parse(raw):
@@ -43,4 +43,4 @@ def problem(name, value, kind):
         return f"'{name}' alanının türü {kind} olmalı"
     if abs(value) > MAX_INTEGER:
         return f"'{name}' çok büyük"
-    return f"'{name}' negatif olamaz" if value < 0 and _NEVER_NEGATIVE.search(name) else ""
+    return f"'{name}' negatif olamaz" if value < 0 and not _MAY_BE_NEGATIVE.search(name) else ""

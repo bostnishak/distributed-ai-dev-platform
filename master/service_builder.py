@@ -188,7 +188,7 @@ def _notes(prompt: str, contract: Contract, language: service_run.Language) -> l
         return notes
     if _SIGN_IN_RE.search(prompt) and not service_kit.supports_auth(language.key):
         notes.append(f"Eksik: kullanıcı girişi bu dilde ({language.key}) hazır değil; Python ya da Node.js iste.")
-    if _RULE_RE.search(prompt) and language.key not in service_kit.RULE_LANGUAGES:
+    if _RULE_RE.search(service_unique.rest(prompt)) and language.key not in service_kit.RULE_LANGUAGES:
         notes.append(f"Eksik: özel iş kuralları bu dilde ({language.key}) eklenemiyor; Python ya da Node.js iste.")
     return notes
 
@@ -200,11 +200,11 @@ def _database_note(dialects: list[str], language: str) -> str:
     return f"Not: {', '.join(server)} için şema ve docker-compose.yml yazıldı; servisin kendisi {_STORED.get(language, 'dosya deposu')} kullanıyor."
 
 
-def _write_resources(ws_dir: Path, prompt: str, contract: Contract, language: service_run.Language) -> None:
+def _write_resources(ws_dir: Path, prompt: str, contract: Contract) -> None:
     if not contract.resources:
         return
     (ws_dir / "resources.json").write_text(contract.resources, encoding="utf-8")
-    if language.key in service_kit.RULE_LANGUAGES and (unique := service_unique.detect(prompt, json.loads(contract.resources))):
+    if unique := service_unique.detect(prompt, json.loads(contract.resources)):
         (ws_dir / "unique.json").write_text(json.dumps(unique, ensure_ascii=False), encoding="utf-8")
 
 
@@ -236,7 +236,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     sign_in = bool(_SIGN_IN_RE.search(prompt)) and contract.kind == "crud"
     service_kit.install(ws_dir, language.key, contract.kind, sign_in=sign_in)
     (ws_dir / "test_api.py").write_text(contract.test, encoding="utf-8")
-    _write_resources(ws_dir, prompt, contract, language)
+    _write_resources(ws_dir, prompt, contract)
     if dialects:
         service_kit.write_database_files(ws_dir, service_kit.tables_of(contract.kind, contract.resources), dialects, language.key)
     (ws_dir / ".gitignore").write_text("data/\n.env\n__pycache__/\nnode_modules/\nbin/\nobj/\n", encoding="utf-8")

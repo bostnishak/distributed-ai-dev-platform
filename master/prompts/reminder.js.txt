@@ -1,0 +1,82 @@
+(() => {
+  const $ = id => document.getElementById(id);
+  const MESSAGE = '__MESSAGE__';
+  const read = () => { try { return JSON.parse(localStorage.getItem('reminder')) || {}; } catch { return {}; } };
+  const state = { days: {}, goal: 8, every: 60, running: false, ...read() };
+  const phone = window.AndroidBridge;  // present in the Android package: reminders arrive while the app is closed
+  let timer = null;
+
+  const save = () => localStorage.setItem('reminder', JSON.stringify(state));
+  const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const today = () => state.days[dayKey(new Date())] || 0;
+
+  function show(message) {
+    const count = today();
+    $('count').textContent = count;
+    $('goal-shown').textContent = state.goal;
+    $('progress').max = state.goal;
+    $('progress').value = Math.min(count, state.goal);
+    $('history').replaceChildren(...[0, 1, 2, 3, 4, 5, 6].map(back => {
+      const date = new Date();
+      date.setDate(date.getDate() - back);
+      const row = document.createElement('tr');
+      for (const text of [back ? date.toLocaleDateString('tr-TR') : 'Bugün', state.days[dayKey(date)] || 0]) {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        row.append(cell);
+      }
+      return row;
+    }));
+    if (message !== undefined) $('status').textContent = message;
+  }
+
+  function add(step) {
+    state.days[dayKey(new Date())] = Math.max(0, today() + step);
+    save();
+    show(today() >= state.goal ? 'Günlük hedefine ulaştın.' : '');
+  }
+
+  function remind() {
+    if (today() >= state.goal) return;
+    if (window.Notification && Notification.permission === 'granted') new Notification(MESSAGE);
+    show(MESSAGE);
+  }
+
+  async function start() {
+    const every = Number($('every').value);
+    if (!Number.isFinite(every) || every < 15 || every > 720) { show('Süre 15 ile 720 dakika arasında olmalı.'); return; }
+    state.every = every;
+    state.running = true;
+    save();
+    clearInterval(timer);
+    if (phone) {
+      phone.remind(every, MESSAGE);
+      show(`Her ${every} dakikada bir bildirim gelecek; uygulama kapalıyken de (Android birkaç dakika geciktirebilir).`);
+      return;
+    }
+    if (window.Notification && Notification.permission === 'default') await Notification.requestPermission();
+    timer = setInterval(remind, every * 60000);
+    show(`Her ${every} dakikada bir hatırlatılacak. Tarayıcıda yalnız bu sayfa açıkken çalışır.`);
+  }
+
+  function stop() {
+    state.running = false;
+    save();
+    clearInterval(timer);
+    if (phone) phone.cancel();
+    show('Hatırlatma durduruldu.');
+  }
+
+  $('add').addEventListener('click', () => add(1));
+  $('undo').addEventListener('click', () => add(-1));
+  $('start').addEventListener('click', start);
+  $('stop').addEventListener('click', stop);
+  $('goal').addEventListener('change', () => {
+    const goal = Math.round(Number($('goal').value));
+    if (goal >= 1 && goal <= 50) { state.goal = goal; save(); show(''); } else { $('goal').value = state.goal; show('Hedef 1 ile 50 arasında olmalı.'); }
+  });
+  $('every').value = state.every;
+  $('goal').value = state.goal;
+  show('');
+  if (state.running) start();
+})();

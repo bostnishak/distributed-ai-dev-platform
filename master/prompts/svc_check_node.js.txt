@@ -4,7 +4,7 @@ const DATE_NAME = /(?:^|_)(?:date|datetime|tarih|tarihi|birthdate|startdate|endd
 const TIME_NAME = /(?:^|_)(?:time|saat|saati)$|[a-z](?:Time|Saat|Saati)$/;
 const DAY = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
-const NEVER_NEGATIVE = /stock|stok|price|fiyat|amount|tutar|quantity|adet|miktar|count|capacity|kapasite|^age$|^yas$/i;
+const MAY_BE_NEGATIVE = /temp|sicaklik|balance|bakiye|change|degisim|delta|diff|fark|latitude|longitude|enlem|boylam|offset|profit|kar_?zarar|net|score|puan|rakim|altitude|zone/i;
 
 function parse(raw) {
   try {
@@ -26,7 +26,7 @@ function problem(name, value, kind) {
   if (kind === "boolean") return typeof value === "boolean" ? "" : `'${name}' alanının türü boolean olmalı`;
   if (typeof value !== "number" || !Number.isFinite(value) || (kind === "integer" && !Number.isInteger(value))) return `'${name}' alanının türü ${kind} olmalı`;
   if (Math.abs(value) > Number.MAX_SAFE_INTEGER) return `'${name}' çok büyük`;
-  return value < 0 && NEVER_NEGATIVE.test(name) ? `'${name}' negatif olamaz` : "";
+  return value < 0 && !MAY_BE_NEGATIVE.test(name) ? `'${name}' negatif olamaz` : "";
 }
 
 module.exports = { parse, problem };

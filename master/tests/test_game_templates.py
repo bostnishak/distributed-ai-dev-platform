@@ -62,3 +62,37 @@ def test_the_sandbox_page_check_can_draw_on_a_canvas(tmp_path):
     if result is None:
         pytest.skip("jsdom yok")
     assert result["errors"] == []
+
+
+def test_the_3d_race_renders_steers_and_crashes(tmp_path):
+    import shutil
+
+    import asset_vault
+
+    sync_api = pytest.importorskip("playwright.sync_api")
+    three = asset_vault.source() / "three" / "build" / "three.min.js"
+    if not three.is_file():
+        pytest.skip("three.js kasada yok (python scripts/vendor_fetch.py --libs-only)")
+    assert game_templates.which("tarayıcıda 3 boyutlu araba yarışı oyunu yap") == "race" and not game_templates.which("3 boyutlu uzay oyunu")
+    (tmp_path / "vendor" / "three" / "build").mkdir(parents=True)
+    shutil.copyfile(three, tmp_path / "vendor" / "three" / "build" / "three.min.js")
+    for name, prompt in (("index.html", "game_race.html.txt"), ("game.js", "game_race.js.txt"), ("styles.css", "game_snake.css.txt")):
+        (tmp_path / name).write_text(load_prompt(prompt), encoding="utf-8")
+    with sync_api.sync_playwright() as driver:
+        browser = driver.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        page = browser.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script("let n = 0; Math.random = () => 0.5;")  # every car comes in the middle lane
+        page.goto((tmp_path / "index.html").resolve().as_uri())
+        page.wait_for_timeout(500)
+        assert page.locator("#stage canvas").count() == 1
+        page.keyboard.press("p")
+        page.click("#start")
+        page.wait_for_function("document.getElementById('status').textContent.includes('Çarptın')", timeout=60000)
+        assert int(page.inner_text("#best")) > 0
+        page.click("#again")
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_timeout(7000)
+        assert "sürüyor" in page.inner_text("#status") and not errors, (page.inner_text("#status"), errors)
+        browser.close()

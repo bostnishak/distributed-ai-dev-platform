@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <h1>__TITLE__</h1>
+  <form id="who">
+    <label>Adın <input id="name" maxlength="24" autocomplete="nickname"></label>
+    <button type="submit">Sohbete gir</button>
+  </form>
+  <section id="room" hidden>
+    <p class="meta"><span id="me"></span> <button type="button" id="rename" class="ghost">Adı değiştir</button></p>
+    <p class="meta">Çevrimiçi: <span id="online">-</span></p>
+    <ol id="messages" aria-live="polite"></ol>
+    <form id="send">
+      <input id="text" maxlength="500" placeholder="Mesaj yaz" aria-label="Mesaj" autocomplete="off">
+      <button type="submit">Gönder</button>
+    </form>
+  </section>
+  <p id="status" role="status"></p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
