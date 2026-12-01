@@ -32,15 +32,15 @@ Docker ya da birim testiyle doğrulandı, sohbetten aynı istek tekrarlanmadı.
 | 47 | Model yanlış kod yazabilir; kod deneniyor ve "testten geçmedi" deniyor. Testi de model yazdığı için yanılabilir; bu söyleniyor. |
 | 62 | Düzeltilen proje zip olarak veriliyor ve Python fonksiyonları fonksiyon adlarından yazılan testlerle deneniyor. Bu testler her durumu kanıtlamaz; öteki dillerde yalnız sözdizimi denetleniyor. |
 | 78 | Ev/aylık bütçe tablosu sabit düzenle, toplam ve kalan formülleriyle üretiliyor. Başka tabloların düzenini model seçiyor. |
-| 81 | Belge raporlarında istekte ve kaynaklarda geçmeyen ya da yalnız başka bir konudan söz eden cümlelerde geçen rakamlar tek tek yazılıyor. Denetim kelime benzerliğine dayanır; doğruluğu kesin kanıtlamaz. |
-| 86 | Sona ulaşılamayan adım, soruda biten süreç ve tek kollu soru yakalanıp yazılıyor. Akışın konuya uygun mantığı garanti değil. |
+| 81 | Kaynakta geçmeyen ya da model denetimine göre başka bir şey için geçen rakamlar yazılıyor. Model denetimi yanılabilir. |
+| 86 | Akışın biçimi koddan, mantığı yerel modelle denetleniyor; model yanılabilir. |
 | 89 | Yerel Stable Diffusion 1.5 ile çiziliyor. Ekran kartı doluysa işlemcide hızlı örneklemeyle yaklaşık 40 saniye sürer. Resim içindeki yazı bozuk çıkar. |
 | 93 | Eksi sayı reddediliyor; adı eksi olabileceğini düşündüren alanlar (bakiye, sıcaklık gibi) hariç. |
 | 105 | Platformun formu ve modelin elle yazdığı giriş alanları denetleniyor. Elle yazılan alan, alandan çıkınca ya da Enter'da denetlenir. |
 | 122, 129 | Şablonlu işler saniyeler sürüyor; modelin yazdığı oyun, uygulama ve animasyonlar 5–35 dakika (model 8 GB ekran kartına sığmıyor). |
-| 123, 124 | İki tarayıcılı gerçek zamanlı sohbet yalnız hazır şablonla; parola yok. Başka çok kullanıcılı gerçek zamanlı uygulamalar kurulamıyor. |
+| 123, 124 | Gerçek zamanlı sohbeti model yazıyor; mesaj testleri geçiyor, sayfanın iki tarayıcıda davranışı otomatik denenmiyor. |
 | 125, 126 | Android paketi (APK) üretiliyor, deneme imzalı; mağazaya yüklenemez, gerçek telefonda denenmedi. iPhone paketi yok. |
-| 127 | Mobil istekte model ekranların bir kısmını yazamayabiliyor; yerine platform ekranı konuyor ve söyleniyor. |
+| 127 | Çok ekranlı istekleri model tek dosyada yazıyor; her ekranın eksiksiz olduğu otomatik denenmiyor. |
 | 107, 113, 114, 128 | Oyun, animasyon, 3B sahne ve temel uygulamalar artık hazır şablonla değil yerel yapay zekaya yazdırılıyor, tarayıcıda deneniyor, oyunlarda ekran görüntüsüne bakılıyor ve onarılıyor. İş 5–35 dakika sürer; karmaşık oyunlar (ör. satranç) bozuk çıkabilir ve platform bunu söyler. |
 
 ### Taramadan sonra bulunan
@@ -161,7 +161,7 @@ Docker ya da birim testiyle doğrulandı, sohbetten aynı istek tekrarlanmadı.
 | 83 | K | "Yazıyı büyüt, dalga turkuaz olsun" | Logo kayboluyor; altın renkli soyut desen geliyor |
 | 84 | Y | Bahar şenliği afişi | Başlık "NİSAN"; "Bahar Şenliği" küçük etikette, saat 14:00 yok |
 | 85 | Y | Veritabanı ER diyagramı | İlişkiler yanlış, "Ürününler" yazım hatası, etiketler kesik |
-| 86 | Y | Kütüphane akış diyagramı | Süreç "Ödeme başarılı mı?" sorusuyla bitiyor; mantık hatalı |
+| 86 | Akışın biçimi koddan, mantığı yerel modelle denetleniyor; model yanılabilir. |
 | 87 | K | "Şu verilerle sütun grafiği çiz" | "Çizemiyorum" diyor, veriler hiç kullanılmıyor |
 | 88 | Y | Ölçüleri verilen delikli plaka (CAD) | "Konu çizemiyorum" |
 | 89 | O | Belirli bir nesne resmi (kedi) | Çizemiyor (kurulu motor sınırı) |
@@ -217,7 +217,7 @@ Docker ya da birim testiyle doğrulandı, sohbetten aynı istek tekrarlanmadı.
 | 124 | Y | Aynı uygulamanın ekranları | Mesaj ve kullanıcı tabloları boş, "İsim Değiştir" düğmesi hiçbir şey yapmıyor; 628 saniye |
 | 125 | K | Android su hatırlatma uygulaması | Android uygulaması değil web sayfası üretiyor ve bunu söylemiyor |
 | 126 | K | Aynı uygulamanın asıl işi (hatırlatma) | Hiçbir bildirim ya da zamanlayıcı kodu yok |
-| 127 | Y | Aynı uygulamanın ekranları | Ana ekran yazılamadı, boş grafik, `undefined`/`NaN`; 915 saniye |
+| 127 | Çok ekranlı istekleri model tek dosyada yazıyor; her ekranın eksiksiz olduğu otomatik denenmiyor. |
 | 128 | K | Tarayıcıda 3B araba yarışı | Çalışmıyor (`THREE` tanımsız, çift tanımlı değişken, eksik dosyalar); 828 saniye |
 | 129 | Y | Üretim süreleri | Küçük istekler 8–15 dakika sürüyor ve çoğu sonunda çalışmıyor |
 

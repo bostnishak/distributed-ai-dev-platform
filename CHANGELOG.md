@@ -3,6 +3,15 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Hazır uygulama kalmadı (2026-12-01)
+
+- Hatırlatıcı, tanıtım sitesi, kamera/mikrofon sayfası ve çok ekranlı uygulamalar da yerel modele yazdırılır; tıklanınca bir şey yapmayan düğmeler bildirilir.
+- Servis kodunu (ödeme hariç) ve sohbet uygulamasını model yazar; internete kapalı kutuda kara kutu testlerle sınanır ve onarılır. Testler güvenlik denetimi değildir.
+- Dosya işleme uygulamasında sunucu ve sayfa iskeleti, sınav hesaplayıcıda aritmetik hâlâ platformundur.
+- Hazır sürümler yalnız `TEMPLATES=on` ile geri gelir.
+- Akış diyagramının mantığı ve rapordaki rakamların anlamı yerel modele de denetletilir (model yanılabilir).
+- Küçük model (qwen3.5:9b) ölçüldü: 4 istekten 0'ı geçti, belirgin hız kazancı yok; varsayılan büyük model kaldı.
+
 ## [Yayınlanmamış] - Oyun ve animasyonları yapay zeka yazıyor (2026-12-01)
 
 - Hazır oyun şablonları varsayılan olarak kapalı (`GAME_TEMPLATES=on` ile açılır); oyun, animasyon, 3B sahne ve temel uygulamaları yerel model yazar (`CRAFT_MODEL` ile seçilir).
