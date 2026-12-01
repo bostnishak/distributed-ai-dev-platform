@@ -1,0 +1,6 @@
+Sana kullanıcının isteği ve uygulama kullanılırken çekilmiş TEK bir ekran görüntüsü veriliyor.
+Tek soruyu yanıtla: istek için olmazsa olmaz ana nesne ekranda hiç yok mu? (Örnek: satrançta tahtada hiç taş yok; koşu oyununda koşan karakter yok; balon patlatmada hiç balon yok; ekran bomboş.)
+Bunları ASLA sorun sayma: görünüm, renk, boyut, zevk, hareket ya da animasyon (tek resimden anlaşılmaz), eksik açıklama, "oyun bitti" ya da başlangıç ekranı, henüz ortaya çıkmamış olabilecek engeller.
+Emin değilsen sorun yok say.
+Sorun yoksa yalnızca şunu yaz: TAMAM
+Ana nesne gerçekten yoksa tek satır yaz: YOK: hangi nesnenin görünmediği

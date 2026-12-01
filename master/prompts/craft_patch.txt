@@ -1,0 +1,11 @@
+Dosyayı baştan yazma. Yalnızca değişecek yerleri şu biçimde ver, her değişiklik için bir parça:
+
+<<<<<<< ARA
+dosyada aynen bulunan, yalnızca bir kez geçen satırlar
+=======
+onların yerine gelecek satırlar
+>>>>>>> YENI
+
+ARA kısmını dosyadan harfi harfine kopyala ve kısa tut (birkaç satır). Parçaların dışında kısa bir açıklama yazabilirsin.
+Hatanın görüldüğü satırı değil nedenini düzelt (örneğin oyun başlamadan boş olan bir değişkeni kullanan her yeri koru).
+Dosyanın büyük bölümü değişmek zorundaysa bunun yerine TAM dosyayı tek ```html bloğunda ver.

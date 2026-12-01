@@ -48,7 +48,7 @@ def _located(error: Any, source: str, syntax: list[int]) -> str:
     return f"JavaScript hatası: {str(error)[:200]}" + (f" ({quoted})" if quoted else "")
 
 
-def _use(page: Any) -> None:
+def _use(page: Any, keep: Path | None = None) -> None:
     """Press what a visitor would press: the start button, the keys of a game, the middle of the drawing."""
     for key in _KEYS:  # people press keys before they press start; that must not break anything
         page.keyboard.press(key if key not in ("Space", "Enter") else "Shift")
@@ -56,7 +56,7 @@ def _use(page: Any) -> None:
         if _START_RE.search(button.inner_text() or "") and (spot := button.bounding_box()):
             page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)  # a pulsing button never counts as "stable"
             break
-    page.wait_for_timeout(200)
+    _keep_picture(page, keep)  # before the keys can end the game
     for key in _KEYS:
         page.keyboard.press(key)
         page.wait_for_timeout(60)
@@ -86,9 +86,9 @@ def _calculator(page: Any) -> list[str]:
     return []
 
 
-def _after_use(page: Any, moving: bool) -> list[str]:
+def _after_use(page: Any, moving: bool, keep: Path | None = None) -> list[str]:
     before = _picture(page)
-    _use(page)
+    _use(page, keep)
     page.wait_for_timeout(700)
     first = _picture(page)
     found = [] if _changed(before, first) > 150 else ["başlat düğmesi, ok tuşları, boşluk ve tıklama ekranda hiçbir şeyi değiştirmiyor"]
@@ -104,7 +104,7 @@ def _after_use(page: Any, moving: bool) -> list[str]:
 def _keep_picture(page: Any, keep: Path | None) -> None:
     """What a person sees while using it; the model looks at this in its own review."""
     if keep:
-        page.wait_for_timeout(1500)
+        page.wait_for_timeout(1200)  # long enough for things that appear after the start
         page.screenshot(path=str(keep))
 
 
@@ -137,13 +137,13 @@ def problems(url: str, kind: str, keep: Path | None = None) -> list[str] | None:
             if kind == "calculator":
                 said += _calculator(page)
             elif kind in ("game", "scene", "board"):
-                said += _after_use(page, moving=kind != "board")
+                said += _after_use(page, kind != "board", keep)
             elif kind == "animation":
                 first = _picture(page)
                 page.wait_for_timeout(900)
                 if _changed(first, _picture(page)) < 60:
                     said.append("animasyon yok: 1 saniye arayla ekran aynı")
-            _keep_picture(page, keep)
+            _keep_picture(page, None if kind in ("game", "scene", "board") else keep)  # games were pictured right after start
             page.set_viewport_size({"width": 360, "height": 700})
             page.wait_for_timeout(400)
             if page.evaluate("document.documentElement.scrollWidth > innerWidth + 8"):
@@ -151,4 +151,5 @@ def problems(url: str, kind: str, keep: Path | None = None) -> list[str] | None:
             browser.close()
     except PlaywrightError as exc:
         said.append(f"sayfa kullanılamadı (yanıt vermiyor ya da düğme tıklanamıyor): {str(exc).splitlines()[0][:160]}")
-    return list(dict.fromkeys([*(_located(error, source, syntax) for error in thrown), *said]))[:8]
+    once = {str(error): _located(error, source, syntax) for error in reversed(thrown)}
+    return list(dict.fromkeys([*reversed(once.values()), *said]))[:8]

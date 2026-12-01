@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from prompt_loader import load_prompt
+import page_patch
 
 _GAME_RE = re.compile(r"\boyun\w*|\bgame\b|tetris|yılan|\bsnake\b|satranç|candy\s*crush|şeker\s+patlat|temple\s*run|\bpong\b|flappy|\b2048\b|mayın\s+tarlası|sudoku|parkur|arkanoid|breakout", re.IGNORECASE)
 _TURN_RE = re.compile(r"satran|dama\b|\u015feker|candy|e\u015fle|haf\u0131za|2048|xox|tic.?tac|sudoku|may\u0131n|bulmaca|kelime|kart oyun|tavla|okey", re.IGNORECASE)
@@ -86,7 +87,6 @@ async def ask(model: str, system: str, user: str, picture: Path | None = None) -
     asked: dict[str, Any] = {"role": "user", "content": user}
     if picture and picture.is_file():
         asked["images"] = [base64.b64encode(picture.read_bytes()).decode("ascii")]
-        asked["content"] += "\n\nEkli resim sayfanın kullanılırken görüntüsü. Ana karakter, nesneler ve yazılar açıkça görünüyor mu? Görünmeyen, çok karanlık, üst üste binen ya da boş kalan ne varsa koddan düzelt."
     result = await gateway.default_client.chat([{"role": "system", "content": system}, asked], model=model, profile="code",
                                                num_predict=_OUTPUT_TOKENS, num_ctx=_CONTEXT, timeout_s=1800.0, feature="app_craft", max_retries=0)
     return result.content
@@ -121,22 +121,34 @@ def tried(ws_dir: Path, wanted: str) -> list[str] | None:
     import preview_server
 
     preview_server.start_preview_server_background()
+    picture_of(ws_dir).unlink(missing_ok=True)  # never judge an older attempt's picture
     return craft_check.problems(f"{preview_server.get_preview_origin()}/preview/{ws_dir.name}/index.html", wanted, picture_of(ws_dir))
 
 
-async def _attempt(ws_dir: Path, answer: str, wanted: str) -> tuple[str, list[str] | None]:
-    page = extract(answer)
+async def _attempt(ws_dir: Path, answer: str, wanted: str, base: str = "") -> tuple[str, list[str] | None]:
+    page = extract(answer) or (page_patch.apply(base, answer) if base else "")
     if not page:
-        return "", ["model tam bir HTML dosyası vermedi (yarım kaldı ya da kod bloğu yok)"]
+        return "", ["model uygulanabilir bir dosya ya da parça vermedi (yarım kaldı ya da ARA satırları dosyada yok)"]
     (ws_dir / "index.html").write_text(page, encoding="utf-8")
     return page, await asyncio.to_thread(tried, ws_dir, wanted)
 
 
-async def _change_request(ws_dir: Path, prompt: str, change: str, looked_for: str) -> str:
+async def _seen(ws_dir: Path, prompt: str, looked_for: str, model: str, faults: list[str] | None) -> list[str] | None:
+    """A game can run without errors and still not show its player or pieces; the model is asked to look."""
+    if faults != [] or looked_for not in ("game", "board") or not picture_of(ws_dir).is_file():
+        return faults
+    said = (await ask(model, load_prompt("craft_look.txt"), f"İstek: {prompt}", picture_of(ws_dir))).strip()
+    if not said.upper().startswith("YOK"):
+        return faults
+    return [f"ekran görüntüsünde ana nesne görünmüyor: {said.partition(':')[2].strip()[:160]} (nesnenin oluşturulduğunu, konumunu, rengini ve çizildiğini kontrol et)"]
+
+
+async def _change_request(ws_dir: Path, prompt: str, change: str, looked_for: str, model: str) -> str:
     page = (ws_dir / "index.html").read_text(encoding="utf-8")
     faults = await asyncio.to_thread(tried, ws_dir, looked_for) or []
+    faults = faults or await _seen(ws_dir, prompt, looked_for, model, faults) or []
     return (f"İlk istek: {prompt}\nKullanıcının şimdiki isteği: {change}\nTarayıcıda görülen sorunlar: {'; '.join(faults) or 'yok'}\n\n"
-            f"Mevcut dosya:\n```html\n{page}```\n\nİsteneni yap, çalışan kısımları koru ve TAM dosyayı tek ```html bloğunda ver.")
+            f"Mevcut dosya:\n```html\n{page}```\n\nİsteneni yap, çalışan kısımları koru.\n" + load_prompt("craft_patch.txt"))
 
 
 async def craft(ws_dir: Path, prompt: str, wanted: str, model: str, change: str = "") -> AsyncIterator[dict[str, Any]]:
@@ -145,18 +157,21 @@ async def craft(ws_dir: Path, prompt: str, wanted: str, model: str, change: str 
     prepare(ws_dir, prompt)
     yield {"type": "status", "message": f"Yapay zeka yazıyor ({model}). Bu birkaç dakika sürer..."}
     looked_for = checked_as(prompt, wanted)
-    first = await _change_request(ws_dir, prompt, change, looked_for) if change else prompt
-    best, faults = await _attempt(ws_dir, await ask(model, system, first), looked_for)
+    first = await _change_request(ws_dir, prompt, change, looked_for, model) if change else prompt
+    current = (ws_dir / "index.html").read_text(encoding="utf-8") if change else ""
+    best, faults = await _attempt(ws_dir, await ask(model, system, first), looked_for, current)
+    faults = await _seen(ws_dir, prompt, looked_for, model, faults)
     rounds = 1
     while faults and rounds <= REPAIRS:
         yield {"type": "status", "message": f"Tarayıcıda denendi, sorun bulundu ({'; '.join(faults)[:200]}). Model düzeltiyor..."}
         again = f"İstek: {prompt}\n\nBu dosya tarayıcıda denendi ve şu sorunlar bulundu:\n- " + "\n- ".join(faults) + (
-            f"\n\nDosya:\n```html\n{best}```\n\nSorunların nedenini bul ve düzeltilmiş TAM dosyayı tek ```html bloğunda ver." if best else "\n\nDosyayı baştan, daha kısa ve eksiksiz yaz.")
-        page, found = await _attempt(ws_dir, await ask(model, system, again), looked_for)
+            f"\n\nDosya:\n```html\n{best}```\n\nSorunların nedenini bul.\n" + load_prompt("craft_patch.txt") if best else "\n\nDosyayı baştan, daha kısa ve eksiksiz yaz.")
+        page, found = await _attempt(ws_dir, await ask(model, system, again), looked_for, best)
+        found = await _seen(ws_dir, prompt, looked_for, model, found) if page else found
         rounds += 1
         if page and (not best or len(found or []) <= len(faults)):
             best, faults = page, found
-    if best and faults == []:
+    if best and faults == [] and looked_for not in ("game", "board"):
         yield {"type": "status", "message": "İlk denetimler geçti. Model kendi kodunu eksiklere karşı gözden geçiriyor..."}
         page, found = await _attempt(ws_dir, await ask(model, system + "\n" + load_prompt("craft_review.txt"), f"İstek: {prompt}\n\n```html\n{best}```", picture_of(ws_dir)), looked_for)
         rounds += 1

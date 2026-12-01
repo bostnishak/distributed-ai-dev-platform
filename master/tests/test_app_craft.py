@@ -8,6 +8,7 @@ import app_craft
 import assistant_cad_cnc
 import craft_check
 import game_templates
+import page_patch
 
 pytestmark = pytest.mark.integration
 
@@ -68,7 +69,7 @@ def test_faults_go_back_to_the_model_until_the_page_works(tmp_path, monkeypatch)
         return [e async for e in app_craft.craft(tmp_path, "oyun yap", "game", "sahte")]
 
     events = asyncio.run(run())
-    assert events[-1]["problems"] == [] and events[-1]["rounds"] == 3 and "nothing is not defined" in asked[1]
+    assert events[-1]["problems"] == [] and events[-1]["rounds"] == 2 and "nothing is not defined" in asked[1]
     assert "DENENDİ" in app_craft.verdict(events[-1], "sahte")[0]
 
 
@@ -94,3 +95,24 @@ def test_a_change_to_a_model_written_page_goes_through_the_same_loop(monkeypatch
 
     assert asyncio.run(run()) == [{"type": "done"}]
     assert seen == ["d\u00fczelt"]
+
+
+def test_a_repair_given_as_pieces_changes_only_those_lines():
+    page = "<html>\n  <script>\n    let a = null;\n    a.go();\n  </script>\n</html>"
+    answer = "<<<<<<< ARA\nlet a = null;\n=======\n    let a = { go() {} };\n>>>>>>> YENI\n"
+    assert page_patch.apply(page, answer) == page.replace("    let a = null;", "    let a = { go() {} };")
+    assert page_patch.apply(page, answer.replace("null", "1")) == ""
+    assert page_patch.apply(page, "a\u00e7\u0131klama") == ""
+
+
+def test_a_game_that_does_not_show_its_pieces_is_a_fault(tmp_path, monkeypatch):
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"png")
+
+    async def fake_ask(model, system, user, picture=None):
+        return "YOK: taslar"
+
+    monkeypatch.setattr(app_craft, "ask", fake_ask)
+    monkeypatch.setattr(app_craft, "picture_of", lambda ws_dir: shot)
+    assert "taslar" in asyncio.run(app_craft._seen(tmp_path, "satranc", "board", "sahte", []))[0]
+    assert asyncio.run(app_craft._seen(tmp_path, "hesap", "calculator", "sahte", [])) == []
