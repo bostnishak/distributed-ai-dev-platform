@@ -135,18 +135,18 @@ async def _attempt(ws_dir: Path, answer: str, wanted: str, base: str = "") -> tu
 
 async def _seen(ws_dir: Path, prompt: str, looked_for: str, model: str, faults: list[str] | None) -> list[str] | None:
     """A game can run without errors and still not show its player or pieces; the model is asked to look."""
-    if faults != [] or looked_for not in ("game", "board") or not picture_of(ws_dir).is_file():
+    if faults is None or looked_for not in ("game", "board") or not picture_of(ws_dir).is_file():
         return faults
     said = (await ask(model, load_prompt("craft_look.txt"), f"İstek: {prompt}", picture_of(ws_dir))).strip()
     if not said.upper().startswith("YOK"):
         return faults
-    return [f"ekran görüntüsünde ana nesne görünmüyor: {said.partition(':')[2].strip()[:160]} (nesnenin oluşturulduğunu, konumunu, rengini ve çizildiğini kontrol et)"]
+    return [*faults, f"ekran görüntüsünde ana nesne görünmüyor: {said.partition(':')[2].strip()[:160]} (nesnenin oluşturulduğunu, konumunu, rengini ve çizildiğini kontrol et)"]
 
 
 async def _change_request(ws_dir: Path, prompt: str, change: str, looked_for: str, model: str) -> str:
     page = (ws_dir / "index.html").read_text(encoding="utf-8")
     faults = await asyncio.to_thread(tried, ws_dir, looked_for) or []
-    faults = faults or await _seen(ws_dir, prompt, looked_for, model, faults) or []
+    faults = await _seen(ws_dir, prompt, looked_for, model, faults) or []
     return (f"İlk istek: {prompt}\nKullanıcının şimdiki isteği: {change}\nTarayıcıda görülen sorunlar: {'; '.join(faults) or 'yok'}\n\n"
             f"Mevcut dosya:\n```html\n{page}```\n\nİsteneni yap, çalışan kısımları koru.\n" + load_prompt("craft_patch.txt"))
 
