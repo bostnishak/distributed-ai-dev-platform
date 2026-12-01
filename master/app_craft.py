@@ -7,9 +7,12 @@ faults back, and says honestly what is still wrong.
 from __future__ import annotations
 
 import asyncio
+import base64
+import functools
 import os
 import re
 import shutil
+import tempfile
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +21,7 @@ from typing import Any
 from prompt_loader import load_prompt
 
 _GAME_RE = re.compile(r"\boyun\w*|\bgame\b|tetris|yılan|\bsnake\b|satranç|candy\s*crush|şeker\s+patlat|temple\s*run|\bpong\b|flappy|\b2048\b|mayın\s+tarlası|sudoku|parkur|arkanoid|breakout", re.IGNORECASE)
+_TURN_RE = re.compile(r"satran|dama\b|\u015feker|candy|e\u015fle|haf\u0131za|2048|xox|tic.?tac|sudoku|may\u0131n|bulmaca|kelime|kart oyun|tavla|okey", re.IGNORECASE)
 _SCENE_RE = re.compile(r"\b3 ?boyutlu\b|\b3[- ]?d\b|üç boyutlu|three\.?js|\bwebgl\b", re.IGNORECASE)
 _ANIMATION_RE = re.compile(r"animasyon\w*|\banimated\b|\banimation\b|parallax", re.IGNORECASE)
 _CALCULATOR_RE = re.compile(r"hesap\s+makine\w*|\bcalculator\b", re.IGNORECASE)
@@ -76,10 +80,14 @@ def extract(answer: str) -> str:
     return ""
 
 
-async def ask(model: str, system: str, user: str) -> str:
+async def ask(model: str, system: str, user: str, picture: Path | None = None) -> str:
     import gateway
 
-    result = await gateway.default_client.chat([{"role": "system", "content": system}, {"role": "user", "content": user}], model=model, profile="code",
+    asked: dict[str, Any] = {"role": "user", "content": user}
+    if picture and picture.is_file():
+        asked["images"] = [base64.b64encode(picture.read_bytes()).decode("ascii")]
+        asked["content"] += "\n\nEkli resim sayfanın kullanılırken görüntüsü. Ana karakter, nesneler ve yazılar açıkça görünüyor mu? Görünmeyen, çok karanlık, üst üste binen ya da boş kalan ne varsa koddan düzelt."
+    result = await gateway.default_client.chat([{"role": "system", "content": system}, asked], model=model, profile="code",
                                                num_predict=_OUTPUT_TOKENS, num_ctx=_CONTEXT, timeout_s=1800.0, feature="app_craft", max_retries=0)
     return result.content
 
@@ -87,6 +95,11 @@ async def ask(model: str, system: str, user: str) -> str:
 def system_for(prompt: str, wanted: str) -> str:
     system = load_prompt("craft_system.txt")
     return system + "\n" + load_prompt("craft_three.txt") if wanted == "scene" or _SCENE_RE.search(prompt) else system
+
+
+def checked_as(prompt: str, wanted: str) -> str:
+    """Chess, candy matching and the like stand still until the player moves; they are not held to "must move"."""
+    return "board" if wanted == "game" and _TURN_RE.search(prompt) else wanted
 
 
 def prepare(ws_dir: Path, prompt: str) -> None:
@@ -99,12 +112,16 @@ def prepare(ws_dir: Path, prompt: str) -> None:
         shutil.copyfile(source, ws_dir / "vendor" / _THREE)
 
 
+def picture_of(ws_dir: Path) -> Path:
+    return Path(tempfile.gettempdir()) / f"craft-{ws_dir.name}.png"
+
+
 def tried(ws_dir: Path, wanted: str) -> list[str] | None:
     import craft_check
     import preview_server
 
     preview_server.start_preview_server_background()
-    return craft_check.problems(f"{preview_server.get_preview_origin()}/preview/{ws_dir.name}/index.html", wanted)
+    return craft_check.problems(f"{preview_server.get_preview_origin()}/preview/{ws_dir.name}/index.html", wanted, picture_of(ws_dir))
 
 
 async def _attempt(ws_dir: Path, answer: str, wanted: str) -> tuple[str, list[str] | None]:
@@ -115,24 +132,33 @@ async def _attempt(ws_dir: Path, answer: str, wanted: str) -> tuple[str, list[st
     return page, await asyncio.to_thread(tried, ws_dir, wanted)
 
 
-async def craft(ws_dir: Path, prompt: str, wanted: str, model: str) -> AsyncIterator[dict[str, Any]]:
+async def _change_request(ws_dir: Path, prompt: str, change: str, looked_for: str) -> str:
+    page = (ws_dir / "index.html").read_text(encoding="utf-8")
+    faults = await asyncio.to_thread(tried, ws_dir, looked_for) or []
+    return (f"İlk istek: {prompt}\nKullanıcının şimdiki isteği: {change}\nTarayıcıda görülen sorunlar: {'; '.join(faults) or 'yok'}\n\n"
+            f"Mevcut dosya:\n```html\n{page}```\n\nİsteneni yap, çalışan kısımları koru ve TAM dosyayı tek ```html bloğunda ver.")
+
+
+async def craft(ws_dir: Path, prompt: str, wanted: str, model: str, change: str = "") -> AsyncIterator[dict[str, Any]]:
     """Status lines, then {"type": "crafted", "problems": [...] or None, "rounds": n}; index.html holds the best attempt."""
     system = system_for(prompt, wanted)
     prepare(ws_dir, prompt)
     yield {"type": "status", "message": f"Yapay zeka yazıyor ({model}). Bu birkaç dakika sürer..."}
-    best, faults = await _attempt(ws_dir, await ask(model, system, prompt), wanted)
+    looked_for = checked_as(prompt, wanted)
+    first = await _change_request(ws_dir, prompt, change, looked_for) if change else prompt
+    best, faults = await _attempt(ws_dir, await ask(model, system, first), looked_for)
     rounds = 1
     while faults and rounds <= REPAIRS:
         yield {"type": "status", "message": f"Tarayıcıda denendi, sorun bulundu ({'; '.join(faults)[:200]}). Model düzeltiyor..."}
         again = f"İstek: {prompt}\n\nBu dosya tarayıcıda denendi ve şu sorunlar bulundu:\n- " + "\n- ".join(faults) + (
             f"\n\nDosya:\n```html\n{best}```\n\nSorunların nedenini bul ve düzeltilmiş TAM dosyayı tek ```html bloğunda ver." if best else "\n\nDosyayı baştan, daha kısa ve eksiksiz yaz.")
-        page, found = await _attempt(ws_dir, await ask(model, system, again), wanted)
+        page, found = await _attempt(ws_dir, await ask(model, system, again), looked_for)
         rounds += 1
-        if page and (not best or len(found or []) < len(faults)):
+        if page and (not best or len(found or []) <= len(faults)):
             best, faults = page, found
     if best and faults == []:
         yield {"type": "status", "message": "İlk denetimler geçti. Model kendi kodunu eksiklere karşı gözden geçiriyor..."}
-        page, found = await _attempt(ws_dir, await ask(model, system + "\n" + load_prompt("craft_review.txt"), f"İstek: {prompt}\n\n```html\n{best}```"), wanted)
+        page, found = await _attempt(ws_dir, await ask(model, system + "\n" + load_prompt("craft_review.txt"), f"İstek: {prompt}\n\n```html\n{best}```", picture_of(ws_dir)), looked_for)
         rounds += 1
         if page and found == [] and len(page) > 0.7 * len(best):
             best = page
@@ -165,7 +191,7 @@ async def stream_generate(prompt: str, model_override: str | None = None) -> Asy
     ws_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC).isoformat()
     meta = {"id": ws_id, "name": title, "project_type": "game" if wanted == "game" else "web", "description": prompt[:180], "entry_point": "index.html",
-            "requested_dirs": [], "model": model, "prompt": prompt, "created_at": now, "updated_at": now}
+            "requested_dirs": [], "crafted": True, "model": model, "prompt": prompt, "created_at": now, "updated_at": now}
     wb.save_workspace_meta(ws_dir, meta)
     yield {"type": "plan", "workspace": meta, "files": [{"path": "index.html", "purpose": "tüm uygulama"}]}
     result: dict[str, Any] = {}
@@ -178,3 +204,38 @@ async def stream_generate(prompt: str, model_override: str | None = None) -> Asy
     meta["versions"] = wb.list_snapshots(ws_dir)
     wb.save_workspace_meta(ws_dir, meta)
     yield {"type": "done", "workspace": meta, "tree": wb.build_file_tree(ws_dir), "warnings": verdict(result, model)}
+
+
+async def stream_change(ws_dir: Path, instruction: str, model_override: str | None) -> AsyncIterator[dict[str, Any]]:
+    import workspace_builder as wb
+
+    meta = wb.load_workspace_meta(ws_dir)
+    model = await model_for(model_override)
+    prompt = meta.get("prompt") or meta.get("description", "")
+    wb.create_snapshot(ws_dir, f"önce: {instruction[:60]}")
+    result: dict[str, Any] = {}
+    async for event in craft(ws_dir, prompt, kind(prompt) or "app", model, change=instruction):
+        if event["type"] == "crafted":
+            result = event
+        else:
+            yield event
+    wb.create_snapshot(ws_dir, instruction[:60])
+    meta["versions"] = wb.list_snapshots(ws_dir)
+    wb.save_workspace_meta(ws_dir, meta)
+    yield {"type": "done", "workspace": meta, "tree": wb.build_file_tree(ws_dir), "warnings": verdict(result, model)}
+
+
+def takes_over(iterate: Any) -> Any:
+    """Changes to a page the model wrote whole are made and tried the same way it was made."""
+    @functools.wraps(iterate)
+    async def routed(ws_id: str, instruction: str, model_override: str | None = None) -> AsyncIterator[dict[str, Any]]:
+        import security_scan
+        import workspace_builder as wb
+
+        ws_dir = wb.safe_workspace_dir(ws_id)
+        mine = ws_dir.is_dir() and wb.load_workspace_meta(ws_dir).get("crafted") and (ws_dir / "index.html").is_file()
+        events = stream_change(ws_dir, security_scan.redact(instruction), model_override) if mine else iterate(ws_id, instruction, model_override)
+        async for event in events:
+            yield event
+
+    return routed

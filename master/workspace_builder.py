@@ -12,6 +12,7 @@ desktop apps, full-stack apps) directly into real workspace directories on disk,
 
 from __future__ import annotations
 
+import app_craft
 import ast
 import asyncio
 import json
@@ -533,12 +534,12 @@ def _select_iterate_targets(
     return targets[:8]
 
 
+@app_craft.takes_over
 async def stream_iterate_project(
     ws_id: str,
     instruction: str,
     model_override: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Modify or add files in an existing workspace based on a follow-up prompt."""
     ws_dir = safe_workspace_dir(ws_id)
     if not ws_dir.is_dir():
         raise FileNotFoundError("Çalışma alanı bulunamadı.")
@@ -546,7 +547,6 @@ async def stream_iterate_project(
     meta = load_workspace_meta(ws_dir)
     model = await pick_coder_model(model_override)
     existing_files = list_relative_files(ws_dir)
-
     yield {"type": "status", "message": f"Değişiklik planı çıkarılıyor ({model})..."}
     plan_prompt = (
         f"Mevcut proje: {meta.get('name')} ({meta.get('project_type')})\n"

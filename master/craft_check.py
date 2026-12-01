@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import re
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageChops
@@ -32,19 +33,37 @@ def _blank(picture: Image.Image) -> bool:
     return bool(colours) and max(count for count, _ in colours) > 0.995 * 90 * 70
 
 
+def _watch_syntax(page: Any, found: list[int]) -> None:
+    channel = page.context.new_cdp_session(page)
+    channel.on("Runtime.exceptionThrown", lambda event: found.append(int(event["exceptionDetails"].get("lineNumber", -1)) + 1)
+               if "SyntaxError" in str(event["exceptionDetails"].get("exception", {}).get("className", "")) else None)
+    channel.send("Runtime.enable")
+
+
+def _located(error: Any, source: str, syntax: list[int]) -> str:
+    """The error with the lines it came from; without them a model rarely finds its own mistake."""
+    lines = source.split("\n")
+    spots = [int(n) for n in re.findall(r"index\.html[^:\s]*:(\d+):\d+", str(getattr(error, "stack", "") or ""))][:3] or syntax[:1]
+    quoted = "; ".join(f"satır {n}: {lines[n - 1].strip()[:90]}" for n in dict.fromkeys(spots) if 0 < n <= len(lines))
+    return f"JavaScript hatası: {str(error)[:200]}" + (f" ({quoted})" if quoted else "")
+
+
 def _use(page: Any) -> None:
     """Press what a visitor would press: the start button, the keys of a game, the middle of the drawing."""
+    for key in _KEYS:  # people press keys before they press start; that must not break anything
+        page.keyboard.press(key if key not in ("Space", "Enter") else "Shift")
     for button in page.locator("button:visible").all()[:12]:
-        if _START_RE.search(button.inner_text() or ""):
-            button.click(timeout=2000)
+        if _START_RE.search(button.inner_text() or "") and (spot := button.bounding_box()):
+            page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)  # a pulsing button never counts as "stable"
             break
     page.wait_for_timeout(200)
     for key in _KEYS:
         page.keyboard.press(key)
         page.wait_for_timeout(60)
     canvas = page.locator("canvas:visible")
-    if canvas.count():
-        canvas.first.click(timeout=2000)
+    box = canvas.first.bounding_box() if canvas.count() else None
+    if box:  # a plain mouse click: panels lying over the drawing are normal and not a fault
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
 
 def _calculator(page: Any) -> list[str]:
@@ -82,7 +101,14 @@ def _after_use(page: Any, moving: bool) -> list[str]:
     return found
 
 
-def problems(url: str, kind: str) -> list[str] | None:
+def _keep_picture(page: Any, keep: Path | None) -> None:
+    """What a person sees while using it; the model looks at this in its own review."""
+    if keep:
+        page.wait_for_timeout(1500)
+        page.screenshot(path=str(keep))
+
+
+def problems(url: str, kind: str, keep: Path | None = None) -> list[str] | None:
     """What is wrong with the page; None when no browser could be used."""
     try:
         from playwright.sync_api import Error as PlaywrightError
@@ -90,14 +116,19 @@ def problems(url: str, kind: str) -> list[str] | None:
     except ImportError:
         return None
     said: list[str] = []
+    thrown: list[Any] = []
+    source = ""
+    syntax: list[int] = []
     try:
         with sync_playwright() as driver:
             browser = driver.chromium.launch(args=list(_GL))
             page = browser.new_page(viewport=_VIEW)
-            page.on("pageerror", lambda error: said.append(f"JavaScript hatası: {str(error)[:200]}"))
+            page.on("pageerror", lambda error: thrown.append(error))
+            _watch_syntax(page, syntax)
             page.on("console", lambda m: said.append(f"konsol hatası: {m.text[:200]}") if m.type == "error" and "favicon" not in m.text else None)
             page.on("requestfailed", lambda r: said.append(f"yüklenemeyen dosya: {r.url[-80:]}"))
-            page.goto(url, timeout=20000)
+            response = page.goto(url, timeout=20000)
+            source = response.text() if response else ""
             page.wait_for_timeout(1000)
             if _blank(_picture(page)):
                 said.append("sayfa açılınca ekran bomboş")
@@ -105,13 +136,14 @@ def problems(url: str, kind: str) -> list[str] | None:
                 said.append("sayfa yatayda taşıyor")
             if kind == "calculator":
                 said += _calculator(page)
-            elif kind in ("game", "scene"):
-                said += _after_use(page, moving=True)
+            elif kind in ("game", "scene", "board"):
+                said += _after_use(page, moving=kind != "board")
             elif kind == "animation":
                 first = _picture(page)
                 page.wait_for_timeout(900)
                 if _changed(first, _picture(page)) < 60:
                     said.append("animasyon yok: 1 saniye arayla ekran aynı")
+            _keep_picture(page, keep)
             page.set_viewport_size({"width": 360, "height": 700})
             page.wait_for_timeout(400)
             if page.evaluate("document.documentElement.scrollWidth > innerWidth + 8"):
@@ -119,4 +151,4 @@ def problems(url: str, kind: str) -> list[str] | None:
             browser.close()
     except PlaywrightError as exc:
         said.append(f"sayfa kullanılamadı (yanıt vermiyor ya da düğme tıklanamıyor): {str(exc).splitlines()[0][:160]}")
-    return list(dict.fromkeys(said))[:8]
+    return list(dict.fromkeys([*(_located(error, source, syntax) for error in thrown), *said]))[:8]

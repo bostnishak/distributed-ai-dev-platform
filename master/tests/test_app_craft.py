@@ -16,7 +16,7 @@ _GAME = """<!doctype html><html><head><meta name="viewport" content="width=devic
 <button id="go">Başlat</button><canvas id="c" width="300" height="200"></canvas><script>
 const paint = document.getElementById('c').getContext('2d'); let on = false, x = 0;
 document.getElementById('go').addEventListener('click', () => { on = true; });
-function frame() { paint.fillStyle = '#000'; paint.fillRect(0, 0, 300, 200); paint.fillStyle = '#0f0'; paint.fillRect(x, 80, 60, 60); if (on) x = (x + 3) % 240; requestAnimationFrame(frame); }
+function frame() { paint.fillStyle = '#000'; paint.fillRect(0, 0, 300, 200); paint.fillStyle = on ? '#0f0' : '#08f'; paint.fillRect(x, 80, 60, 60); if (on) x = (x + 3) % 240; requestAnimationFrame(frame); }
 frame();
 </script></body></html>"""
 
@@ -57,7 +57,7 @@ def test_faults_go_back_to_the_model_until_the_page_works(tmp_path, monkeypatch)
     answers = [_BROKEN, _GAME, _GAME]
     asked = []
 
-    async def fake_ask(model, system, user):
+    async def fake_ask(model, system, user, picture=None):
         asked.append(user)
         return "```html\n" + answers[len(asked) - 1] + "\n```"
 
@@ -70,3 +70,27 @@ def test_faults_go_back_to_the_model_until_the_page_works(tmp_path, monkeypatch)
     events = asyncio.run(run())
     assert events[-1]["problems"] == [] and events[-1]["rounds"] == 3 and "nothing is not defined" in asked[1]
     assert "DENENDİ" in app_craft.verdict(events[-1], "sahte")[0]
+
+
+def test_a_change_to_a_model_written_page_goes_through_the_same_loop(monkeypatch, tmp_path):
+    import workspace_builder as wb
+
+    seen = []
+
+    async def fake(ws_dir, instruction, model_override):
+        seen.append(instruction)
+        yield {"type": "done"}
+
+    async def old(ws_id, instruction, model_override=None):
+        yield {"type": "status", "message": "old"}
+
+    monkeypatch.setattr(app_craft, "stream_change", fake)
+    monkeypatch.setattr(wb, "safe_workspace_dir", lambda ws_id: tmp_path)
+    monkeypatch.setattr(wb, "load_workspace_meta", lambda ws_dir: {"crafted": True})
+    (tmp_path / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    async def run():
+        return [event async for event in app_craft.takes_over(old)("x", "d\u00fczelt")]
+
+    assert asyncio.run(run()) == [{"type": "done"}]
+    assert seen == ["d\u00fczelt"]
