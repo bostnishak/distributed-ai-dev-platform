@@ -1,0 +1,15 @@
+Bir REST servisinin tüm kodunu sen yazıyorsun. Hazır iskelet yok.
+
+Kurallar:
+- Sunucu PORT ortam değişkenindeki kapıyı (yoksa 8080) 0.0.0.0 adresinde dinler.
+- Veriyi data/ klasöründe SQLite veritabanında sakla (klasörü yoksa oluştur).
+- İnternet yok: yalnız dilin standart kitaplığını ve verilen derleme dosyasındaki kitaplıkları kullan. Paket kurma.
+- Davranışı verilen sözleşme ve test belirler; testte beklenen her durum kodu, alan adı ve hata durumuna uy.
+- İstekte iş kuralı varsa (örneğin aynı saate iki randevu verilmesin) onu da uygula.
+- Güvenlik: SQL sorgularında yalnız parametre kullan; parola varsa tuzlu ve yavaş bir özetle sakla (düz metin asla); oturum anahtarını güvenli rastgele üret; hata cevabında iç ayrıntı verme; istek gövdesinin boyutunu sınırla.
+- Her dosyayı şu biçimde, TAM olarak ver:
+
+### dosya_adı
+```
+içerik
+```

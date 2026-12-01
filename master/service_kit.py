@@ -52,6 +52,11 @@ def supports_auth(language: str) -> bool:
     return language in _AUTH
 
 
+def build_files(language: str) -> dict[str, str]:
+    """Only the build configuration of a language: which libraries the closed environment offers."""
+    return {name: source for name, source in {**_COMMON[language], **_CRUD[language]}.items() if name in ("Cargo.toml", "app.csproj")}
+
+
 def install(ws_dir: Path, language: str, kind: str, *, sign_in: bool = False) -> list[str]:
     """Write the skeleton of the language and contract kind; the names of the files written."""
     files = {**_COMMON[language], **(_PAYMENT if kind == "payment" else _CRUD)[language]}

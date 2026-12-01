@@ -7,6 +7,7 @@ writes them. A rule file is kept only if every check still passes and the rule r
 
 from __future__ import annotations
 
+import app_craft
 import asyncio
 import json
 import logging
@@ -20,10 +21,12 @@ from typing import Any
 import ci_flow
 import emoji_policy
 import json_repair
+import service_craft
 import service_database
 import service_kit
 import service_run
 import service_unique
+import templates_switch
 from prompt_loader import load_prompt
 
 _log = logging.getLogger(__name__)
@@ -234,7 +237,11 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     files = [{"path": language.source, "purpose": "servis"}, {"path": "test_api.py", "purpose": "davranış testleri"}, {"path": "README.md", "purpose": "kullanım"}]
     yield {"type": "plan", "workspace": meta, "files": files}
     sign_in = bool(_SIGN_IN_RE.search(prompt)) and contract.kind == "crud"
-    service_kit.install(ws_dir, language.key, contract.kind, sign_in=sign_in)
+    by_model = not templates_switch.enabled() and contract.kind == "crud"  # payments stay on the tested skeleton: the user kept them out
+    if by_model:
+        service_craft.prepare(ws_dir, language.key, sign_in)
+    else:
+        service_kit.install(ws_dir, language.key, contract.kind, sign_in=sign_in)
     (ws_dir / "test_api.py").write_text(contract.test, encoding="utf-8")
     _write_resources(ws_dir, prompt, contract)
     if dialects:
@@ -247,7 +254,8 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
         warnings.insert(0, f"Eksik: {', '.join(missing)} desteklemiyorum; istediğin veritabanı KULLANILMADI, servis {_STORED.get(language.key, 'dosya deposu')} ile çalışıyor. Desteklenenler: SQLite, PostgreSQL, MySQL.")
     if note := _database_note(dialects, language.key):
         warnings.append(note)
-    async for event in _prove(ws_dir, prompt, contract, language, generate):
+    proof = service_craft.write(ws_dir, prompt, contract, language, await app_craft.model_for(None)) if by_model else _prove(ws_dir, prompt, contract, language, generate)
+    async for event in proof:
         if event["type"] == "verdict":
             result, extra = event["result"], event["warnings"]
         else:

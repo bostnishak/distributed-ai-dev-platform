@@ -9,6 +9,7 @@ import assistant_cad_cnc
 import craft_check
 import game_templates
 import project_flow
+import service_craft
 import page_patch
 
 pytestmark = pytest.mark.integration
@@ -130,3 +131,10 @@ def test_a_button_that_does_nothing_is_reported(tmp_path):
     page = '<!doctype html><html><body><button>Bos</button><button onclick="this.textContent=1">Calisan</button></body></html>'
     found = _check(tmp_path, page, "app")
     assert any("Bos" in line and "Calisan" not in line for line in found)
+
+
+def test_the_model_files_of_a_service_are_taken_by_name_only():
+    fence = chr(96) * 3
+    parts = [('handler.py', 'x = 1'), ('../evil.py', 'y'), ('server.py', 'z')]
+    answer = ''.join(f'### {name}{chr(10)}{fence}python{chr(10)}{text}{chr(10)}{fence}{chr(10)}' for name, text in parts)
+    assert service_craft.files_in(answer, ('server.py', 'handler.py')) == {'handler.py': 'x = 1' + chr(10), 'server.py': 'z' + chr(10)}
