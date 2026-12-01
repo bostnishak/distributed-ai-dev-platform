@@ -8,6 +8,7 @@ import app_craft
 import assistant_cad_cnc
 import craft_check
 import game_templates
+import project_flow
 import page_patch
 
 pytestmark = pytest.mark.integration
@@ -116,3 +117,16 @@ def test_a_game_that_does_not_show_its_pieces_is_a_fault(tmp_path, monkeypatch):
     monkeypatch.setattr(app_craft, "picture_of", lambda ws_dir: shot)
     assert "taslar" in asyncio.run(app_craft._seen(tmp_path, "satranc", "board", "sahte", []))[0]
     assert asyncio.run(app_craft._seen(tmp_path, "hesap", "calculator", "sahte", [])) == []
+
+
+def test_pages_that_had_ready_made_versions_now_go_to_the_model(monkeypatch):
+    monkeypatch.delenv("TEMPLATES", raising=False)
+    for ask in ("su içme hatırlatıcısı uygulaması yap", "kahve dükkanım için tanıtım sitesi yap"):
+        events = asyncio.run(project_flow._shipped(ask, "auto", None))
+        assert events.ag_code.co_filename.endswith("app_craft.py"), ask
+
+
+def test_a_button_that_does_nothing_is_reported(tmp_path):
+    page = '<!doctype html><html><body><button>Bos</button><button onclick="this.textContent=1">Calisan</button></body></html>'
+    found = _check(tmp_path, page, "app")
+    assert any("Bos" in line and "Calisan" not in line for line in found)

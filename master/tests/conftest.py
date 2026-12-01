@@ -20,6 +20,7 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CNC_JOBS_DIR", tmp_path / "cnc_jobs")
     monkeypatch.setattr(config, "AGENT_TOKEN", TEST_TOKEN)
     monkeypatch.setenv("SD_PYTHON", "")  # a test never starts the image engine of this computer
+    monkeypatch.setenv("TEMPLATES", "on")  # older tests exercise the ready-made versions; the default is tested on its own
 
 
 _REQUIRED_OPS09_MARKERS = frozenset({"unit", "contract", "integration", "e2e", "slow", "security"})

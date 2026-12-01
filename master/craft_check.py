@@ -14,7 +14,7 @@ from PIL import Image, ImageChops
 
 _START_RE = re.compile(r"başla|başlat|oyna|start|play|giriş|yeni oyun", re.IGNORECASE)
 _KEYS = ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter")
-_GL = ("--use-angle=swiftshader", "--enable-unsafe-swiftshader")
+_GL = ("--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream")
 _ON_TOP = "b => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!e && b.contains(e); }"
 _VIEW = {"width": 900, "height": 700}
 _SUMS = (("7", ("\u00d7", "x", "*"), "8", "56"), ("9", ("-", "\u2212"), "4", "5"))
@@ -114,6 +114,39 @@ def _keep_picture(page: Any, keep: Path | None) -> None:
         page.screenshot(path=str(keep))
 
 
+def _dead_buttons(page: Any, url: str) -> list[str]:
+    """Visible buttons that change neither the page nor anything else when a person presses them."""
+    dead: list[str] = []
+    for index in range(min(page.locator("button:visible").count(), 10)):
+        page.goto(url, timeout=20000)
+        page.wait_for_timeout(300)
+        button = page.locator("button:visible").nth(index)
+        if not button.count() or not button.evaluate(_ON_TOP) or button.evaluate("b => b.type === 'submit' && !!b.form"):
+            continue
+        label, before = button.inner_text().strip()[:30], (page.content(), _picture(page))
+        box = button.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_timeout(500)
+        if page.content() == before[0] and _changed(before[1], _picture(page)) < 400:
+            dead.append(label or f"{index + 1}. düğme")
+    return [f"tıklanınca hiçbir şey yapmayan düğmeler: {', '.join(dead[:6])}"] if dead else []
+
+
+def _by_kind(page: Any, url: str, kind: str, keep: Path | None) -> list[str]:
+    if kind == "calculator":
+        return _calculator(page)
+    if kind in ("game", "scene", "board"):
+        return _after_use(page, kind != "board", keep)
+    if kind == "app":
+        return _dead_buttons(page, url)
+    if kind == "animation":
+        first = _picture(page)
+        page.wait_for_timeout(900)
+        if _changed(first, _picture(page)) < 60:
+            return ["animasyon yok: 1 saniye arayla ekran aynı"]
+    return []
+
+
 def problems(url: str, kind: str, keep: Path | None = None) -> list[str] | None:
     """What is wrong with the page; None when no browser could be used."""
     try:
@@ -140,15 +173,7 @@ def problems(url: str, kind: str, keep: Path | None = None) -> list[str] | None:
                 said.append("sayfa açılınca ekran bomboş")
             if page.evaluate("document.documentElement.scrollWidth > innerWidth + 4"):
                 said.append("sayfa yatayda taşıyor")
-            if kind == "calculator":
-                said += _calculator(page)
-            elif kind in ("game", "scene", "board"):
-                said += _after_use(page, kind != "board", keep)
-            elif kind == "animation":
-                first = _picture(page)
-                page.wait_for_timeout(900)
-                if _changed(first, _picture(page)) < 60:
-                    said.append("animasyon yok: 1 saniye arayla ekran aynı")
+            said += _by_kind(page, url, kind, keep)
             _keep_picture(page, None if kind in ("game", "scene", "board") else keep)  # games were pictured right after start
             page.set_viewport_size({"width": 360, "height": 700})
             page.wait_for_timeout(400)
