@@ -30,9 +30,8 @@ NO_CHARGE = "Eksik: gerçek ödeme alınmaz; ödeme ekranı yalnız görünümd�
 
 def refusal(prompt: str) -> str:
     """The answer for a build that cannot work at all, "" when it can be built."""
-    if _THREE_D_RE.search(prompt) and re.search(r"oyun|game|sahne|yarış|simülasyon|gezin", prompt, re.IGNORECASE) and not _PRINT_RE.search(prompt) and not game_templates.wants(prompt):
-        return ("**Bu 3 boyutlu oyunu/sahneyi kuramıyorum**, bu yüzden dakikalarca çalışmayacak bir şey üretmedim: yerel model WebGL kodunu güvenilir yazamıyor. Sınanmış tek 3 boyutlu oyunum araba yarışı.\n\n"
-                "Yapabildiğim: aynı oyunu **2 boyutlu** (canvas) kurmak. İstersen `aynı oyunu 2 boyutlu yap` diye yaz.")
+    if _THREE_D_RE.search(prompt) and re.search(r"unity|unreal|godot|\bvr\b|sanal gerçeklik", prompt, re.IGNORECASE) and not _PRINT_RE.search(prompt):
+        return "**Bunu kuramıyorum:** Unity, Unreal, Godot ve sanal gerçeklik projeleri üretemiyorum. Tarayıcıda çalışan 3 boyutlu (three.js) bir sahne ya da oyun deneyebilirim."
     return ""
 
 

@@ -9,10 +9,10 @@ from typing import Any
 
 from fastapi import UploadFile
 
+import app_craft
 import device_app
 import exam_calc
 import file_app
-import game_templates
 import panel_plan
 import service_builder
 from workspace_batches import wants_single_html
@@ -137,7 +137,7 @@ def is_project_build_request(prompt: str, file: UploadFile | None) -> bool:
         return True
     if re.search(r"nedir|ne demek|açıkla(?!ma)|acikla(?!ma)|farkı ne|farki ne|nasıl yapılır|nasil yapilir|nasıl oluşturulur|nasil olusturulur|how to ", lower):  # "açıklama" is a field name
         return False
-    if game_templates.wants(prompt) and _BARE_WISH_RE.search(lower):  # a shipped game, however it is worded
+    if app_craft.wants(prompt) and (_BARE_WISH_RE.search(lower) or PROJECT_ACTION_RE.search(lower)):  # a game or animation, however it is worded
         return True
     if service_builder.wants_service(lower) or exam_calc.wants(lower) or file_app.wants(lower) or device_app.wants(lower):  # a backend, an exam calculator, a file tool
         return True

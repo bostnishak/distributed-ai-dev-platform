@@ -1,0 +1,122 @@
+"""A page the model wrote is opened and used in a real browser; what goes wrong is listed in words the model can act on.
+
+This proves that it opens, draws, moves and answers input. It cannot prove that every rule of a game is right.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from typing import Any
+
+from PIL import Image, ImageChops
+
+_START_RE = re.compile(r"başla|başlat|oyna|start|play|giriş|yeni oyun", re.IGNORECASE)
+_KEYS = ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter")
+_GL = ("--use-angle=swiftshader", "--enable-unsafe-swiftshader")
+_VIEW = {"width": 900, "height": 700}
+_SUMS = (("7", ("\u00d7", "x", "*"), "8", "56"), ("9", ("-", "\u2212"), "4", "5"))
+
+
+def _picture(page: Any) -> Image.Image:
+    return Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+
+
+def _changed(first: Image.Image, second: Image.Image) -> int:
+    """How many pixels differ noticeably."""
+    return sum(ImageChops.difference(first, second).convert("L").point(lambda v: 255 if v > 24 else 0).histogram()[255:])
+
+
+def _blank(picture: Image.Image) -> bool:
+    colours = picture.resize((90, 70)).getcolors(90 * 70) or []
+    return bool(colours) and max(count for count, _ in colours) > 0.995 * 90 * 70
+
+
+def _use(page: Any) -> None:
+    """Press what a visitor would press: the start button, the keys of a game, the middle of the drawing."""
+    for button in page.locator("button:visible").all()[:12]:
+        if _START_RE.search(button.inner_text() or ""):
+            button.click(timeout=2000)
+            break
+    page.wait_for_timeout(200)
+    for key in _KEYS:
+        page.keyboard.press(key)
+        page.wait_for_timeout(60)
+    canvas = page.locator("canvas:visible")
+    if canvas.count():
+        canvas.first.click(timeout=2000)
+
+
+def _calculator(page: Any) -> list[str]:
+    def press(*labels: str) -> bool:
+        for label in labels:
+            button = page.get_by_role("button", name=label, exact=True)
+            if button.count():
+                button.first.click(timeout=2000)
+                return True
+        return False
+
+    for left, operator, right, result in _SUMS:
+        press("C", "AC", "Temizle")
+        if not (press(left) and press(*operator) and press(right) and press("=")):
+            return [f"hesap makinesinde {left} {operator[0]} {right} = düğmeleri bulunamadı (düğme yazıları rakam ve işlem işareti olmalı)"]
+        page.wait_for_timeout(250)
+        shown = " ".join([page.inner_text("body"), *[box.input_value() for box in page.locator("input:visible").all()]])
+        if result not in shown:
+            return [f"hesap makinesi yanlış: {left} {operator[0]} {right} sonucunda {result} görünmüyor"]
+    return []
+
+
+def _after_use(page: Any, moving: bool) -> list[str]:
+    before = _picture(page)
+    _use(page)
+    page.wait_for_timeout(700)
+    first = _picture(page)
+    found = [] if _changed(before, first) > 150 else ["başlat düğmesi, ok tuşları, boşluk ve tıklama ekranda hiçbir şeyi değiştirmiyor"]
+    if moving:
+        page.wait_for_timeout(900)
+        if _changed(first, _picture(page)) < 60:
+            found.append("hareket yok: 1 saniye arayla ekran aynı; animasyon döngüsü çalışmıyor ya da oyun hemen duruyor")
+    if _blank(first):
+        found.append("kullanımdan sonra ekran bomboş kalıyor")
+    return found
+
+
+def problems(url: str, kind: str) -> list[str] | None:
+    """What is wrong with the page; None when no browser could be used."""
+    try:
+        from playwright.sync_api import Error as PlaywrightError
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return None
+    said: list[str] = []
+    try:
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(args=list(_GL))
+            page = browser.new_page(viewport=_VIEW)
+            page.on("pageerror", lambda error: said.append(f"JavaScript hatası: {str(error)[:200]}"))
+            page.on("console", lambda m: said.append(f"konsol hatası: {m.text[:200]}") if m.type == "error" and "favicon" not in m.text else None)
+            page.on("requestfailed", lambda r: said.append(f"yüklenemeyen dosya: {r.url[-80:]}"))
+            page.goto(url, timeout=20000)
+            page.wait_for_timeout(1000)
+            if _blank(_picture(page)):
+                said.append("sayfa açılınca ekran bomboş")
+            if page.evaluate("document.documentElement.scrollWidth > innerWidth + 4"):
+                said.append("sayfa yatayda taşıyor")
+            if kind == "calculator":
+                said += _calculator(page)
+            elif kind in ("game", "scene"):
+                said += _after_use(page, moving=True)
+            elif kind == "animation":
+                first = _picture(page)
+                page.wait_for_timeout(900)
+                if _changed(first, _picture(page)) < 60:
+                    said.append("animasyon yok: 1 saniye arayla ekran aynı")
+            page.set_viewport_size({"width": 360, "height": 700})
+            page.wait_for_timeout(400)
+            if page.evaluate("document.documentElement.scrollWidth > innerWidth + 8"):
+                said.append("360 piksel telefon genişliğinde sayfa yatayda taşıyor")
+            browser.close()
+    except PlaywrightError as exc:
+        said.append(f"sayfa kullanılamadı (yanıt vermiyor ya da düğme tıklanamıyor): {str(exc).splitlines()[0][:160]}")
+    return list(dict.fromkeys(said))[:8]

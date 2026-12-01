@@ -5,6 +5,7 @@ The same request gets a working game in a second; what was asked beyond the temp
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from collections.abc import AsyncIterator
@@ -53,6 +54,11 @@ def which(prompt: str) -> str:
     if _NOT_GAME_RE.search(prompt):
         return ""
     return next((name for name, rx in (("chess", _CHESS_RE), ("match", _MATCH_RE), ("runner", _RUNNER_RE)) if rx.search(prompt)), "")
+
+
+def enabled() -> bool:
+    """Off unless asked for: games are written by the model itself (app_craft), so that what it can do is what is seen."""
+    return os.environ.get("GAME_TEMPLATES", "").lower() == "on"
 
 
 def wants(prompt: str) -> bool:

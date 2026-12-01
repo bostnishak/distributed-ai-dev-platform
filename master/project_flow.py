@@ -16,6 +16,7 @@ from typing import Any
 
 import agent_contracts
 import android_apk
+import app_craft
 import asset_vault
 import capability
 import chat_app
@@ -288,8 +289,10 @@ async def _shipped(prompt: str, project_type: str, model_override: str | None) -
         return reminder_app.stream_generate(security_scan.redact(prompt))
     if project_type in ("auto", "web") and chat_app.wants(prompt):
         return chat_app.stream_generate(security_scan.redact(prompt))
-    if project_type in ("auto", "web", "game") and game_templates.wants(prompt):
+    if project_type in ("auto", "web", "game") and game_templates.enabled() and game_templates.wants(prompt):
         return game_templates.stream_generate(security_scan.redact(prompt))
+    if project_type in ("auto", "web", "game") and app_craft.wants(prompt):
+        return app_craft.stream_generate(security_scan.redact(prompt), model_override)
     if project_type in ("auto", "web") and landing_page.wants(prompt):
         return landing_page.stream_generate(security_scan.redact(prompt), await wb.pick_coder_model(model_override or panel_builder.MODEL))
     return None

@@ -1,0 +1,72 @@
+"""Games, apps and animations are written by the model, tried in a real browser, repaired and judged honestly."""
+
+import asyncio
+
+import pytest
+
+import app_craft
+import assistant_cad_cnc
+import craft_check
+import game_templates
+
+pytestmark = pytest.mark.integration
+
+_BROKEN = "<!doctype html><html><body><button>Başlat</button><script>nothing();</script></body></html>"
+_GAME = """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#111">
+<button id="go">Başlat</button><canvas id="c" width="300" height="200"></canvas><script>
+const paint = document.getElementById('c').getContext('2d'); let on = false, x = 0;
+document.getElementById('go').addEventListener('click', () => { on = true; });
+function frame() { paint.fillStyle = '#000'; paint.fillRect(0, 0, 300, 200); paint.fillStyle = '#0f0'; paint.fillRect(x, 80, 60, 60); if (on) x = (x + 3) % 240; requestAnimationFrame(frame); }
+frame();
+</script></body></html>"""
+
+
+def test_what_the_model_is_asked_to_write():
+    assert app_craft.kind("tarayıcıda oynanan bir tetris oyunu yap") == "game"
+    assert app_craft.kind("hesap makinesi uygulaması yap") == "calculator"
+    assert app_craft.kind("web sitesine animasyonlu bir giriş ekranı yapıcam") == "animation"
+    assert app_craft.kind("3 boyutlu dönen güneş sistemi yap") == "scene"
+    for other in ("randevu servisi API yap", "python ile yılan oyunu yaz", "satranç kulübü sitesi yap", "koşu programı yap", "kahve dükkanı tanıtım sitesi"):
+        assert app_craft.kind(other) == "", other
+    assert assistant_cad_cnc.is_project_build_request("web sitem için animasyonlu giriş ekranı yapıcam", None)
+    assert not game_templates.enabled()
+
+
+def test_the_page_is_taken_out_of_the_answer():
+    assert app_craft.extract("İşte:\n```html\n<!DOCTYPE html><html></html>\n```\nbitti").startswith("<!DOCTYPE html>")
+    assert app_craft.extract("```html\n<!doctype html><html><body>yarım") == ""
+
+
+def _check(tmp_path, html, kind):
+    pytest.importorskip("playwright.sync_api")
+    (tmp_path / "index.html").write_text(html, encoding="utf-8")
+    return craft_check.problems((tmp_path / "index.html").resolve().as_uri(), kind)
+
+
+def test_a_broken_page_is_reported_and_a_working_one_is_not(tmp_path):
+    assert any("nothing is not defined" in line for line in _check(tmp_path, _BROKEN, "game"))
+    assert _check(tmp_path, _GAME, "game") == []
+
+
+def test_a_calculator_is_tried_with_sums(tmp_path):
+    wrong = """<!doctype html><html><body><input id="s"><button>7</button><button>8</button><button>x</button><button>=</button><script></script></body></html>"""
+    assert any("yanlış" in line for line in _check(tmp_path, wrong, "calculator"))
+
+
+def test_faults_go_back_to_the_model_until_the_page_works(tmp_path, monkeypatch):
+    answers = [_BROKEN, _GAME, _GAME]
+    asked = []
+
+    async def fake_ask(model, system, user):
+        asked.append(user)
+        return "```html\n" + answers[len(asked) - 1] + "\n```"
+
+    monkeypatch.setattr(app_craft, "ask", fake_ask)
+    monkeypatch.setattr(app_craft, "tried", lambda ws_dir, wanted: _check(ws_dir, (ws_dir / "index.html").read_text(encoding="utf-8"), wanted))
+
+    async def run():
+        return [e async for e in app_craft.craft(tmp_path, "oyun yap", "game", "sahte")]
+
+    events = asyncio.run(run())
+    assert events[-1]["problems"] == [] and events[-1]["rounds"] == 3 and "nothing is not defined" in asked[1]
+    assert "DENENDİ" in app_craft.verdict(events[-1], "sahte")[0]

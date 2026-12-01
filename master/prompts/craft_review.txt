@@ -1,0 +1,3 @@
+Review the file below against the request as a strict tester who plays it. Look for rules that are missing or wrong, controls that do nothing, states that cannot be left (no restart), things drawn outside the screen, speed that is unplayable, and weak or missing animation.
+Fix everything you find and improve the weakest part. Keep what already works.
+Answer with the complete corrected index.html in a single ```html code block and nothing else.

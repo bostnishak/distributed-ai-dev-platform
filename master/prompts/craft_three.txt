@@ -1,0 +1,3 @@
+For 3D use three.js r160, already beside the page. Load it with exactly <script src="vendor/three/build/three.min.js"></script> before your script and use the global THREE.
+There are no add-ons: no OrbitControls, no loaders, no import statements, no type="module". CapsuleGeometry exists; textures must be made with a canvas (THREE.CanvasTexture).
+Add lights (HemisphereLight and DirectionalLight), set renderer size from the container and handle window resize. Render in a requestAnimationFrame loop.
