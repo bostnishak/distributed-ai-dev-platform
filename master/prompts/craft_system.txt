@@ -16,3 +16,4 @@ Visual quality:
 - A coherent modern dark theme, centred layout that fits 360 px wide phones and desktops without horizontal scrolling.
 - Smooth animation: easing, transitions on state changes, particles or squash and stretch where they fit. Animated pages use layered CSS keyframes and/or canvas so that something is visibly moving all the time, and respect prefers-reduced-motion only by slowing down.
 - Taş, karakter ve simgeleri doğrudan görünür yap (Unicode karakter, satır içi SVG ya da canvas çizimi). data: adresindeki ya da CSS arka planındaki bir SVG, sayfadaki <symbol> tanımlarına erişemez ve boş görünür.
+- Kullanıcı vermediyse adres, telefon, e-posta, çalışma saati, fiyat ya da müşteri yorumu uydurma; yerine köşeli parantezli bir yer tutucu yaz (örnek: [adresinizi yazın]). Ürün listesi gerekiyorsa örnek olduklarını sayfada belirt.

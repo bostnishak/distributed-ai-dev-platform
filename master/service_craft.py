@@ -17,11 +17,12 @@ import service_run
 from prompt_loader import load_prompt
 
 REPAIRS = 4
-_FILE_RE = re.compile(r"^#{2,4}[ \t]*`?([\w.]+)`?[^\n]*\n+```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
+_FILE_RE = re.compile(r"^#{2,4}[ \t]*`?([\w./]+)`?[^\n]*\n+```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 _SOURCES = {
     "python": ("server.py", "handler.py"), "node": ("server.js", "handler.js"), "go": ("server.go", "handler.go", "store.go"),
     "java": ("Main.java", "Json.java", "Handler.java"), "rust": ("main.rs",), "csharp": ("Program.cs",),
 }
+CHAT_FILES = ("server.py", "static/index.html")
 _BUILD_FILES = ("Cargo.toml", "app.csproj")  # which libraries the closed build environment has; configuration, not code
 
 
@@ -29,8 +30,7 @@ def files_in(answer: str, allowed: tuple[str, ...]) -> dict[str, str]:
     return {name: body for name, body in _FILE_RE.findall(answer) if name in allowed}
 
 
-def _brief(ws_dir: Path, prompt: str, contract: Any, language: service_run.Language) -> str:
-    names = _SOURCES[language.key]
+def _brief(ws_dir: Path, prompt: str, contract: Any, language: service_run.Language, names: tuple[str, ...]) -> str:
     given = [f"{name}:\n```\n{(ws_dir / name).read_text(encoding='utf-8')}```" for name in _BUILD_FILES if (ws_dir / name).is_file()]
     resources = (ws_dir / "resources.json").read_text(encoding="utf-8") if (ws_dir / "resources.json").is_file() else "[]"
     return "\n\n".join([
@@ -40,6 +40,7 @@ def _brief(ws_dir: Path, prompt: str, contract: Any, language: service_run.Langu
 
 def _save(ws_dir: Path, written: dict[str, str]) -> None:
     for name, body in written.items():
+        (ws_dir / name).parent.mkdir(parents=True, exist_ok=True)
         (ws_dir / name).write_text(body, encoding="utf-8", newline="\n")
 
 
@@ -56,8 +57,9 @@ def prepare(ws_dir: Path, language: str, sign_in: bool) -> None:
 
 async def write(ws_dir: Path, prompt: str, contract: Any, language: service_run.Language, model: str) -> AsyncIterator[dict[str, Any]]:
     """Status lines, then {"type": "verdict", "result", "warnings"}; the files hold the best attempt."""
-    names, system = _SOURCES[language.key], load_prompt("craft_service.txt")
-    brief = _brief(ws_dir, prompt, contract, language)
+    chat = contract.kind == "chat"
+    names, system = CHAT_FILES if chat else _SOURCES[language.key], load_prompt("craft_chat.txt" if chat else "craft_service.txt")
+    brief = _brief(ws_dir, prompt, contract, language, names)
     if not await asyncio.to_thread(service_run.available, language):
         yield {"type": "verdict", "result": "çalıştırılamadı", "warnings": [f"Teslim durumu: denenemediği için servis yazılmadı: Docker açık değil ya da {language.image} imajı yok."]}
         return

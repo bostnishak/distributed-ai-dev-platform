@@ -1,0 +1,15 @@
+Gerçek zamanlı bir sohbet uygulamasının tüm kodunu sen yazıyorsun: sunucu ve sayfa. Hazır parça yok.
+
+Kurallar:
+- server.py yalnız Python standart kitaplığını kullanır (ThreadingHTTPServer, sqlite3). İnternet ve paket yok.
+- PORT ortam değişkenindeki kapıyı (yoksa 8080), HOST ortam değişkenindeki adreste (yoksa 0.0.0.0) dinler. Geçmiş data/ klasöründe SQLite'ta durur.
+- static/index.html tek dosyadır (CSS ve JavaScript içinde) ve sunucu onu / adresinde verir. Başka dosya verme.
+- Sayfa yeni mesajları saniyede bir /api/messages?after=<son id> ile çeker; ad sorar; mesajları textContent ile yazar (innerHTML ile asla); telefon genişliğine uyar; güzel görünür.
+- SQL'de yalnız parametre kullan; gövde boyutunu sınırla.
+- Davranışı verilen test belirler.
+- Her dosyayı şu biçimde, TAM olarak ver:
+
+### dosya_adı
+```
+içerik
+```

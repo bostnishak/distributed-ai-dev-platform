@@ -1,0 +1,69 @@
+"""Black-box checks of a chat server the model wrote. Only HTTP is used.
+
+Run: python test_api.py http://localhost:8080
+
+Contract:
+  GET  /                      -> 200, the HTML page (it talks to /api/messages)
+  POST /api/messages          JSON {"name": str, "text": str} -> 201; empty or over-long text (more than 2000) -> 400
+  GET  /api/messages?after=N  -> 200 {"messages": [{"id": int, "name": str, "text": str}, ...]} with only id > N, oldest first
+"""
+
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
+results = []
+
+
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8", "replace")
+    except OSError as exc:
+        return 0, str(exc)
+
+
+def check(name, ok, seen=""):
+    results.append(ok)
+    print(("OK   " if ok else "FAIL ") + name + ("" if ok else f" -> {str(seen)[:200]}"))
+
+
+def messages(after):
+    status, body = call("GET", f"/api/messages?after={after}")
+    try:
+        return status, json.loads(body)["messages"]
+    except (ValueError, KeyError, TypeError):
+        return status, None
+
+
+for _ in range(60):
+    if call("GET", "/")[0] == 200:
+        break
+    time.sleep(1)
+
+status, page = call("GET", "/")
+check("GET / bir HTML sayfa verir", status == 200 and "<html" in page.lower() and "<input" in page.lower() + "<textarea", (status, page[:120]))
+check("sayfa /api/messages kullanır", "api/messages" in page, "sayfada ya da satır içi betikte api/messages yok")
+status, before = messages(0)
+check("GET /api/messages liste verir", status == 200 and isinstance(before, list), (status, before))
+last = before[-1]["id"] if before else 0
+status, body = call("POST", "/api/messages", {"name": "ayşe", "text": "merhaba dünya"})
+check("POST /api/messages 201", status == 201, (status, body))
+status, got = messages(last)
+check("diğer istemci mesajı alır (Türkçe harfler bozulmaz)", bool(got) and got[-1]["name"] == "ayşe" and got[-1]["text"] == "merhaba dünya", got)
+newest = got[-1]["id"] if got else last
+check("after sonrası yalnız yeni mesajlar gelir", messages(newest)[1] == [], messages(newest))
+check("boş mesaj reddedilir", call("POST", "/api/messages", {"name": "a", "text": "   "})[0] == 400)
+check("çok uzun mesaj reddedilir", call("POST", "/api/messages", {"name": "a", "text": "x" * 5000})[0] == 400)
+check("bozuk JSON reddedilir", call("POST", "/api/messages", "metin")[0] == 400)
+check("klasör dışı dosya verilmez", call("GET", "/..%2f..%2fetc%2fpasswd")[0] in (400, 403, 404))
+
+print(f"SONUC {sum(results)}/{len(results)}")
+sys.exit(0 if all(results) else 1)

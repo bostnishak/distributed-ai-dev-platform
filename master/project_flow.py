@@ -20,6 +20,7 @@ import app_craft
 import asset_vault
 import capability
 import chat_app
+import chat_craft
 import codeswitch
 import complexity_governor
 import config
@@ -284,7 +285,7 @@ def _with_plan(done: dict[str, Any], contract: Any) -> dict[str, Any]:
 
 def _page_for_the_model(prompt: str) -> bool:
     """Requests that used to get a ready-made page or shell. Servers, file processing and exam sums have their own paths."""
-    if exam_calc.wants(prompt) or file_app.wants(prompt) or service_builder.wants_service(prompt) or chat_app.wants(prompt):
+    if exam_calc.wants(prompt) or file_app.wants(prompt) or service_builder.wants_service(prompt):
         return False
     return bool(reminder_app.wants(prompt) or landing_page.wants(prompt) or device_app.wants(prompt) or panel_builder.parse(prompt) or panel_plan.wants_pages(prompt))
 
@@ -293,10 +294,12 @@ async def _shipped(prompt: str, project_type: str, model_override: str | None) -
     """The events of a build the platform has a tested template for, else None."""
     import workspace_builder as wb
 
-    if not templates_switch.enabled() and project_type in ("auto", "web") and _page_for_the_model(prompt):
+    if not templates_switch.enabled() and project_type in ("auto", "web") and not chat_app.wants(prompt) and _page_for_the_model(prompt):
         return app_craft.stream_generate(security_scan.redact(prompt), model_override)
     if templates_switch.enabled() and project_type in ("auto", "web") and reminder_app.wants(prompt):
         return reminder_app.stream_generate(security_scan.redact(prompt))
+    if not templates_switch.enabled() and project_type in ("auto", "web") and chat_app.wants(prompt):
+        return chat_craft.stream_generate(security_scan.redact(prompt))
     if templates_switch.enabled() and project_type in ("auto", "web") and chat_app.wants(prompt):
         return chat_app.stream_generate(security_scan.redact(prompt))
     if project_type in ("auto", "web", "game") and game_templates.enabled() and game_templates.wants(prompt):
