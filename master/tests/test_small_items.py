@@ -12,6 +12,7 @@ import counting
 import doc_store
 import doc_stream
 import document_factory
+import figure_context
 import portable_kit
 import xlsx_flow
 
@@ -85,3 +86,9 @@ def test_a_downloaded_project_does_not_carry_its_keys(tmp_path):
     (tmp_path / "server.py").write_text("x = 1", encoding="utf-8")
     names = zipfile.ZipFile(io.BytesIO(portable_kit.archive(tmp_path, "p"))).namelist()
     assert "p/server.py" in names and not [n for n in names if ".data" in n]
+
+
+def test_a_figure_used_for_something_else_than_in_the_source_is_named():
+    spec = {"blocks": [{"text": "Elektrikli otomobil satışı 81 bin adede ulaştı."}, {"text": "Şarj istasyonu sayısı 37 bin oldu."}]}
+    sources = "Elektrikli otomobil satışı ilk yarıda 81 bin adet olarak açıklandı. Ülkede 37 bin hastane yatağı bulunuyor."
+    assert figure_context.doubtful(spec, sources) == ["37"]

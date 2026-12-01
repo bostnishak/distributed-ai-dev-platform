@@ -9,11 +9,13 @@ import httpx
 from fastapi.responses import StreamingResponse
 
 import doc_store
+import figure_context
 import office_verify
 import reply_labels
 from document_chart import chart_series
 
 FIGURES_NOTE = "> **Not:** şu rakamlar ne isteğinde ne de bulunan kaynak metinlerinde geçiyor, yerel model yazdı: {}. Kullanmadan önce kontrol et ya da verileri kendin yazıp yeniden iste."
+CONTEXT_NOTE = "> **Not:** şu rakamlar kaynaklarda geçiyor ama başka bir şeyden söz eden cümlelerde: {}. Yanlış yere yazılmış olabilir; kaynağından doğrula."
 # a share, a money amount or a large count stated as fact
 _FIGURE_RE = re.compile(r"%\s?\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s?%|\b\d+(?:[.,]\d+)?\s*(?:milyon|milyar|trilyon|million|billion)\b", re.IGNORECASE)
 
@@ -31,6 +33,11 @@ def unbacked_figures(prompt: str, file_id: str) -> list[str]:
     tabled = [str(cell) for b in tables for row in b.get("rows") or [] for cell in row[1:] if re.fullmatch(r"[\d.,]+", str(cell))]
     found = {re.sub(r"\D", "", f) for f in re.findall(r"\d+(?:[.,]\d+)?", doc_store.sources_of(file_id))}
     return [f for f in dict.fromkeys([*_FIGURE_RE.findall(json.dumps(record["spec"], ensure_ascii=False)), *tabled]) if re.sub(r"\D", "", f) not in said | found]
+
+
+def misplaced_figures(file_id: str) -> list[str]:
+    record, sources = doc_store.load(file_id), doc_store.sources_of(file_id)
+    return figure_context.doubtful(record["spec"], sources) if record and sources else []
 
 
 def build(prompt: str, doc_fmt: str, context_text: str = "") -> StreamingResponse:
@@ -56,6 +63,8 @@ def build(prompt: str, doc_fmt: str, context_text: str = "") -> StreamingRespons
                 md.extend(["", f"> **{lb['note']}:** {lb['chart_note']}"])
             if not context_text and (loose := unbacked_figures(prompt, res.get("file_id", ""))):
                 md.extend(["", FIGURES_NOTE.format(", ".join(loose[:8]))])
+            if odd := misplaced_figures(res.get("file_id", "")):
+                md.extend(["", CONTEXT_NOTE.format(", ".join(odd[:8]))])
             yield fp.sse_event({"type": "artifact", "kind": "document", "format": doc_fmt, "url": res["url"]})
             yield fp.sse_event({"type": "token", "content": "\n".join(md)})
             yield fp.sse_event({"type": "done", "model": res["model"], "task_type": "dokuman"})
