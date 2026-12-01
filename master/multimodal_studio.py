@@ -518,7 +518,7 @@ async def _flow_spec(prompt: str) -> dict[str, Any] | None:
     best, gaps, ask = None, [], prompt
     for _ in range(3):
         if flow := flowchart_studio.clean(await _llm_json_call(flowchart_studio.SYSTEM, ask, model, 900)):
-            absent, stuck = flowchart_studio.missing_steps(prompt, flow), flowchart_studio.stuck_steps(flow) + flowchart_studio.broken_decisions(flow) + flowchart_studio.question_ends(flow)
+            absent, stuck = flowchart_studio.missing_steps(prompt, flow), flowchart_studio.stuck_steps(flow) + flowchart_studio.broken_decisions(flow) + flowchart_studio.question_ends(flow) + await flowchart_studio.logic_faults(prompt, flow, _llm_json_call, model)
             if best is None or len(absent) + len(stuck) < len(gaps):
                 best, gaps = flow, absent + stuck
             if not absent and not stuck:

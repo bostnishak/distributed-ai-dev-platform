@@ -6,6 +6,8 @@ import re
 from html import escape
 from typing import Any
 
+from prompt_loader import load_prompt
+
 _FLOW_RE = re.compile(r"(akış|akis|flowchart|flow\s*chart|süreç|surec|workflow|iş\s+akışı|process\s+flow|flow\s+diagram|adımları|adimlari)", re.IGNORECASE)
 _NOT_FLOW_RE = re.compile(r"(mimari|architecture|yol\s+haritası|roadmap|infografik)", re.IGNORECASE)
 SYSTEM = (
@@ -64,8 +66,20 @@ def close_decisions(flow: dict[str, Any]) -> list[str]:
     return completed
 
 
+async def logic_faults(prompt: str, flow: dict[str, Any], ask: Any, model: str) -> list[str]:
+    """What the local model finds wrong in the drawn order and branches; also kept on the flow for the reader."""
+    names = {s["id"]: s["label"] for s in flow["steps"]}
+    arrows = "\n".join(f"{names[e['from']]} --{e.get('label') or ''}--> {names[e['to']]}" for e in flow["edges"])
+    answer = await ask(load_prompt("judge_flow.txt"), f"Süreç: {prompt}\n\nÇizilen oklar:\n{arrows}", model, 300)
+    found = answer.get("hatalar") if isinstance(answer, dict) else None
+    flow["doubts"] = [str(item)[:120] for item in found[:3]] if isinstance(found, list) else []
+    return flow["doubts"]
+
+
 def warning(flow: dict[str, Any]) -> str:
     """What the reader of the drawing must be told about it, or ""."""
+    if doubts := flow.get("doubts"):
+        return "Dikkat: model denetimine göre akışta mantık hatası olabilir: " + "; ".join(doubts)
     if completed := flow.get("completed"):
         return "Dikkat: şu soruların ikinci yolunu model çizmedi, platform \"İşlem sonlanır\" olarak tamamladı; doğrusu farklıysa yaz: " + "; ".join(completed[:3])
     if unsure := broken_decisions(flow):

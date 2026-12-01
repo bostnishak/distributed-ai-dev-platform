@@ -7,6 +7,7 @@ import pytest
 import app_craft
 import assistant_cad_cnc
 import craft_check
+import flowchart_studio
 import game_templates
 import project_flow
 import service_craft
@@ -138,3 +139,14 @@ def test_the_model_files_of_a_service_are_taken_by_name_only():
     parts = [('handler.py', 'x = 1'), ('../evil.py', 'y'), ('server.py', 'z')]
     answer = ''.join(f'### {name}{chr(10)}{fence}python{chr(10)}{text}{chr(10)}{fence}{chr(10)}' for name, text in parts)
     assert service_craft.files_in(answer, ('server.py', 'handler.py')) == {'handler.py': 'x = 1' + chr(10), 'server.py': 'z' + chr(10)}
+
+
+def test_the_model_judges_flow_logic():
+    flow = {"steps": [{"id": "a", "label": "A", "type": "start"}, {"id": "b", "label": "B", "type": "end"}], "edges": [{"from": "a", "to": "b"}]}
+
+    async def ask(system, user, model, tokens):
+        assert "A ----> B" in user
+        return {"hatalar": ["ters"]}
+
+    assert asyncio.run(flowchart_studio.logic_faults("p", flow, ask, "m")) == ["ters"]
+    assert "ters" in flowchart_studio.warning(flow)

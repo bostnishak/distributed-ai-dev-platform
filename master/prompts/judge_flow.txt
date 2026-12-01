@@ -1,0 +1,4 @@
+Kullanıcının anlattığı süreç ile ondan çizilen akış (adımlar ve oklar) veriliyor.
+Yalnız mantık hatalarını bul: yanlış sıra, ters bağlanmış evet/hayır, anlatılanla çelişen ok, anlatılan bir koşulun yanlış yere gitmesi.
+Üslup, ayrıntı düzeyi ya da anlatılmamış adımlar hata değildir. Emin değilsen hata sayma.
+SADECE JSON döndür: {"hatalar": ["kısa cümle"]}  (hata yoksa boş liste)

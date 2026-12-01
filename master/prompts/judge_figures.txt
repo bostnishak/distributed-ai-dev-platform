@@ -1,0 +1,4 @@
+Her satırda bir rapor cümlesi ile aynı rakamın geçtiği kaynak cümleleri var.
+Rapordaki cümle, rakamı kaynaktakiyle AYNI şey için mi kullanıyor? (aynı konu, birim, yıl, artış/azalış yönü)
+Yalnız açıkça farklı olanları bildir; emin değilsen bildirme.
+SADECE JSON döndür: {"yanlis": [satır numaraları]}
