@@ -1,0 +1,178 @@
+/* A running figure on a course: jump over what is on the ground, duck under what hangs from above. */
+(() => {
+  const WIDTH = 800;
+  const HEIGHT = 300;
+  const GROUND = 250;
+  const RUNNER_X = 90;
+  const START_SPEED = 300;     // pixels each second
+  const TOP_SPEED = 620;
+  const SPEED_UP = 6;          // added every second
+  const GRAVITY = 1800;
+  const JUMP = 620;
+  const DUCK_S = 0.6;          // how long one press keeps the runner down
+
+  const $ = id => document.getElementById(id);
+  const canvas = $('course');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const paint = canvas.getContext('2d');
+
+  let height, climb, ducking, held, speed, travelled, obstacles, ahead, state, previous;
+  let best = Number(localStorage.getItem('runner-best')) || 0;
+
+  const score = () => Math.floor(travelled / 20);
+  const down = () => height === 0 && (held || ducking > 0);
+
+  function show(message) {
+    $('score').textContent = score();
+    $('best').textContent = best;
+    if (message !== undefined) $('status').textContent = message;
+    $('pause').textContent = state === 'paused' ? 'Devam et' : 'Duraklat';
+    const next = obstacles.find(o => o.x + o.w > RUNNER_X - 12);
+    canvas.dataset.next = next ? `${next.kind} ${Math.round(next.x - (RUNNER_X + 12))}` : '';
+    canvas.dataset.pose = height > 0 ? 'jump' : down() ? 'duck' : 'run';
+  }
+
+  function reset() {
+    height = 0;
+    climb = 0;
+    ducking = 0;
+    held = false;
+    speed = START_SPEED;
+    travelled = 0;
+    obstacles = [];
+    ahead = 300;
+    state = 'ready';
+    show('Başlamak için "Başlat" düğmesine ya da boşluk / yukarı ok tuşuna bas.');
+    draw();
+  }
+
+  function start() {
+    if (state === 'over') reset();
+    state = 'running';
+    previous = null;
+    show('Koşuyorsun.');
+  }
+
+  function pause() {
+    if (state === 'running') { state = 'paused'; show('Duraklatıldı.'); }
+    else if (state === 'paused') start();
+  }
+
+  function jump() {
+    if (state === 'over') return;
+    if (state !== 'running') start();
+    if (height === 0) { climb = JUMP; height = 0.01; ducking = 0; }
+  }
+
+  function duck() {
+    if (state !== 'running') return;
+    ducking = DUCK_S;
+    if (height > 0) climb = Math.min(climb, -JUMP);  // come down quickly
+  }
+
+  function crash() {
+    state = 'over';
+    if (score() > best) { best = score(); localStorage.setItem('runner-best', String(best)); }
+    show(`Engele takıldın! Skorun: ${score()}. "Yeniden başlat" ile tekrar dene.`);
+  }
+
+  function spawn() {
+    const low = Math.random() < 0.55;
+    obstacles.push(low ? { kind: 'ground', x: WIDTH, w: 26, top: GROUND - 36, bottom: GROUND }
+      : { kind: 'above', x: WIDTH, w: 40, top: 0, bottom: GROUND - 40 });
+    ahead = speed * (0.95 + Math.random() * 0.7);  // always far enough to react
+  }
+
+  function update(seconds) {
+    speed = Math.min(TOP_SPEED, speed + SPEED_UP * seconds);
+    const moved = speed * seconds;
+    travelled += moved;
+    ahead -= moved;
+    if (ahead <= 0) spawn();
+    if (height > 0) {
+      height += climb * seconds;
+      climb -= GRAVITY * seconds;
+      if (height <= 0) { height = 0; climb = 0; }
+    }
+    if (ducking > 0) ducking -= seconds;
+    for (const obstacle of obstacles) obstacle.x -= moved;
+    obstacles = obstacles.filter(o => o.x + o.w > 0);
+    const tall = down() ? 30 : 60;
+    const feet = GROUND - height;
+    const hit = obstacles.some(o => o.x < RUNNER_X + 10 && o.x + o.w > RUNNER_X - 10 && o.top < feet && o.bottom > feet - tall);
+    if (hit) crash();
+    else show();
+  }
+
+  function figure() {
+    const feet = GROUND - height;
+    const step = Math.floor(travelled / 24) % 2 && height === 0 ? 1 : -1;
+    paint.strokeStyle = '#f8fafc';
+    paint.fillStyle = '#f8fafc';
+    paint.lineWidth = 5;
+    paint.beginPath();
+    if (down()) {
+      paint.arc(RUNNER_X + 12, feet - 22, 8, 0, Math.PI * 2);
+      paint.fill();
+      paint.beginPath();
+      paint.moveTo(RUNNER_X + 6, feet - 18);
+      paint.lineTo(RUNNER_X - 10, feet - 12);
+      paint.lineTo(RUNNER_X + 4 * step, feet);
+    } else {
+      paint.arc(RUNNER_X, feet - 51, 9, 0, Math.PI * 2);
+      paint.fill();
+      paint.beginPath();
+      paint.moveTo(RUNNER_X, feet - 42);
+      paint.lineTo(RUNNER_X, feet - 22);
+      paint.lineTo(RUNNER_X + 10 * step, feet);
+      paint.moveTo(RUNNER_X, feet - 22);
+      paint.lineTo(RUNNER_X - 10 * step, feet);
+      paint.moveTo(RUNNER_X - 11, feet - 30 + 6 * step);
+      paint.lineTo(RUNNER_X, feet - 38);
+      paint.lineTo(RUNNER_X + 11, feet - 30 - 6 * step);
+    }
+    paint.stroke();
+  }
+
+  function draw() {
+    paint.fillStyle = '#1e293b';
+    paint.fillRect(0, 0, WIDTH, HEIGHT);
+    paint.fillStyle = '#334155';
+    paint.fillRect(0, GROUND, WIDTH, HEIGHT - GROUND);
+    paint.fillStyle = '#475569';
+    for (let x = -(travelled % 80); x < WIDTH; x += 80) paint.fillRect(x, GROUND + 18, 40, 6);
+    for (const obstacle of obstacles) {
+      paint.fillStyle = obstacle.kind === 'ground' ? '#f97316' : '#a855f7';
+      paint.fillRect(obstacle.x, obstacle.top, obstacle.w, obstacle.bottom - obstacle.top);
+    }
+    figure();
+  }
+
+  function frame(now) {
+    if (state === 'running') {
+      if (previous !== null) update(Math.min(0.05, (now - previous) / 1000));
+      previous = now;
+      draw();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'ArrowUp' || event.key === ' ' || event.key === 'w') { event.preventDefault(); jump(); }
+    else if (event.key === 'ArrowDown' || event.key === 's') { event.preventDefault(); held = true; duck(); }
+    else if (event.key === 'p') pause();
+  });
+  document.addEventListener('keyup', event => { if (event.key === 'ArrowDown' || event.key === 's') held = false; });
+  $('jump').addEventListener('click', jump);
+  $('duck').addEventListener('click', duck);
+  canvas.addEventListener('pointerdown', event => {
+    if (event.offsetY > canvas.clientHeight / 2 && state === 'running') duck();
+    else jump();
+  });
+  $('start').addEventListener('click', () => { if (state !== 'running') start(); });
+  $('pause').addEventListener('click', pause);
+  $('again').addEventListener('click', () => { reset(); start(); });
+  reset();
+  requestAnimationFrame(frame);
+})();

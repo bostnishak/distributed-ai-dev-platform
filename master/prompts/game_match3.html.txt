@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Şeker Patlatma</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <h1>Şeker Patlatma</h1>
+  <p class="stats"><span>Bölüm: <strong id="level">1</strong>/3</span> <span>Skor: <strong id="score">0</strong>/<strong id="target">0</strong></span> <span>Hamle: <strong id="moves">0</strong></span></p>
+  <p id="status" role="status"></p>
+  <div id="board"></div>
+  <div class="buttons">
+    <button type="button" id="next" hidden>Sonraki bölüm</button>
+    <button type="button" id="hint">İpucu</button>
+    <button type="button" id="again">Bölümü yeniden başlat</button>
+    <button type="button" id="first">Baştan başla</button>
+  </div>
+  <p class="help">Bir şekere, sonra yanındakine tıkla: yer değiştirirler. Aynı türden üç ya da daha fazlası patlar.</p>
+</main>
+<script src="game.js"></script>
+</body>
+</html>

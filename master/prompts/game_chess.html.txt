@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Satranç</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="chess">
+  <h1>Satranç</h1>
+  <div class="buttons">
+    <label>Rakip <select id="mode"><option value="computer">Bilgisayar</option><option value="two">Arkadaşım (aynı ekran)</option></select></label>
+    <label>Rengim <select id="side"><option value="w">Beyaz</option><option value="b">Siyah</option></select></label>
+    <label>Zorluk <select id="level"><option value="1">Kolay</option><option value="2" selected>Orta</option><option value="3">Zor</option></select></label>
+  </div>
+  <p id="status" role="status"></p>
+  <div id="board"></div>
+  <div id="promotion" class="buttons" hidden>
+    <span>Piyon neye dönüşsün?</span>
+    <button type="button" data-piece="q">Vezir</button>
+    <button type="button" data-piece="r">Kale</button>
+    <button type="button" data-piece="b">Fil</button>
+    <button type="button" data-piece="n">At</button>
+  </div>
+  <div class="buttons">
+    <button type="button" id="again">Yeni oyun</button>
+    <button type="button" id="undo">Geri al</button>
+  </div>
+  <p id="moves" class="help"></p>
+  <p class="help">Taşına tıkla, işaretli karelerden birine tıkla. Rok, geçerken alma, terfi, şah mat ve pat kuralları işler.</p>
+</main>
+<script src="rules.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

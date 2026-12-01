@@ -36,11 +36,16 @@ def refusal(prompt: str) -> str:
     return ""
 
 
+def _one_screen_chess(prompt: str) -> bool:
+    """Chess for two at one screen needs no network, unless players on their own devices were asked for."""
+    return game_templates.which(prompt) == "chess" and not re.search(r"çok oyunculu|multiplayer|farklı (?:tarayıcı|cihaz|bilgisayar)|online|internetten", prompt, re.IGNORECASE)
+
+
 def before(prompt: str) -> list[str]:
     """Limits worth knowing before the wait."""
     if re.search(r"\bapi\b|servis|backend|arka uç", prompt, re.IGNORECASE):
         return []
-    checks = ((_REALTIME_RE, NO_NETWORK, chat_app.wants(prompt)), (_MOBILE_RE, NOT_A_PHONE_APP, android_apk.wanted(prompt)), (_CHARGE_RE, NO_CHARGE, False))
+    checks = ((_REALTIME_RE, NO_NETWORK, chat_app.wants(prompt) or _one_screen_chess(prompt)), (_MOBILE_RE, NOT_A_PHONE_APP, android_apk.wanted(prompt)), (_CHARGE_RE, NO_CHARGE, False))
     return [note for rx, note, built in checks if rx.search(prompt) and not built]
 
 

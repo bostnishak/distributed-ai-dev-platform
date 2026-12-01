@@ -70,6 +70,10 @@ def warning(flow: dict[str, Any]) -> str:
         return "Dikkat: şu soruların ikinci yolunu model çizmedi, platform \"İşlem sonlanır\" olarak tamamladı; doğrusu farklıysa yaz: " + "; ".join(completed[:3])
     if unsure := broken_decisions(flow):
         return "Dikkat: akış mantığı eksik olabilir; iki yola ayrılmayan sorular: " + "; ".join(unsure[:3])
+    if stuck := stuck_steps(flow):
+        return "Dikkat: şu adımlardan sona ulaşılamıyor: " + "; ".join(stuck[:3])
+    if asked := question_ends(flow):
+        return "Dikkat: süreç şu soruda bitiyor: " + "; ".join(asked[:3])
     clipped = clipped_labels(flow)
     return "Kutuya sığmayan etiket: " + "; ".join(clipped[:3]) if clipped else ""
 

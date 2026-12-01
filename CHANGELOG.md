@@ -6,6 +6,8 @@ This project follows [Semantic Versioning](https://semver.org/) and [Conventiona
 ## [Yayınlanmamış] - Kalan zayıflıklar (2026-12-01)
 
 - İki tarayıcıdan gerçek zamanlı sohbet, su/genel hatırlatıcı, 3B araba yarışı (three.js) sınanmış şablonlardan.
+- Satranç (bilgisayara karşı ya da iki kişi), üç bölümlü şeker patlatma ve engelli parkur koşusu şablonları.
+- Düzeltildi: önizleme sayfası kendi stil ve betik dosyalarını yükleyemiyordu.
 - Android paketi (deneme imzalı APK) yalıtılmış Docker kutusunda derleniyor.
 - Yerel görsel motoru: `scripts/image_server.py` (Stable Diffusion 1.5); ayrı Python'da (`%USERPROFILE%\sd-api` ya da `SD_PYTHON`).
 - Basit sayma soruları koddan; "sadece kod" yalnız kod; aylık bütçe tablosu sabit düzenle; kaynakta geçmeyen rakamlar yazılıyor.

@@ -12,8 +12,8 @@ from datetime import UTC, datetime
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 import feedback
@@ -268,11 +268,11 @@ async def download_workspace_zip(id: str):
 
 
 @router.get("/workspaces/{id}/preview/{filepath:path}")
-async def preview_workspace_file(id: str, filepath: str):
+async def preview_workspace_file(id: str, filepath: str, request: Request):
     """Serve static HTML/CSS/JS/assets of a web workspace for live iframe preview."""
     try:
         ws_dir = wb.safe_workspace_dir(id)
-        rel = filepath or "index.html"
+        keyed, rel = preview_shim.unkeyed(id, filepath)
         target = wb.safe_file_path(ws_dir, rel)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -302,7 +302,10 @@ async def preview_workspace_file(id: str, filepath: str):
         ),
     }
     if media == "text/html":
+        if not keyed:  # relative addresses of the page then carry the key too
+            return RedirectResponse(preview_shim.keyed_path(id, filepath, request.url.path, request.url.query), status_code=307)
         return HTMLResponse(preview_shim.with_storage(target), headers=headers)
+    headers |= preview_shim.FOR_ITS_OWN_PAGE if keyed else {}
     return FileResponse(target, media_type=media or "application/octet-stream", headers=headers)
 
 

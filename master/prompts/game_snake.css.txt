@@ -12,3 +12,31 @@ button { padding: 8px 16px; border: 0; border-radius: 8px; background: #22c55e; 
 
 .wide { max-width: 832px; }
 #stage canvas { border: 0; max-width: 100%; }
+
+main.chess { max-width: 560px; }
+.chess label { font-size: 14px; }
+select { margin-left: 4px; padding: 4px; border-radius: 6px; background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }
+.chess #board { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; max-width: 480px; margin: 0 auto; border: 2px solid #334155; }
+.square { aspect-ratio: 1; padding: 0; border-radius: 0; min-width: 0; font-size: min(10vw, 40px); line-height: 1; font-weight: 400; }
+.square.light { background: #e8d3ac; }
+.square.dark { background: #9a6b45; }
+.square.white { color: #ffffff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.square.black { color: #111827; }
+.square.last { box-shadow: inset 0 0 0 3px #eab308; }
+.square.picked { background: #4ade80; }
+.square.target { box-shadow: inset 0 0 0 4px #16a34a; }
+.square.check { background: #ef4444; }
+button:disabled { opacity: 0.5; cursor: default; }
+[hidden] { display: none !important; }
+
+#board:has(.candy) { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.candy { aspect-ratio: 1; padding: 0; min-width: 0; background: #1e293b; font-size: min(7vw, 28px); line-height: 1; }
+.candy.kind0 { color: #ef4444; }
+.candy.kind1 { color: #3b82f6; }
+.candy.kind2 { color: #22c55e; }
+.candy.kind3 { color: #eab308; }
+.candy.kind4 { color: #a855f7; }
+.candy.kind5 { color: #f97316; }
+.candy.picked { outline: 3px solid #f8fafc; }
+.candy.hint { outline: 3px dashed #facc15; }
+.candy.pop { opacity: 0.25; }

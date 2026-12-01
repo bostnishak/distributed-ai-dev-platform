@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parkur Koşusu</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="wide">
+  <h1>Parkur Koşusu</h1>
+  <p class="stats"><span>Skor: <strong id="score">0</strong></span> <span>En yüksek: <strong id="best">0</strong></span></p>
+  <div id="stage"><canvas id="course" aria-label="Parkur"></canvas></div>
+  <p id="status" role="status"></p>
+  <div class="buttons">
+    <button type="button" id="start">Başlat</button>
+    <button type="button" id="pause">Duraklat</button>
+    <button type="button" id="again">Yeniden başlat</button>
+  </div>
+  <div class="pad" aria-label="Hareket düğmeleri">
+    <button type="button" id="jump">Zıpla</button>
+    <button type="button" id="duck">Eğil</button>
+  </div>
+  <p class="help">Turuncu engelin üstünden zıpla (boşluk ya da yukarı ok), mor engelin altından eğilerek geç (aşağı ok). P: duraklat.</p>
+</main>
+<script src="game.js"></script>
+</body>
+</html>

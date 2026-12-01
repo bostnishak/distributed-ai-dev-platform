@@ -1,0 +1,126 @@
+/* The chess board on the page: two players on one screen, or one player against the computer. */
+/* global ChessRules */
+(() => {
+  const R = ChessRules;
+  const SIGN = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+  const NAMES = { k: 'şah', q: 'vezir', r: 'kale', b: 'fil', n: 'at', p: 'piyon' };
+  const SIDE = { w: 'Beyaz', b: 'Siyah' };
+  const OVER = { stalemate: 'Pat: berabere.', fifty: '50 hamle kuralı: berabere.', material: 'Mat edecek taş kalmadı: berabere.', repetition: 'Aynı konum üç kez oldu: berabere.' };
+
+  const $ = id => document.getElementById(id);
+  let state, past, picked, waiting, timer, last;
+
+  const against = () => $('mode').value === 'computer';
+  const mine = () => $('side').value;
+  const computerTurn = () => against() && state.turn !== mine();
+  const seen = () => past.map(entry => R.key(entry.state));
+  const outcome = () => R.result(state, seen());
+
+  const squares = [];
+  for (let i = 0; i < 64; i += 1) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.addEventListener('click', () => press(Number(button.dataset.square)));
+    $('board').append(button);
+    squares.push(button);
+  }
+
+  function draw() {
+    const flipped = against() && mine() === 'b';
+    const targets = picked === null ? [] : R.moves(state).filter(m => m.from === picked).map(m => m.to);
+    const checked = R.inCheck(state) ? state.board.indexOf(state.turn === 'w' ? 'K' : 'k') : -1;
+    squares.forEach((button, position) => {
+      const square = flipped ? 63 - position : position;
+      const piece = state.board[square];
+      button.dataset.square = square;
+      button.textContent = piece ? SIGN[piece.toLowerCase()] + '︎' : '';
+      button.className = ['square', (Math.floor(square / 8) + square) % 2 ? 'dark' : 'light', piece && R.colourOf(piece) === 'w' ? 'white' : 'black',
+        square === picked ? 'picked' : '', targets.includes(square) ? 'target' : '', square === checked ? 'check' : '',
+        last && (last.from === square || last.to === square) ? 'last' : ''].filter(Boolean).join(' ');
+      const what = piece ? `${SIDE[R.colourOf(piece)]} ${NAMES[piece.toLowerCase()]}` : 'boş';
+      button.setAttribute('aria-label', `${R.name(square)} ${what}`);
+    });
+    const ended = outcome();
+    const turn = `Sıra ${state.turn === 'w' ? 'beyazda' : 'siyahta'}.`;
+    $('status').textContent = ended === 'mate' ? `Şah mat: ${SIDE[state.turn === 'w' ? 'b' : 'w'].toLowerCase()} kazandı.`
+      : ended ? OVER[ended] : waiting ? 'Bilgisayar düşünüyor...' : checked >= 0 ? `Şah! ${turn}` : turn;
+    $('moves').textContent = past.map((entry, i) => `${i % 2 ? '' : `${i / 2 + 1}. `}${R.name(entry.move.from)}-${R.name(entry.move.to)}`).join(' ');
+    $('undo').disabled = past.length === 0;
+    $('side').disabled = $('level').disabled = !against();
+  }
+
+  function play(move) {
+    past.push({ state, move, last });
+    state = R.make(state, move);
+    last = move;
+    picked = null;
+    draw();
+    answer();
+  }
+
+  function answer() {
+    if (!computerTurn() || outcome()) return;
+    waiting = true;
+    draw();
+    timer = setTimeout(() => {
+      const move = R.choose(state, Number($('level').value), seen());
+      waiting = false;
+      if (move) play(move);
+    }, 150);
+  }
+
+  function press(square) {
+    if (waiting || computerTurn() || outcome() || !$('promotion').hidden) return;
+    const options = picked === null ? [] : R.moves(state).filter(m => m.from === picked && m.to === square);
+    if (options.length > 1) { promote(options); return; }
+    if (options.length === 1) { play(options[0]); return; }
+    picked = state.board[square] && R.colourOf(state.board[square]) === state.turn ? square : null;
+    draw();
+  }
+
+  let promotions = [];
+  function promote(options) {
+    promotions = options;
+    $('promotion').hidden = false;
+  }
+  for (const button of $('promotion').querySelectorAll('button')) {
+    button.addEventListener('click', () => {
+      $('promotion').hidden = true;
+      play(promotions.find(m => m.promo === button.dataset.piece));
+    });
+  }
+
+  function reset() {
+    clearTimeout(timer);
+    state = R.fromFen(R.START);
+    past = [];
+    picked = null;
+    last = null;
+    waiting = false;
+    $('promotion').hidden = true;
+    draw();
+    answer();
+  }
+
+  function undo() {
+    clearTimeout(timer);
+    waiting = false;
+    $('promotion').hidden = true;
+    do {
+      const entry = past.pop();
+      if (!entry) break;
+      state = entry.state;
+      last = entry.last;
+    } while (computerTurn());
+    picked = null;
+    draw();
+    answer();
+  }
+
+  $('again').addEventListener('click', reset);
+  $('undo').addEventListener('click', undo);
+  $('mode').addEventListener('change', reset);
+  $('side').addEventListener('change', reset);
+  $('level').addEventListener('change', draw);
+  reset();
+})();

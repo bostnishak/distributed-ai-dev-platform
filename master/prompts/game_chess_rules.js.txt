@@ -1,0 +1,234 @@
+/* Chess rules and a small computer opponent. The board is 64 squares, index 0 is a8, "" is an empty square. */
+(() => {
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const KNIGHT = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
+  const STRAIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const DIAGONAL = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const ALL = [...STRAIGHT, ...DIAGONAL];
+  const ROOK_HOMES = { 63: 'K', 56: 'Q', 7: 'k', 0: 'q' };
+  const VALUE = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+
+  const isWhite = piece => piece !== '' && piece === piece.toUpperCase();
+  const colourOf = piece => (isWhite(piece) ? 'w' : 'b');
+  const at = (file, row) => (file < 0 || file > 7 || row < 0 || row > 7 ? -1 : row * 8 + file);
+  const name = square => 'abcdefgh'[square % 8] + (8 - Math.floor(square / 8));
+
+  function fromFen(text) {
+    const [rows, turn, castle, ep, half, full] = text.split(' ');
+    const board = [];
+    for (const ch of rows.replace(/\//g, '')) {
+      if (ch >= '1' && ch <= '8') for (let i = 0; i < Number(ch); i += 1) board.push('');
+      else board.push(ch);
+    }
+    const target = !ep || ep === '-' ? -1 : (8 - Number(ep[1])) * 8 + 'abcdefgh'.indexOf(ep[0]);
+    return { board, turn, castle: castle === '-' ? '' : castle, ep: target, half: Number(half || 0), full: Number(full || 1) };
+  }
+
+  function attacked(board, square, by) {
+    const file = square % 8;
+    const row = Math.floor(square / 8);
+    const mine = letter => (by === 'w' ? letter.toUpperCase() : letter);
+    const pawnRow = by === 'w' ? row + 1 : row - 1;
+    for (const step of [-1, 1]) {
+      const from = at(file + step, pawnRow);
+      if (from >= 0 && board[from] === mine('p')) return true;
+    }
+    for (const [dx, dy] of KNIGHT) {
+      const from = at(file + dx, row + dy);
+      if (from >= 0 && board[from] === mine('n')) return true;
+    }
+    for (const [dx, dy] of ALL) {
+      const straight = dx === 0 || dy === 0;
+      for (let far = 1; far < 8; far += 1) {
+        const from = at(file + dx * far, row + dy * far);
+        if (from < 0) break;
+        const piece = board[from];
+        if (piece === '') continue;
+        if (colourOf(piece) === by) {
+          const kind = piece.toLowerCase();
+          if (kind === 'q' || kind === (straight ? 'r' : 'b') || (kind === 'k' && far === 1)) return true;
+        }
+        break;
+      }
+    }
+    return false;
+  }
+
+  const kingAt = (board, colour) => board.indexOf(colour === 'w' ? 'K' : 'k');
+  const inCheck = (state, colour = state.turn) => attacked(state.board, kingAt(state.board, colour), colour === 'w' ? 'b' : 'w');
+
+  function pawnMoves(state, from, add) {
+    const { board, turn, ep } = state;
+    const forward = turn === 'w' ? -1 : 1;
+    const file = from % 8;
+    const row = Math.floor(from / 8);
+    const last = turn === 'w' ? 0 : 7;
+    const push = (to, extra) => {
+      if (Math.floor(to / 8) === last) for (const promo of ['q', 'r', 'b', 'n']) add({ from, to, promo, ...extra });
+      else add({ from, to, ...extra });
+    };
+    const one = at(file, row + forward);
+    if (one >= 0 && board[one] === '') {
+      push(one);
+      const two = at(file, row + 2 * forward);
+      if (row === (turn === 'w' ? 6 : 1) && board[two] === '') add({ from, to: two, double: true });
+    }
+    for (const step of [-1, 1]) {
+      const to = at(file + step, row + forward);
+      if (to < 0) continue;
+      if (board[to] !== '' && colourOf(board[to]) !== turn) push(to);
+      else if (to === ep) add({ from, to, ep: true });
+    }
+  }
+
+  function castleMoves(state, from, add) {
+    const { board, turn, castle } = state;
+    const home = turn === 'w' ? 60 : 4;
+    const other = turn === 'w' ? 'b' : 'w';
+    const rook = turn === 'w' ? 'R' : 'r';
+    if (from !== home || attacked(board, home, other)) return;
+    const right = letter => castle.includes(turn === 'w' ? letter : letter.toLowerCase());
+    if (right('K') && board[home + 3] === rook && board[home + 1] === '' && board[home + 2] === ''
+      && !attacked(board, home + 1, other) && !attacked(board, home + 2, other)) add({ from, to: home + 2, castle: 'K' });
+    if (right('Q') && board[home - 4] === rook && board[home - 1] === '' && board[home - 2] === '' && board[home - 3] === ''
+      && !attacked(board, home - 1, other) && !attacked(board, home - 2, other)) add({ from, to: home - 2, castle: 'Q' });
+  }
+
+  function pseudo(state) {
+    const found = [];
+    const add = move => found.push(move);
+    const { board, turn } = state;
+    for (let from = 0; from < 64; from += 1) {
+      const piece = board[from];
+      if (piece === '' || colourOf(piece) !== turn) continue;
+      const kind = piece.toLowerCase();
+      if (kind === 'p') { pawnMoves(state, from, add); continue; }
+      const file = from % 8;
+      const row = Math.floor(from / 8);
+      const steps = kind === 'n' ? KNIGHT : kind === 'b' ? DIAGONAL : kind === 'r' ? STRAIGHT : ALL;
+      const reach = kind === 'n' || kind === 'k' ? 1 : 7;
+      for (const [dx, dy] of steps) {
+        for (let far = 1; far <= reach; far += 1) {
+          const to = at(file + dx * far, row + dy * far);
+          if (to < 0) break;
+          if (board[to] === '') { add({ from, to }); continue; }
+          if (colourOf(board[to]) !== turn) add({ from, to });
+          break;
+        }
+      }
+      if (kind === 'k') castleMoves(state, from, add);
+    }
+    return found;
+  }
+
+  function make(state, move) {
+    const board = state.board.slice();
+    const piece = board[move.from];
+    const taken = board[move.to];
+    let castle = state.castle;
+    board[move.from] = '';
+    board[move.to] = move.promo ? (state.turn === 'w' ? move.promo.toUpperCase() : move.promo) : piece;
+    if (move.ep) board[move.to + (state.turn === 'w' ? 8 : -8)] = '';
+    if (move.castle === 'K') { board[move.to - 1] = board[move.to + 1]; board[move.to + 1] = ''; }
+    if (move.castle === 'Q') { board[move.to + 1] = board[move.to - 2]; board[move.to - 2] = ''; }
+    if (piece.toLowerCase() === 'k') castle = castle.replace(state.turn === 'w' ? /[KQ]/g : /[kq]/g, '');
+    for (const square of [move.from, move.to]) if (ROOK_HOMES[square]) castle = castle.replace(ROOK_HOMES[square], '');
+    return {
+      board,
+      turn: state.turn === 'w' ? 'b' : 'w',
+      castle,
+      ep: move.double ? (move.from + move.to) / 2 : -1,
+      half: piece.toLowerCase() === 'p' || taken !== '' || move.ep ? 0 : state.half + 1,
+      full: state.full + (state.turn === 'b' ? 1 : 0),
+    };
+  }
+
+  const moves = state => pseudo(state).filter(move => !inCheck(make(state, move), state.turn));
+
+  function perft(state, depth) {
+    if (depth === 0) return 1;
+    let count = 0;
+    for (const move of moves(state)) count += perft(make(state, move), depth - 1);
+    return count;
+  }
+
+  const key = state => `${state.board.map(p => p || '.').join('')} ${state.turn} ${state.castle} ${state.ep}`;
+
+  function bare(board) {
+    const left = board.filter(p => p !== '' && p.toLowerCase() !== 'k').map(p => p.toLowerCase());
+    return left.length === 0 || (left.length === 1 && (left[0] === 'b' || left[0] === 'n'));
+  }
+
+  /* "", "mate", "stalemate", "fifty", "material" or "repetition"; `seen` are the keys of the earlier positions. */
+  function result(state, seen = []) {
+    if (moves(state).length === 0) return inCheck(state) ? 'mate' : 'stalemate';
+    if (state.half >= 100) return 'fifty';
+    if (bare(state.board)) return 'material';
+    const now = key(state);
+    return seen.filter(old => old === now).length >= 2 ? 'repetition' : '';
+  }
+
+  function worth(state) {
+    let total = 0;
+    for (let square = 0; square < 64; square += 1) {
+      const piece = state.board[square];
+      if (piece === '') continue;
+      const kind = piece.toLowerCase();
+      const file = square % 8;
+      const row = Math.floor(square / 8);
+      const centre = 6 - Math.abs(file - 3.5) - Math.abs(row - 3.5);
+      const advance = isWhite(piece) ? 6 - row : row - 1;
+      let value = VALUE[kind] + (kind === 'n' || kind === 'b' ? centre * 6 : kind === 'p' ? centre * 3 + advance * (file > 1 && file < 6 ? 6 : 0) : 0);
+      if (kind === 'k') value = -centre * 4;
+      total += isWhite(piece) ? value : -value;
+    }
+    return state.turn === 'w' ? total : -total;
+  }
+
+  const gain = (state, move) => (state.board[move.to] === '' ? 0 : 10 * VALUE[state.board[move.to].toLowerCase()] - VALUE[state.board[move.from].toLowerCase()]) + (move.promo === 'q' ? 8000 : 0);
+  const ordered = (state, list) => list.slice().sort((a, b) => gain(state, b) - gain(state, a));
+
+  function settle(state, alpha, beta, depth) {
+    const stand = worth(state);
+    if (stand >= beta || depth === 0) return stand;
+    let best = Math.max(alpha, stand);
+    for (const move of ordered(state, moves(state).filter(m => state.board[m.to] !== ''))) {
+      const score = -settle(make(state, move), -beta, -best, depth - 1);
+      if (score >= beta) return score;
+      if (score > best) best = score;
+    }
+    return best;
+  }
+
+  function search(state, depth, alpha, beta) {
+    const list = moves(state);
+    if (list.length === 0) return inCheck(state) ? -100000 - depth : 0;
+    if (state.half >= 100 || bare(state.board)) return 0;
+    if (depth === 0) return settle(state, alpha, beta, 4);
+    let best = alpha;
+    for (const move of ordered(state, list)) {
+      const score = -search(make(state, move), depth - 1, -beta, -best);
+      if (score >= beta) return score;
+      if (score > best) best = score;
+    }
+    return best;
+  }
+
+  /* The move the computer plays, looking `depth` half moves ahead. */
+  function choose(state, depth, seen = []) {
+    let best = -Infinity;
+    let picked = [];
+    for (const move of ordered(state, moves(state))) {
+      const next = make(state, move);
+      let score = -search(next, depth - 1, -Infinity, -(best - 12));
+      if (seen.includes(key(next))) score -= 30;  // do not walk in circles
+      if (score > best + 8) picked = [];
+      if (score >= best - 8) picked.push([score, move]);
+      if (score > best) best = score;
+    }
+    const near = picked.filter(([score]) => score >= best - 8).map(([, move]) => move);
+    return near[Math.floor(Math.random() * near.length)] || null;
+  }
+
+  window.ChessRules = { START, fromFen, moves, make, perft, inCheck, result, choose, key, name, colourOf };
+})();

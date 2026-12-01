@@ -33,16 +33,20 @@ Docker ya da birim testiyle doğrulandı, sohbetten aynı istek tekrarlanmadı.
 | 62 | Düzeltilen proje zip olarak veriliyor ve Python fonksiyonları fonksiyon adlarından yazılan testlerle deneniyor. Bu testler her durumu kanıtlamaz; öteki dillerde yalnız sözdizimi denetleniyor. |
 | 78 | Ev/aylık bütçe tablosu sabit düzenle, toplam ve kalan formülleriyle üretiliyor. Başka tabloların düzenini model seçiyor. |
 | 81 | Belge raporlarında istekte ve kaynak metinlerinde geçmeyen rakamlar tek tek yazılıyor. Rakamın doğru bağlamda kullanıldığı denetlenmiyor. |
-| 86 | Akış diyagramının mantığını model kuruyor; doğruluğu garanti değil. |
+| 86 | Sona ulaşılamayan adım, soruda biten süreç ve tek kollu soru yakalanıp yazılıyor. Akışın konuya uygun mantığı garanti değil. |
 | 89 | Yerel Stable Diffusion 1.5 ile çiziliyor. Ekran kartı doluysa işlemcide çizilir ve 3–4 dakika sürer. Resim içindeki yazı bozuk çıkar. |
 | 93 | Eksi sayı reddediliyor; adı eksi olabileceğini düşündüren alanlar (bakiye, sıcaklık gibi) hariç. |
-| 105 | Platformun formu ve modelin elle yazdığı giriş alanları denetleniyor. Elle yazılan alan, kaydetme anında değil alandan çıkınca denetlenir. |
-| 107, 113, 114 | Yılan, 3B araba yarışı, mağaza sepeti, tanıtım sitesi, sohbet ve hatırlatıcı platform şablonundan. Şablonu olmayan oyun ve siteleri (örneğin satranç, şeker patlatma, koşu parkuru) model yazıyor; bozuk çıkabiliyor, bu durumda söyleniyor. |
+| 105 | Platformun formu ve modelin elle yazdığı giriş alanları denetleniyor. Elle yazılan alan, alandan çıkınca ya da Enter'da denetlenir. |
+| 107, 113, 114 | Yılan, satranç, şeker patlatma, parkur koşusu, 3B araba yarışı, mağaza sepeti, tanıtım sitesi, sohbet ve hatırlatıcı platform şablonundan. Başka oyun ve siteleri model yazıyor; bozuk çıkabiliyor, bu durumda söyleniyor. |
 | 122, 129 | Şablonlu işler saniyeler sürüyor; model yazan üretimler hâlâ 3–10 dakika (8 GB ekran kartı). |
 | 123, 124 | İki tarayıcılı gerçek zamanlı sohbet yalnız hazır şablonla; parola yok. Başka çok kullanıcılı gerçek zamanlı uygulamalar kurulamıyor. |
 | 125, 126 | Android paketi (APK) üretiliyor, deneme imzalı; mağazaya yüklenemez, gerçek telefonda denenmedi. iPhone paketi yok. |
 | 127 | Mobil istekte model ekranların bir kısmını yazamayabiliyor; yerine platform ekranı konuyor ve söyleniyor. |
 | 128 | 3B yalnız araba yarışı şablonuyla; başka 3B oyunlar baştan reddediliyor. |
+
+### Taramadan sonra bulunan
+
+- Sohbetteki "Canlı Önizle" bağlantısı ve uygulama içi önizleme, birden çok dosyalı projelerin stil ve betik dosyalarını tarayıcıya engelletiyordu (sayfa boş açılıyordu). Düzeldi; Chromium ile doğrulandı. Claude masaüstü uygulamasının gömülü tarayıcısı bu dosyaları kendi kuralıyla yine engelliyor.
 
 ## A. Güvenlik ve gizlilik
 

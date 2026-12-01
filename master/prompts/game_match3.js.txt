@@ -1,0 +1,167 @@
+/* Candy matching in three levels: swap neighbours, three or more of a kind pop, the rest fall. */
+(() => {
+  const SIZE = 8;
+  const POINTS = 10;           // for each popped candy, times the place in the chain
+  const FALL_MS = 220;
+  const LEVELS = [
+    { moves: 20, target: 600, kinds: 5 },
+    { moves: 20, target: 900, kinds: 5 },
+    { moves: 25, target: 1000, kinds: 6 },
+  ];
+  const SIGNS = ['●', '■', '▲', '◆', '★', '✚'];
+  const NAMES = ['kırmızı yuvarlak', 'mavi kare', 'yeşil üçgen', 'sarı baklava', 'mor yıldız', 'turuncu artı'];
+
+  const $ = id => document.getElementById(id);
+  let level = 0;
+  let grid, score, moves, picked, busy, over, hinted, timer;
+
+  const cells = [];
+  for (let i = 0; i < SIZE * SIZE; i += 1) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.addEventListener('click', () => press(i));
+    $('board').append(button);
+    cells.push(button);
+  }
+
+  const random = () => Math.floor(Math.random() * LEVELS[level].kinds);
+
+  function matches(board) {
+    const found = new Set();
+    for (let line = 0; line < SIZE; line += 1) {
+      for (const [start, step] of [[line * SIZE, 1], [line, SIZE]]) {
+        let run = 1;
+        for (let i = 1; i <= SIZE; i += 1) {
+          if (i < SIZE && board[start + i * step] === board[start + (i - 1) * step]) { run += 1; continue; }
+          if (run >= 3) for (let k = i - run; k < i; k += 1) found.add(start + k * step);
+          run = 1;
+        }
+      }
+    }
+    return found;
+  }
+
+  const neighbours = (a, b) => Math.abs(Math.floor(a / SIZE) - Math.floor(b / SIZE)) + Math.abs((a % SIZE) - (b % SIZE)) === 1;
+  const swapped = (board, a, b) => {
+    const copy = board.slice();
+    [copy[a], copy[b]] = [copy[b], copy[a]];
+    return copy;
+  };
+
+  function possible(board) {
+    for (let a = 0; a < SIZE * SIZE; a += 1) {
+      for (const b of [a + 1, a + SIZE]) {
+        if (b < SIZE * SIZE && neighbours(a, b) && matches(swapped(board, a, b)).size) return [a, b];
+      }
+    }
+    return null;
+  }
+
+  function fresh() {
+    let board;
+    do board = Array.from({ length: SIZE * SIZE }, random);
+    while (matches(board).size || !possible(board));
+    return board;
+  }
+
+  function draw(popping = new Set()) {
+    cells.forEach((button, i) => {
+      const kind = grid[i];
+      button.textContent = SIGNS[kind] + '︎';
+      button.className = ['candy', `kind${kind}`, i === picked ? 'picked' : '', popping.has(i) ? 'pop' : '', hinted && hinted.includes(i) ? 'hint' : ''].filter(Boolean).join(' ');
+      button.setAttribute('aria-label', `${Math.floor(i / SIZE) + 1}. sıra ${(i % SIZE) + 1}. sütun: ${NAMES[kind]}`);
+    });
+    $('level').textContent = level + 1;
+    $('score').textContent = score;
+    $('target').textContent = LEVELS[level].target;
+    $('moves').textContent = moves;
+    $('board').dataset.busy = busy ? '1' : '';
+  }
+
+  function say(text) { $('status').textContent = text; }
+
+  function finish() {
+    busy = false;
+    if (score >= LEVELS[level].target) {
+      over = true;
+      const done = level === LEVELS.length - 1;
+      say(done ? 'Tebrikler, üç bölümü de bitirdin!' : `Bölüm ${level + 1} tamam!`);
+      $('next').hidden = done;
+    } else if (moves === 0) {
+      over = true;
+      say('Hamle bitti. "Bölümü yeniden başlat" ile tekrar dene.');
+    } else if (!possible(grid)) {
+      grid = fresh();
+      say('Yapılacak hamle kalmamıştı, tahta karıştırıldı.');
+    }
+    draw();
+  }
+
+  function resolve(chain) {
+    const popping = matches(grid);
+    if (!popping.size) { finish(); return; }
+    score += popping.size * POINTS * chain;
+    say(chain > 1 ? `Zincirleme x${chain}!` : 'Güzel!');
+    draw(popping);
+    timer = setTimeout(() => {
+      for (let column = 0; column < SIZE; column += 1) {
+        const kept = [];
+        for (let row = SIZE - 1; row >= 0; row -= 1) if (!popping.has(row * SIZE + column)) kept.push(grid[row * SIZE + column]);
+        for (let row = SIZE - 1; row >= 0; row -= 1) {
+          const value = kept[SIZE - 1 - row];
+          grid[row * SIZE + column] = value === undefined ? random() : value;
+        }
+      }
+      draw();
+      timer = setTimeout(() => resolve(chain + 1), FALL_MS);
+    }, FALL_MS);
+  }
+
+  function press(i) {
+    if (busy || over) return;
+    if (hinted && !hinted.includes(i)) hinted = null;
+    if (picked === null || picked === i || !neighbours(picked, i)) {
+      picked = picked === i ? null : i;
+      draw();
+      return;
+    }
+    const next = swapped(grid, picked, i);
+    hinted = null;
+    picked = null;
+    if (!matches(next).size) {
+      say('Bu değişim üçlü yapmıyor.');
+      draw();
+      return;
+    }
+    grid = next;
+    moves -= 1;
+    busy = true;
+    draw();
+    timer = setTimeout(() => resolve(1), FALL_MS);
+  }
+
+  function reset() {
+    clearTimeout(timer);
+    score = 0;
+    moves = LEVELS[level].moves;
+    picked = null;
+    busy = false;
+    over = false;
+    hinted = null;
+    grid = fresh();
+    $('next').hidden = true;
+    say(`Bölüm ${level + 1}: ${moves} hamlede ${LEVELS[level].target} puan topla.`);
+    draw();
+  }
+
+  $('again').addEventListener('click', reset);
+  $('next').addEventListener('click', () => { level += 1; reset(); });
+  $('first').addEventListener('click', () => { level = 0; reset(); });
+  $('hint').addEventListener('click', () => {
+    if (busy || over) return;
+    picked = null;
+    hinted = possible(grid);
+    draw();
+  });
+  reset();
+})();
