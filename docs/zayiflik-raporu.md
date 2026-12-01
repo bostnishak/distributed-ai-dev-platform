@@ -32,17 +32,16 @@ Docker ya da birim testiyle doğrulandı, sohbetten aynı istek tekrarlanmadı.
 | 47 | Model yanlış kod yazabilir; kod deneniyor ve "testten geçmedi" deniyor. Testi de model yazdığı için yanılabilir; bu söyleniyor. |
 | 62 | Düzeltilen proje zip olarak veriliyor ve Python fonksiyonları fonksiyon adlarından yazılan testlerle deneniyor. Bu testler her durumu kanıtlamaz; öteki dillerde yalnız sözdizimi denetleniyor. |
 | 78 | Ev/aylık bütçe tablosu sabit düzenle, toplam ve kalan formülleriyle üretiliyor. Başka tabloların düzenini model seçiyor. |
-| 81 | Belge raporlarında istekte ve kaynak metinlerinde geçmeyen rakamlar tek tek yazılıyor. Rakamın doğru bağlamda kullanıldığı denetlenmiyor. |
+| 81 | Belge raporlarında istekte ve kaynaklarda geçmeyen ya da yalnız başka bir konudan söz eden cümlelerde geçen rakamlar tek tek yazılıyor. Denetim kelime benzerliğine dayanır; doğruluğu kesin kanıtlamaz. |
 | 86 | Sona ulaşılamayan adım, soruda biten süreç ve tek kollu soru yakalanıp yazılıyor. Akışın konuya uygun mantığı garanti değil. |
-| 89 | Yerel Stable Diffusion 1.5 ile çiziliyor. Ekran kartı doluysa işlemcide çizilir ve 3–4 dakika sürer. Resim içindeki yazı bozuk çıkar. |
+| 89 | Yerel Stable Diffusion 1.5 ile çiziliyor. Ekran kartı doluysa işlemcide hızlı örneklemeyle yaklaşık 40 saniye sürer. Resim içindeki yazı bozuk çıkar. |
 | 93 | Eksi sayı reddediliyor; adı eksi olabileceğini düşündüren alanlar (bakiye, sıcaklık gibi) hariç. |
 | 105 | Platformun formu ve modelin elle yazdığı giriş alanları denetleniyor. Elle yazılan alan, alandan çıkınca ya da Enter'da denetlenir. |
-| 107, 113, 114 | Yılan, satranç, şeker patlatma, parkur koşusu, 3B araba yarışı, mağaza sepeti, tanıtım sitesi, sohbet ve hatırlatıcı platform şablonundan. Başka oyun ve siteleri model yazıyor; bozuk çıkabiliyor, bu durumda söyleniyor. |
-| 122, 129 | Şablonlu işler saniyeler sürüyor; model yazan üretimler hâlâ 3–10 dakika (8 GB ekran kartı). |
+| 122, 129 | Şablonlu işler saniyeler sürüyor; modelin yazdığı oyun, uygulama ve animasyonlar 5–35 dakika (model 8 GB ekran kartına sığmıyor). |
 | 123, 124 | İki tarayıcılı gerçek zamanlı sohbet yalnız hazır şablonla; parola yok. Başka çok kullanıcılı gerçek zamanlı uygulamalar kurulamıyor. |
 | 125, 126 | Android paketi (APK) üretiliyor, deneme imzalı; mağazaya yüklenemez, gerçek telefonda denenmedi. iPhone paketi yok. |
 | 127 | Mobil istekte model ekranların bir kısmını yazamayabiliyor; yerine platform ekranı konuyor ve söyleniyor. |
-| 128 | 3B yalnız araba yarışı şablonuyla; başka 3B oyunlar baştan reddediliyor. |
+| 107, 113, 114, 128 | Oyun, animasyon, 3B sahne ve temel uygulamalar artık hazır şablonla değil yerel yapay zekaya yazdırılıyor, tarayıcıda deneniyor, oyunlarda ekran görüntüsüne bakılıyor ve onarılıyor. İş 5–35 dakika sürer; karmaşık oyunlar (ör. satranç) bozuk çıkabilir ve platform bunu söyler. |
 
 ### Taramadan sonra bulunan
 

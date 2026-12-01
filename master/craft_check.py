@@ -15,6 +15,7 @@ from PIL import Image, ImageChops
 _START_RE = re.compile(r"başla|başlat|oyna|start|play|giriş|yeni oyun", re.IGNORECASE)
 _KEYS = ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "Enter")
 _GL = ("--use-angle=swiftshader", "--enable-unsafe-swiftshader")
+_ON_TOP = "b => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!e && b.contains(e); }"
 _VIEW = {"width": 900, "height": 700}
 _SUMS = (("7", ("\u00d7", "x", "*"), "8", "56"), ("9", ("-", "\u2212"), "4", "5"))
 
@@ -48,14 +49,19 @@ def _located(error: Any, source: str, syntax: list[int]) -> str:
     return f"JavaScript hatası: {str(error)[:200]}" + (f" ({quoted})" if quoted else "")
 
 
+def _press_start(page: Any) -> None:
+    """The first start button a person could actually hit; one lying behind a menu is not it."""
+    for button in page.locator("button:visible").all()[:20]:
+        if _START_RE.search(button.inner_text() or "") and button.evaluate(_ON_TOP) and (spot := button.bounding_box()):
+            page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)  # a pulsing button never counts as "stable"
+            return
+
+
 def _use(page: Any, keep: Path | None = None) -> None:
     """Press what a visitor would press: the start button, the keys of a game, the middle of the drawing."""
     for key in _KEYS:  # people press keys before they press start; that must not break anything
         page.keyboard.press(key if key not in ("Space", "Enter") else "Shift")
-    for button in page.locator("button:visible").all()[:12]:
-        if _START_RE.search(button.inner_text() or "") and (spot := button.bounding_box()):
-            page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)  # a pulsing button never counts as "stable"
-            break
+    _press_start(page)
     _keep_picture(page, keep)  # before the keys can end the game
     for key in _KEYS:
         page.keyboard.press(key)

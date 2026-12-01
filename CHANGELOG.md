@@ -3,6 +3,14 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Oyun ve animasyonları yapay zeka yazıyor (2026-12-01)
+
+- Hazır oyun şablonları varsayılan olarak kapalı (`GAME_TEMPLATES=on` ile açılır); oyun, animasyon, 3B sahne ve temel uygulamaları yerel model yazar (`CRAFT_MODEL` ile seçilir).
+- Sayfa gerçek tarayıcıda denenir: kod hatası (satırıyla), boş ekran, tepkisiz düğme, hareket, hesap sonucu, telefon genişliği.
+- Oyunlarda model ekran görüntüsüne bakıp görünmeyen oyuncu ya da taşları bildirir.
+- Onarım yalnız hatalı satırları değiştirir; "düzelt" ve sonraki değişiklikler de aynı denemeden geçer.
+- Rakamlar kaynakta başka konudaki cümlede geçiyorsa belirtilir; resim işlemcide hızlı örneklemeyle çizilir.
+
 ## [Yayınlanmamış] - Kalan zayıflıklar (2026-12-01)
 
 - İki tarayıcıdan gerçek zamanlı sohbet, su/genel hatırlatıcı, 3B araba yarışı (three.js) sınanmış şablonlardan.
