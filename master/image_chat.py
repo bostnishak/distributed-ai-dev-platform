@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 
 import flowchart_studio
 import judge
+import sd_bridge
 
 _SSE = "text/event-stream"
 _MARKER_RE = re.compile(r"(Üretilen Görsel|/api/assistant/media/img-gen-)")
@@ -85,7 +86,9 @@ def wants_daylight(prompt: str) -> bool:
 
 
 async def photoreal_backend_available() -> bool:
-    """A real image model (Stable Diffusion web UI or ComfyUI) answering locally."""
+    """A real image model (Stable Diffusion or ComfyUI) answering locally; the installed one is started."""
+    if sd_bridge.engine_python() and await sd_bridge.ensure_running():
+        return True
     for url in ("http://127.0.0.1:7860/sdapi/v1/options", "http://127.0.0.1:8188/system_stats"):
         try:
             async with httpx.AsyncClient(timeout=1.0) as client:

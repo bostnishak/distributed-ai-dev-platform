@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 _DOC_BLOCK_RE = re.compile(r"(?:\bbalonla\w*|\bteknik\s+çizim\b|(?<!\w)(?:\.exe|exe)(?!\w)|\b(?:web\s+sitesi|e-ticaret\s+sitesi|oyun)\s+(?:yap|oluştur|olustur|kur|kodla|programla)\w*\b|nasıl\s+yapılır|nasil\s+yapilir|yaparken|nelere\s+dikkat|ipuçları|ipuclari|tavsiyeler|\bhow\s+to\b|\btips\s+for\b)", re.I)
 DOC_ACTION_RE = re.compile(r"(?:hazırla\w*|hazirla\w*|oluştur\w*|olustur\w*|yap\w*|üret\w*|uret\w*|çıkar\w*|cikar\w*|ver\w*|yaz\w*|indir\w*|dışa\s+aktar\w*|disa\s+aktar\w*|derle\w*|kaydet\w*|\b(?:create|generate|make|build|produce|export|write|draft|prepare|compile|download|save|output)\w*\b)", re.I)
 _FMT_MATCHERS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("xlsx", re.compile(r"(?:\bexcel(?:['\u2019]?[a-zğüşöçı]+)?\b|\.xlsx\b|\bxlsx\b|\bspreadsheet\b)", re.I)),
+    ("xlsx", re.compile(r"(?:\bexcel(?:['\u2019]?[a-zğüşöçı]+)?\b|\.xlsx\b|\bxlsx\b|\bspreadsheet\b|bütçe(?:si)?\s+(?:takip\s+)?tablosu\s+(?:hazırla|oluştur|yap|çıkar)\b)", re.I)),
     ("csv", re.compile(r"(?:\bcsv(?:['\u2019]?[a-zğüşöçı]+)?\b|\.csv\b)", re.I)),
     ("docx", re.compile(r"(?:\.docx\b|\bdocx\b|\b(?:ms|microsoft)\s+word\b|\bword(?:['\u2019](?:de|da|te|ta|e|a|ten|tan|den|dan)\b|\s+(?:dosya\w*|belge\w*|rapor\w*|sözleşme\w*|dilekçe\w*|olarak|ile|format\w*|çıktı\w*|doc\w*|file\w*|report\w*)))", re.I)),
     ("pptx", re.compile(r"(?:\bpowerpoint\b|\.pptx\b|\bpptx\b|\bsunum\w*\b|\bslayt\w*\b|\bpresentation\b|\bslide\s*deck\b)", re.I)),

@@ -49,6 +49,7 @@ _log = logging.getLogger(__name__)
 STAGES = ("A", "B", "C", "D")
 NAMES = {"A": "statik denetim", "B": "kod testleri", "C": "çalışan sistem", "D": "imzalı kayıt"}
 PASSED, FAILED, MISSING = "geçti", "kaldı", "yapılamadı"
+NO_TESTS = "projede çalıştırılabilir test yok"
 KILL_RATE = 0.8
 RECORD = ".ai-os/proof.json"
 
@@ -79,6 +80,8 @@ class Delivery:
 
     def _verdict(self) -> str:
         run = self.proofs.get("C", (MISSING, ""))[0]
+        if run == PASSED and self.proofs.get("A", (MISSING, ""))[0] == PASSED and self.proofs.get("B") == (MISSING, NO_TESTS):
+            return "AÇILIP DENENDİ, sorun görülmedi ama kod testi yok"
         if run == FAILED:
             return "ÇALIŞMIYOR (bu hâliyle kullanma; `düzelt` yazarsan onarmayı denerim)"
         return "AÇILIP DENENDİ ama EKSİK" if run == PASSED else "DENENEMEDİ (çalıştığını söyleyemem)"
@@ -118,7 +121,7 @@ def test_proof(ws_dir: Path) -> tuple[str, str]:
     if not _has_tests(ws_dir) and js_mutation.has_tests(ws_dir):
         return _javascript_test_proof(ws_dir)
     if not _has_tests(ws_dir):
-        return MISSING, "projede çalıştırılabilir test yok"
+        return MISSING, NO_TESTS
     if not workspace_docker.available():
         return MISSING, "kod kutusu (Docker) kapalı"
     packages = workspace_requirements.declared_packages(ws_dir)

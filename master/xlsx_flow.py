@@ -32,8 +32,28 @@ def _blank(spec: dict[str, Any]) -> None:
     spec["description"] = f"{spec.get('description', '')} Tutarlar 0 bırakıldı: kendi rakamlarını yaz, formüller hesaplar.".strip()
 
 
+_HOUSE_RE = re.compile(r"(?:ev|aile|aylık|kişisel|öğrenci)\s+(?:\w+\s+)?bütçe|bütçe\s+(?:takip\s+)?tablosu|gelir[ -]gider", re.IGNORECASE)
+_INCOME = ("maaş", "ek gelir", "burs", "gelir", "harçlık")
+_NOT_ITEM = re.compile(r"toplam|kalan|formül|excel|tablo|olarak", re.IGNORECASE)
+
+
+def household(prompt: str) -> dict[str, Any]:
+    """Income and spending side by side with both totals and what is left; every amount is the user's to write."""
+    listed = prompt.split(":", 1)[1] if ":" in prompt else ""
+    named = [w.strip(" .").capitalize() for w in re.split(r",|\s+ve\s+", listed) if w.strip(" .") and not _NOT_ITEM.search(w) and len(w.split()) <= 3]
+    spending = [n for n in named if n.lower() not in _INCOME] or ["Kira", "Fatura", "Market", "Ulaşım", "Diğer"]
+    rows = [["Maaş", 0, 0], ["Ek gelir", 0, 0], *[[name, 0, 0] for name in spending]]
+    summary = [{"label": "Toplam Gelir", "function": "SUM", "column": "Gelir (TL)"}, {"label": "Toplam Gider", "function": "SUM", "column": "Gider (TL)"},
+               {"label": "Kalan", "formula": "=@Toplam Gelir-@Toplam Gider"}]
+    return {"title": "Aylık Bütçe", "description": "Gelirleri Gelir, harcamaları Gider sütununa yaz; toplamlar ve kalan kendiliğinden hesaplanır. Tutarlar 0 bırakıldı.",
+            "sheets": [{"name": "Bütçe", "headers": ["Kalem", "Gelir (TL)", "Gider (TL)"], "rows": rows, "summary": summary}]}
+
+
 async def generate(prompt: str, target_lang: str, model: str, out_path: Path) -> dict[str, Any]:
     """Quality loop: build, score, and when the score is below target retry once with the concrete problems; the best attempt is kept."""
+    if _HOUSE_RE.search(prompt) and _own_figures_missing(prompt):
+        spec = xlsx_builder.parse_spec(household(prompt), prompt)
+        return _built(spec, "platform-sablonu", out_path, 100)
     import gateway
 
     schema = load_prompt("b3_xlsx_schema.txt").replace("{target_lang}", target_lang).replace("{today}", datetime.now(UTC).strftime("%d.%m.%Y"))
@@ -55,11 +75,15 @@ async def generate(prompt: str, target_lang: str, model: str, out_path: Path) ->
     spec = best[0]
     if _own_figures_missing(prompt):
         _blank(spec)
+    return _built(spec, model, out_path, best[1])
+
+
+def _built(spec: dict[str, Any], model: str, out_path: Path, score: int) -> dict[str, Any]:
     xlsx_builder.build_workbook(out_path, spec)
     doc_store.save(out_path.stem, "workbook", spec)
     first = spec["sheets"][0]
     return {
         "file_id": out_path.stem, "format": "xlsx", "title": spec["title"], "summary": spec["description"], "sections": [],
         "table_headers": first["headers"], "table_rows": first["rows"][:12],
-        "model": model, "url": f"/api/assistant/media/{out_path.name}", "quality_score": best[1],
+        "model": model, "url": f"/api/assistant/media/{out_path.name}", "quality_score": score,
     }

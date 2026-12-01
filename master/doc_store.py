@@ -36,6 +36,17 @@ def save_deck(result: dict[str, Any]) -> None:
     save(Path(str(result.get("filename") or "")).stem, "sections", {"title": result.get("title") or "", "summary": result.get("subtitle") or "", "sections": sections, "table_headers": [], "table_rows": []})
 
 
+def save_sources(file_id: str, text: str) -> None:
+    """What the sources of a document said, to compare its figures with."""
+    if _ID_RE.match(file_id) and text.strip():
+        (_folder() / f"{file_id}.sources.txt").write_text(text, encoding="utf-8")
+
+
+def sources_of(file_id: str) -> str:
+    path = _folder() / f"{file_id}.sources.txt"
+    return path.read_text(encoding="utf-8") if _ID_RE.match(file_id) and path.is_file() else ""
+
+
 def load(file_id: str) -> dict[str, Any] | None:
     path = _folder() / f"{file_id}.json"
     if not _ID_RE.match(file_id) or not path.is_file():

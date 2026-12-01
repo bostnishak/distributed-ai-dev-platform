@@ -27,5 +27,9 @@ async def _events(pieces: AsyncIterator[Any], model: str, task: str) -> AsyncIte
         yield fp.sse_event({"type": "error", "content": f"{type(exc).__name__}: {exc}"})
 
 
+async def say(text: str) -> AsyncIterator[str]:
+    yield text
+
+
 def reply(pieces: AsyncIterator[Any], model: str, task: str) -> StreamingResponse:
     return StreamingResponse(_events(pieces, model, task), media_type="text/event-stream")

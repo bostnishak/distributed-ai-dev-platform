@@ -44,3 +44,30 @@ def test_an_impossible_value_is_not_saved(tmp_path, field, value, said):
         page.wait_for_timeout(300)
         assert page.inner_text("#sayi") == "1"
         browser.close()
+
+
+_OWN_FIELDS = """App.screen(0, (root, ui) => {
+  root.append(ui.h('input', {id: 'tel', type: 'text', placeholder: 'Telefon'}), ui.h('input', {id: 'adet', type: 'number', 'aria-label': 'Adet'}));
+});"""
+
+
+def test_a_field_the_screen_wrote_by_hand_is_checked_too(tmp_path):
+    sync_api = pytest.importorskip("playwright.sync_api")
+    (tmp_path / "js").mkdir()
+    (tmp_path / "index.html").write_text(_PAGE, encoding="utf-8")
+    (tmp_path / "js" / "ui.js").write_text(load_prompt("panel_ui.js.txt"), encoding="utf-8")
+    (tmp_path / "js" / "data.js").write_text("App.data = {};", encoding="utf-8")
+    (tmp_path / "js" / "screen0.js").write_text(_OWN_FIELDS, encoding="utf-8")
+    with sync_api.sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        page = browser.new_page()
+        page.goto((tmp_path / "index.html").resolve().as_uri())
+        page.locator("nav button").first.click()
+        for field, bad, good in (("#tel", "abc", "0532 000 00 00"), ("#adet", "-3", "3")):
+            page.locator(field).fill(bad)
+            page.locator(field).blur()
+            assert page.locator(field).input_value() == ""
+            page.locator(field).fill(good)
+            page.locator(field).blur()
+            assert page.locator(field).input_value() == good
+        browser.close()

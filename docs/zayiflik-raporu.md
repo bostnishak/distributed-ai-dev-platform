@@ -19,27 +19,30 @@ Docker ya da birim testiyle doğrulandı, sohbetten aynı istek tekrarlanmadı.
 |---|---|
 | 1–12 (sızıntı) | Düzeldi, canlıda |
 | 13–42 (komut anlama) | Düzeldi, canlıda ve testle |
-| 44–46, 49–68 (sohbet, dosya, hesap) | Düzeldi, canlıda ve testle (47, 48 aşağıda) |
-| 69–77, 79–80, 82–88 (belge, görsel) | Düzeldi, canlıda ve testle |
+| 43, 44–46, 48–61, 63–68 (sohbet, dosya, hesap) | Düzeldi, canlıda ve testle |
+| 69–77, 78–80, 82–85, 87–89 (belge, görsel) | Düzeldi, canlıda ve testle |
 | 90–104 (üretilen servisler) | Düzeldi; altı dilde saldırı betikleriyle |
-| 106, 108–112, 115–121 | Düzeldi, canlıda ve testle |
+| 106, 108–112, 115–121, 123, 125, 126, 128 | Düzeldi, canlıda ve testle |
 
 ### Kısmen düzelenler ve sınırlar
 
 | # | Son durum |
 |---|---|
-| 43 | Yüzde ve oran soruları ~10 sn. Kombinasyon soruları hâlâ ~100 sn (doğru cevap veriyor). |
-| 47 | Model yine yanlış kod yazabilir; artık kod denenip "testten geçmedi" deniyor. Test de model tarafından yazıldığı için yanılabilir; bu söyleniyor. |
-| 48 | "Sadece kod" talimatı modele veriliyor; model bazen yine örnek ekliyor. |
-| 78 | Uydurma rakam yazılmıyor (0 bırakılıyor); tablonun satır/sütun düzenini model seçtiği için tuhaf olabiliyor. |
-| 81 | Rakamlar doğrulanamıyor; belgenin altında bu açıkça yazıyor. |
-| 89 | Belirli nesne (kedi vb.) çizilemiyor: kurulu görsel motorunun sınırı, açıkça söyleniyor. |
-| 105 | Platformun form bileşeni eksi sayı, 1900 tarihi, "abc" telefon ve HTML'yi reddediyor; modelin elle yazdığı form alanları denetlenmiyor. |
-| 107, 113, 114 | Yılan oyunu, mağaza sepeti ve tanıtım sitesi platform şablonundan (13–150 sn, çalışıyor). Şablonu olmayan oyun ve siteleri model yazıyor; bozuk çıkabiliyor, bu durumda "ÇALIŞMIYOR" deniyor. |
-| 122, 129 | Süre kısaldı ama model yazan üretimler hâlâ 3–10 dakika (8 GB ekran kartı). |
-| 123–126 | Gerçek zamanlı ağ, Android/iOS uygulaması ve arka planda hatırlatma kurulamıyor; kurulmadan önce ve sonra söyleniyor. |
-| 127 | Mobil istekte model ekranların bir kısmını hâlâ yazamıyor; yerine platform ekranı konuyor ve söyleniyor. |
-| 128 | 3B oyun baştan reddediliyor, 2B öneriliyor. |
+| 43 | Basit dağıtma, seçme ve sıralama soruları koddan hesaplanıyor (1 sn). Ek koşullu sayma soruları ve öteki zor problemler yine modele gidiyor, 1–3 dakika sürebiliyor. |
+| 47 | Model yanlış kod yazabilir; kod deneniyor ve "testten geçmedi" deniyor. Testi de model yazdığı için yanılabilir; bu söyleniyor. |
+| 62 | Düzeltilen proje zip olarak veriliyor ve Python fonksiyonları fonksiyon adlarından yazılan testlerle deneniyor. Bu testler her durumu kanıtlamaz; öteki dillerde yalnız sözdizimi denetleniyor. |
+| 78 | Ev/aylık bütçe tablosu sabit düzenle, toplam ve kalan formülleriyle üretiliyor. Başka tabloların düzenini model seçiyor. |
+| 81 | Belge raporlarında istekte ve kaynak metinlerinde geçmeyen rakamlar tek tek yazılıyor. Rakamın doğru bağlamda kullanıldığı denetlenmiyor. |
+| 86 | Akış diyagramının mantığını model kuruyor; doğruluğu garanti değil. |
+| 89 | Yerel Stable Diffusion 1.5 ile çiziliyor. Ekran kartı doluysa işlemcide çizilir ve 3–4 dakika sürer. Resim içindeki yazı bozuk çıkar. |
+| 93 | Eksi sayı reddediliyor; adı eksi olabileceğini düşündüren alanlar (bakiye, sıcaklık gibi) hariç. |
+| 105 | Platformun formu ve modelin elle yazdığı giriş alanları denetleniyor. Elle yazılan alan, kaydetme anında değil alandan çıkınca denetlenir. |
+| 107, 113, 114 | Yılan, 3B araba yarışı, mağaza sepeti, tanıtım sitesi, sohbet ve hatırlatıcı platform şablonundan. Şablonu olmayan oyun ve siteleri (örneğin satranç, şeker patlatma, koşu parkuru) model yazıyor; bozuk çıkabiliyor, bu durumda söyleniyor. |
+| 122, 129 | Şablonlu işler saniyeler sürüyor; model yazan üretimler hâlâ 3–10 dakika (8 GB ekran kartı). |
+| 123, 124 | İki tarayıcılı gerçek zamanlı sohbet yalnız hazır şablonla; parola yok. Başka çok kullanıcılı gerçek zamanlı uygulamalar kurulamıyor. |
+| 125, 126 | Android paketi (APK) üretiliyor, deneme imzalı; mağazaya yüklenemez, gerçek telefonda denenmedi. iPhone paketi yok. |
+| 127 | Mobil istekte model ekranların bir kısmını yazamayabiliyor; yerine platform ekranı konuyor ve söyleniyor. |
+| 128 | 3B yalnız araba yarışı şablonuyla; başka 3B oyunlar baştan reddediliyor. |
 
 ## A. Güvenlik ve gizlilik
 

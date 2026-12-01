@@ -8,9 +8,12 @@ Logos, posters and diagrams are NOT drawn here: diffusion models misspell text, 
 from __future__ import annotations
 
 import asyncio
+import atexit
 import base64
 import logging
+import os
 import re
+import subprocess
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -47,6 +50,40 @@ async def available() -> bool:
         return False
 
 
+_SERVER = Path(__file__).resolve().parent.parent / "scripts" / "image_server.py"
+_started: list[subprocess.Popen[bytes]] = []
+
+
+def engine_python() -> Path | None:
+    """The Python of the local image engine; SD_PYTHON="" turns it off."""
+    chosen = os.environ.get("SD_PYTHON", str(Path.home() / "sd-api" / "Scripts" / "python.exe"))
+    return Path(chosen) if chosen and Path(chosen).is_file() and _SERVER.is_file() else None
+
+
+def _spawn(python: Path) -> None:
+    process = subprocess.Popen([str(python), str(_SERVER)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # noqa: S603, RUF100  # our own server script and the engine's own Python
+    _started.append(process)
+    atexit.register(process.terminate)
+
+
+async def ensure_running(wait: float = 90.0) -> bool:
+    """True when the image server answers; the installed engine is started when it does not."""
+    if await available():
+        return True
+    python = engine_python()
+    if python is None:
+        return False
+    if not _started or _started[-1].poll() is not None:
+        await asyncio.to_thread(_spawn, python)
+    for _ in range(int(wait)):
+        if _started[-1].poll() is not None:
+            return False
+        if await available():
+            return True
+        await asyncio.sleep(1)
+    return False
+
+
 async def build_prompt(prompt: str, llm: _LLM) -> str:
     parsed = await llm(_SYSTEM, prompt) or {}
     text = str(parsed.get("prompt") or "").strip() or prompt
@@ -57,7 +94,7 @@ async def build_prompt(prompt: str, llm: _LLM) -> str:
 
 async def generate(prompt: str, out_png: Path, llm: _LLM) -> bool:
     """True when a picture was written to `out_png`."""
-    if not await available():
+    if not await ensure_running():
         return False
     english = await build_prompt(prompt, llm)
     width, height = pick_size(prompt)

@@ -111,13 +111,18 @@ def files(ws_dir: Path) -> dict[str, bytes]:
     return {name: data for name, data in made.items() if not (ws_dir / name).exists()}
 
 
+def _shared(names: list[str]) -> list[str]:
+    """Without .data: what the running project stored and the keys made for it stay on this computer."""
+    return [name for name in names if ".data" not in name.split("/")]
+
+
 def archive(ws_dir: Path, root: str) -> bytes:
     """The project as the user downloads it, kit included, under one top folder."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as target:
-        for rel_dir in wb.list_relative_dirs(ws_dir):
+        for rel_dir in _shared(wb.list_relative_dirs(ws_dir)):
             target.writestr(zipfile.ZipInfo(f"{root}/{rel_dir}/"), b"")
-        for rel in wb.list_relative_files(ws_dir):
+        for rel in _shared(wb.list_relative_files(ws_dir)):
             target.write(ws_dir / rel, arcname=f"{root}/{rel}")
         for name, data in files(ws_dir).items():
             target.writestr(f"{root}/{name}", data)

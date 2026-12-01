@@ -151,6 +151,7 @@ async def generate(prompt: str, fmt: str, ctx: tuple[str, str], out_path: Path, 
         extra = deliverable_score.feedback(best[2])
     spec = best[0]  # type: ignore[index]
     doc_store.save(out_path.stem, "blocks", {**spec, "sources": [s["url"] for s in sources]})
+    doc_store.save_sources(out_path.stem, " ".join(f"{s.get('title', '')} {s.get('snippet', '')} {s.get('facts', '')}" for s in sources))
     tables = next((b for b in spec["blocks"] if b["type"] == "table"), None)
     first_para = next((b["text"] for b in spec["blocks"] if b["type"] == "para"), "")
     return {

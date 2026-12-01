@@ -6,6 +6,8 @@ import os
 import re
 from contextvars import ContextVar
 
+import chat_stream
+import counting
 import z3_math
 
 THINK: ContextVar[bool] = ContextVar("think_before_answering", default=False)
@@ -177,6 +179,8 @@ async def _vote(prompt: str, model: str, known: list[str]) -> str:
 
 async def fastpath(prompt: str, has_file: bool) -> object:
     """SSE response for a puzzle/proof question: a status line, then the verified solution; None for anything else."""
+    if not has_file and (computed := counting.answer(prompt)):
+        return chat_stream.reply(chat_stream.say(computed), "hesaplama", "hesaplama")
     if has_file or not needs_thinking(prompt) or not _RE.search(prompt):
         return None  # a percentage or a rate question is answered directly: several drafts took minutes
     import json

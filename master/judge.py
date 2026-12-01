@@ -83,7 +83,8 @@ async def image_adherence(request: str, png: bytes, look: Look = local_gpu.look)
     missing = [item for item in wanted if item not in hits]
     note = f"İsteme uyum: {len(hits)}/{len(wanted)} öğe görülüyor (görme modelinin değerlendirmesi)"
     note += f"; görülmeyen: {', '.join(missing)}" if missing else ""
-    note += f"; kusur: {'; '.join(seen.problems[:2])}" if seen.problems else ""
+    faults = [p for p in seen.problems if "json" not in p.casefold()]  # the vision model talking about its own answer
+    note += f"; kusur: {'; '.join(faults[:2])}" if faults else ""
     return len(hits) / len(wanted), note
 
 

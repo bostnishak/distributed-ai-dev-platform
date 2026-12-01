@@ -3,6 +3,15 @@
 All notable changes to the **Distributed AI Software Development Platform (CM6453)** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Yayınlanmamış] - Kalan zayıflıklar (2026-12-01)
+
+- İki tarayıcıdan gerçek zamanlı sohbet, su/genel hatırlatıcı, 3B araba yarışı (three.js) sınanmış şablonlardan.
+- Android paketi (deneme imzalı APK) yalıtılmış Docker kutusunda derleniyor.
+- Yerel görsel motoru: `scripts/image_server.py` (Stable Diffusion 1.5); ayrı Python'da (`%USERPROFILE%\sd-api` ya da `SD_PYTHON`).
+- Basit sayma soruları koddan; "sadece kod" yalnız kod; aylık bütçe tablosu sabit düzenle; kaynakta geçmeyen rakamlar yazılıyor.
+- İndirilen ZIP artık `.data` klasörünü (anahtarlar, çalışma verisi) taşımıyor.
+- Servislerde ilk hesaptan sonra kayıt kapalı (`REGISTRATION=open` ile açılır).
+
 ## [Yayınlanmamış] - Kırma testlerinin düzeltmeleri (2026-12-01)
 
 Ayrıntılar ve her maddenin eski davranışı: `docs/zayiflik-raporu.md`.

@@ -1,4 +1,5 @@
 /* 3D car race with three.js: steer between three lanes, pass the traffic, the road gets faster. */
+/* global THREE */
 (() => {
   const LANES = [-3, 0, 3];
   const START_SPEED = 22;      // units each second
