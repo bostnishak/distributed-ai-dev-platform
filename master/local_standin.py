@@ -62,10 +62,13 @@ async def _installed() -> set[str]:
 
 
 async def _run(model: str, task: dict[str, Any]) -> tuple[str, float | None]:
-    async with httpx.AsyncClient(timeout=900.0) as client:
-        answer = (await client.post(f"{config.OLLAMA_URL}/api/generate", json={"model": model, "prompt": _prompt_for(task), "stream": False, "think": False})).json()
-    spent = answer.get("eval_duration", 0) / 1e9
-    return str(answer.get("response", "")), (answer.get("eval_count", 0) / spent if spent else None)
+    """The member's own model, through the gateway like every other model call of the master."""
+    import gateway
+
+    result = await gateway.default_client.chat([{"role": "user", "content": _prompt_for(task)}], model=model, profile="code", num_predict=8000,
+                                               timeout_s=900.0, feature="local_standin", max_retries=0)
+    seconds = (getattr(result, "latency_ms", 0) or 0) / 1000
+    return result.content, (getattr(result, "tokens_out", 0) / seconds if seconds else None)
 
 
 async def step() -> bool:
