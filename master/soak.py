@@ -91,7 +91,7 @@ def _gear0(run: Run) -> None:
 
 
 def _status(run: Run) -> None:
-    for path in ("/health", "/api/glass/hardware", "/api/glass/unfinished"):
+    for path in ("/health", "/api/glass/hardware"):
         _get(run, path)
 
 

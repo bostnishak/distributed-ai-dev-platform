@@ -36,32 +36,6 @@ function startRibbon() {
   startManagedInterval(refresh, RIBBON_MS);
 }
 
-async function showUnfinished() {
-  const res = await safeFetchJson('/api/glass/unfinished');
-  const waiting = res.ok ? res.data.unfinished : [];
-  if (!waiting.length) return;
-  const banner = el('div', 'resume-banner');
-  banner.setAttribute('role', 'status');
-  const first = waiting[0];
-  banner.append(el('span', '', `Yarım kalan proje: ${first.name} (${first.done}/${first.total} dosya).`));
-  const resume = el('button', 'resume-btn', 'Devam et');
-  resume.type = 'button';
-  resume.addEventListener('click', () => {
-    location.hash = '#/';
-    const input = document.getElementById('promptInput');
-    if (!input) return;
-    input.value = 'devam et';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    document.getElementById('sendBtn')?.click();
-    banner.remove();
-  });
-  const close = el('button', 'resume-close', 'Kapat');
-  close.type = 'button';
-  close.addEventListener('click', () => banner.remove());
-  banner.append(resume, close);
-  document.body.append(banner);
-}
-
 function renderProof(drawer, wsId, data) {
   const list = el('ul', 'proof-marks');
   for (const mark of data.marks) {
@@ -137,5 +111,4 @@ export function savedTabs(wsId, paths) {
 
 export function initGlassBox() {
   startRibbon();
-  showUnfinished();
 }
