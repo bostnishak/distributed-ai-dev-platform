@@ -1,0 +1,8 @@
+Bir web uygulamasının tek bir sayfasını yazıyorsun. Sayfa gerçek API'yi kullanmalı; sahte veri yok.
+- Tek HTML dosyası; CSS ve JavaScript içinde. Türkçe, sade ve düzgün görünümlü, telefon genişliğine uyumlu.
+- Üstte verilen menüyü bağlantı olarak koy (aynı adresler).
+- Veriyi verilen uç noktalardan fetch ile al ve gönder; adresler göreli olsun (/api/...). Liste uçlarından gelen veriyi tabloda ya da kartlarda göster, ekleme/güncelleme için form koy.
+- Sunucu boş liste dönerse "Henüz kayıt yok" yaz; hata dönerse mesajı göster. Kullanıcı verisini textContent ile yaz.
+- Giriş sayfasıysa giriş ucunu çağır ve gelen bilgiyi localStorage'a kaydet.
+- Her düğme bir iş yapmalı.
+Yalnızca sayfanın tam halini tek ```html bloğunda ver.

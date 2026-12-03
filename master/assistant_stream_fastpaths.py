@@ -36,6 +36,7 @@ import run_trace
 import text_tools
 import untrusted
 import zip_fix
+import team_chat
 from deck_flow import call_generator as _call_pptx_generator
 
 log = logging.getLogger("master.assistant")
@@ -350,6 +351,16 @@ def _build_erp_nesting_stream() -> StreamingResponse:
     return StreamingResponse(_gen(), media_type=_MEDIA_SSE)
 
 
+def _team_or_spec(prompt: str, file: UploadFile | None, history: str, is_prompt_conv: bool) -> StreamingResponse | None:
+    has_file = bool(file is not None and file.filename)
+    spec = not has_file and _cad.is_app_spec(prompt)
+    if not is_prompt_conv and (spec or team_chat.wants(prompt, has_file)):
+        return StreamingResponse(team_chat.events(prompt, sse_event), media_type=_MEDIA_SSE)
+    if spec:
+        return _try_project_build_fastpath(prompt, file, history, is_prompt_conv)
+    return None
+
+
 async def _try_zip_workspace_fastpath(prompt: str, file: UploadFile | None) -> StreamingResponse | None:
     if not _cad.is_zip_workspace_request(prompt, file):
         return None
@@ -557,8 +568,8 @@ async def dispatch_chat_fastpath(
         return early
     if not is_prompt_conv and (question := _clarify.clarifying_question(prompt, history, has_file)):
         return single_token_stream(question, "clarify-policy", "clarify")
-    if not has_file and _cad.is_app_spec(prompt) and (built := _try_project_build_fastpath(prompt, file, history, is_prompt_conv)) is not None:
-        return built  # before the shortcuts that would answer one word of a specification
+    if (first := _team_or_spec(prompt, file, history, is_prompt_conv)) is not None:
+        return first  # before the shortcuts that would answer one word of a specification
     if _cad.is_3d_cad_request(file):
         return single_token_stream(await _cad.run_3d_cad_cam_from_chat(file, prompt), "cnc-ballooner", "cad3d")  # type: ignore[arg-type]
     full = prompt if has_file or is_prompt_conv else followup.merged_request(prompt, history)

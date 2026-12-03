@@ -22,6 +22,7 @@ import contract_check
 import cronjobs
 import custom_agents
 import db
+import local_standin
 import distributed
 import domains
 import education
@@ -52,6 +53,7 @@ import ops
 import orchestrator
 import os_kernel
 import output_api
+import project_web
 import perf_api
 import preview_server
 import privacy
@@ -115,9 +117,12 @@ async def lifespan(_app: FastAPI):
     sleep_task = asyncio.create_task(os_kernel.watch_sleep())
     cron_task = asyncio.create_task(cronjobs.loop(productivity_api.assistant_runner))
     inbox_task = asyncio.create_task(triggers.loop())
+    standin_task = asyncio.create_task(local_standin.loop()) if local_standin.enabled() else None
     yield
     cron_task.cancel()
     inbox_task.cancel()
+    if standin_task:
+        standin_task.cancel()
     sleep_task.cancel()
     os_kernel.shutdown()
     ops.shutdown()
@@ -139,6 +144,7 @@ app.include_router(assistant.router)
 app.include_router(chat_meta_api.router)
 app.include_router(tasks_api.router)
 app.include_router(output_api.router)
+app.include_router(project_web.router)
 app.include_router(perf_api.router)
 app.include_router(cnc_api.router)
 app.include_router(studio_api.router)

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 import config
 import db
+import local_standin
 from access_control import require_local_or_admin
 from audit_log import AuditTrail
 
@@ -194,6 +195,7 @@ def heartbeat(
     if _is_agent_revoked(agent_id):
         raise HTTPException(status_code=401, detail="Bu ajan anahtarı iptal edilmiş.")
     found = db.update_heartbeat(agent_id, request.status)
+    local_standin.heard_from(agent_id)
     if not found:
         raise HTTPException(status_code=404, detail="Ajan bulunamadı.")
     LIVE_AGENT_TELEMETRY[agent_id] = {

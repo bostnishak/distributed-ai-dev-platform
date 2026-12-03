@@ -2,6 +2,9 @@
 // specification and task graph the master agent produced.
 import { renderDag as _renderDag, renderSpec, renderTaskList as _renderTaskList, sourceDocument } from './projects_dag.js';
 import { api, formatDateTime, formatNumber, formatSeconds, h, isDesktop, loading } from './util.js';
+import { showToast } from './chat_enhancements.js';
+
+const WEB_JOB_POLL_MS = 3000; // how often the open-in-web job is asked how far it got
 
 export const TASK_TYPES = {
   requirements: { label: 'Gereksinim analizi', color: '#6366f1' },
@@ -192,6 +195,22 @@ function buildDecomposedBody(p, id, ctx, draw) {
     h('div', { class: 'task-progress-bar-wrap' }, h('div', { class: 'task-progress-bar', style: { width: `${Math.round(doneCount / nonReq.length * 100)}%` } })),
     h('span', { class: 'task-progress-label' }, `${doneCount}/${nonReq.length} tamamlandı${inProgressCount ? ` · ${inProgressCount} çalışıyor` : ''}${blockedCount ? ` · ${blockedCount} bekliyor` : ''}`)) : null;
   const downloadBtn = doneCount > 0 ? h('a', { class: 'btn btn-primary', href: `/api/projects/${p.id}/output.zip`, download: '', style: { textDecoration: 'none' } }, '⬇ Çıktıları indir (.zip)') : null;
+  const webBtn = (doneCount > 0 || p.spec) ? h('button', { class: 'btn', type: 'button', onclick: async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      let job = await api(`/api/projects/${p.id}/web`, { method: 'POST' });
+      while (!job.done) {
+        button.textContent = job.stage || 'Hazırlanıyor…';
+        await new Promise((resolve) => setTimeout(resolve, WEB_JOB_POLL_MS));
+        job = await api(`/api/projects/${p.id}/web`);
+      }
+      if (job.error) throw new Error(job.error);
+      if (job.notes && job.notes.length) showToast(job.notes.join(' / '), 'info', 12000);
+      window.open(job.url, '_blank');
+    } catch (err) { showToast(err.message || String(err), 'error', 8000); }
+    finally { button.disabled = false; button.textContent = "Web'de aç"; }
+  } }, "Web'de aç") : null;
   const legendTypes = [...new Set(p.tasks.map((t) => t.type))];
   if (doneCount < nonReq.length && inProgressCount > 0) {
     ctx.poll(async () => {
@@ -213,7 +232,7 @@ function buildDecomposedBody(p, id, ctx, draw) {
       h('h2', null, `Açık sorular (${spec.open_questions.length})`),
       spec.open_questions.length ? h('ul', { class: 'plain' }, spec.open_questions.map((q) => h('li', null, q))) : h('p', { class: 'small' }, 'Model belirsiz bir nokta bildirmedi.')),
     h('div', { class: 'card' },
-      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' } }, h('h2', null, `Görev planı (${p.tasks.length} görev)`), downloadBtn),
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' } }, h('h2', null, `Görev planı (${p.tasks.length} görev)`), h('div', { style: { display: 'flex', gap: '8px' } }, webBtn, downloadBtn)),
       progressBar, h('div', { class: 'legend' }, legendTypes.map(typeBadge)), renderDag(p.tasks), renderTaskList(p.tasks)),
     renderSpec(spec),
   ];
