@@ -13,7 +13,7 @@ from collections import defaultdict
 from typing import Any
 
 from process_utils import run_process
-from productivity_engines import SLIDE_ICONS_FULL, translate_code_verified
+from productivity_engines import SLIDE_ICONS_FULL
 
 TEMPLATE_GALLERY: tuple[dict[str, str], ...] = (
     {"id": "fastapi-rest", "name": "FastAPI REST API", "stack": "Python / FastAPI / SQLite"},
@@ -50,10 +50,6 @@ def explain_python_code(source: str) -> dict[str, Any]:
             notes[ln] = "Koşullu dallanma kontrolü yapar."
     explained = [{"line": i + 1, "code": line, "explanation": notes.get(i + 1, "İfade / atama satırı.")} for i, line in enumerate(lines)]
     return {"valid": True, "line_by_line": explained}
-
-
-def translate_python_to_js(code: str, source_lang: str, target_lang: str) -> str:
-    return str(translate_code_verified(code, source_lang, target_lang).get("translated_code") or "")
 
 
 def read_workspace_git_log(ws_id: str, limit: int = 20) -> dict[str, Any]:

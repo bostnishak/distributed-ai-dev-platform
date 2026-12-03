@@ -120,13 +120,6 @@ def compute_dataset_kappa(dataset_id: str, annotator_a: str, annotator_b: str) -
     return compute_cohens_kappa([str(r["la"]) for r in rows], [str(r["lb"]) for r in rows])
 
 
-def load_jsonl_dataset(rel_path: str) -> list[dict[str, Any]]:
-    target = (EVAL_DIR.parent / rel_path).resolve()
-    if not target.is_file():
-        raise FileNotFoundError(rel_path)
-    return [json.loads(ln) for ln in target.read_text(encoding="utf-8").splitlines() if ln.strip()]
-
-
 def run_turkish_benchmark_suite(limit: int = 300) -> dict[str, Any]:
     """Run deterministic evaluation over turkish_benchmark_v1.jsonl + Amdahl multi-agent speedup matrix."""
     from ha.leader import compute_amdahl_speedup_matrix

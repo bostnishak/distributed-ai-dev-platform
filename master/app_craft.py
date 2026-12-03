@@ -18,8 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from prompt_loader import load_prompt
 import page_patch
+from prompt_loader import load_prompt
 
 _GAME_RE = re.compile(r"\boyun\w*|\bgame\b|tetris|yılan|\bsnake\b|satranç|candy\s*crush|şeker\s+patlat|temple\s*run|\bpong\b|flappy|\b2048\b|mayın\s+tarlası|sudoku|parkur|arkanoid|breakout", re.IGNORECASE)
 _TURN_RE = re.compile(r"satran|dama\b|\u015feker|candy|e\u015fle|haf\u0131za|2048|xox|tic.?tac|sudoku|may\u0131n|bulmaca|kelime|kart oyun|tavla|okey", re.IGNORECASE)

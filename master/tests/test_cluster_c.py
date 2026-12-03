@@ -92,19 +92,6 @@ def test_local_hardware_telemetry_and_task_checkpointing(tmp_path, monkeypatch):
     assert telemetry["process_rss_mb"] > 0.0
     assert isinstance(telemetry["warm_models"], list)
 
-    saved = cluster_telemetry.save_task_checkpoint(
-        task_id="swarm-job-101",
-        step=3,
-        state={"completed_files": ["db.py", "api.py"], "assigned_agent": "node-2"},
-    )
-    assert saved["step"] == 3
-
-    loaded = cluster_telemetry.load_task_checkpoint("swarm-job-101")
-    assert loaded is not None
-    assert loaded["step"] == 3
-    assert loaded["state"]["assigned_agent"] == "node-2"
-    assert cluster_telemetry.load_task_checkpoint("non-existent-task") is None
-
 
 def test_hybrid_graph_rag_rrf_ranking(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)

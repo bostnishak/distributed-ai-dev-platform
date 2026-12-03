@@ -126,19 +126,19 @@
 | UX-23 | master/tests/test_distributed_and_ux.py |
 | UX-26 | master/tests/test_ux_panels_backend.py, master/tests/test_security_matrix.py |
 | UX-27 | master/tests/test_distributed_and_ux.py |
-| DAT-02 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-03 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-05 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-06 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-07 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-08 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-09 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-10 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-11 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-12 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-13 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-14 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
-| DAT-15 | master/tests/test_data_layer.py, master/tests/test_data_services.py |
+| DAT-02 | master/tests/test_data_layer.py |
+| DAT-03 | master/tests/test_data_layer.py |
+| DAT-05 | master/tests/test_data_layer.py |
+| DAT-06 | master/tests/test_data_layer.py |
+| DAT-07 | master/tests/test_data_layer.py |
+| DAT-08 | master/tests/test_data_layer.py |
+| DAT-09 | master/tests/test_data_layer.py |
+| DAT-10 | master/tests/test_data_layer.py |
+| DAT-11 | master/tests/test_data_layer.py |
+| DAT-12 | master/tests/test_data_layer.py |
+| DAT-13 | master/tests/test_data_layer.py |
+| DAT-14 | master/tests/test_data_layer.py |
+| DAT-15 | master/tests/test_data_layer.py |
 | OPS-02 | master/tests/test_ops.py |
 | OPS-03 | master/tests/test_ops.py |
 | OPS-04 | master/tests/test_ops_and_proc_parca7.py |

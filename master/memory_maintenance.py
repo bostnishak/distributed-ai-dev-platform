@@ -2,7 +2,7 @@
 
 Duplicates (the same fact written with different case, accents or spacing) are merged. Two *different*
 values for the same fact are never resolved silently: they are returned as conflicts for the user to decide.
-Facts also lose weight as they age, and only facts that have faded below a threshold are removed.
+Facts also lose weight as they age (effective_confidence); nothing is removed automatically.
 """
 
 from __future__ import annotations
@@ -83,19 +83,3 @@ def resolve_conflict(conn: sqlite3.Connection, owner: str, keep_id: int) -> int:
     return removed
 
 
-def prune_faded(
-    conn: sqlite3.Connection, owner: str, now: datetime | None = None, half_life_days: float = 90.0,
-    drop_below: float = 0.2,
-) -> int:
-    import memory_marks  # reads through memory_engine
-
-    moment = now or datetime.now(UTC)
-    removed = 0
-    pinned = memory_marks.pinned_ids(conn)
-    for row in conn.execute(
-        "SELECT id, confidence, updated_at FROM semantic_memories WHERE user_id = ?", (owner,)
-    ).fetchall():
-        if row["id"] not in pinned and effective_confidence(row["confidence"], row["updated_at"], moment, half_life_days) < drop_below:
-            conn.execute("DELETE FROM semantic_memories WHERE id = ? AND user_id = ?", (row["id"], owner))
-            removed += 1
-    return removed

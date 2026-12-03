@@ -59,19 +59,6 @@ def evaluate_password_strength(password: str) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- GUV-04: Account Lockout
 
-def record_account_failure(username: str, *, max_attempts: int = 5, lock_seconds: int = 300) -> dict[str, Any]:
-    key = (username or "").strip().lower()
-    now = time.time()
-    rec = _LOCKOUT_STATE.setdefault(key, {"failures": 0, "locked_until": 0.0})
-    if rec["locked_until"] > now:
-        return {"locked": True, "locked_until": rec["locked_until"], "remaining_sec": int(rec["locked_until"] - now)}
-    rec["failures"] += 1
-    if rec["failures"] >= max_attempts:
-        rec["locked_until"] = now + lock_seconds
-        rec["failures"] = 0
-        return {"locked": True, "locked_until": rec["locked_until"], "remaining_sec": lock_seconds}
-    return {"locked": False, "failures": rec["failures"], "remaining_attempts": max_attempts - rec["failures"]}
-
 
 def check_account_lock(username: str) -> dict[str, Any]:
     key = (username or "").strip().lower()

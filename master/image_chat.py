@@ -81,10 +81,6 @@ def photoreal_requested(prompt: str) -> bool:
     return bool(_PHOTOREAL_RE.search(prompt))
 
 
-def wants_daylight(prompt: str) -> bool:
-    return bool(_DAY_RE.search(prompt))
-
-
 async def photoreal_backend_available() -> bool:
     """A real image model (Stable Diffusion or ComfyUI) answering locally; the installed one is started."""
     if sd_bridge.engine_python() and await sd_bridge.ensure_running():

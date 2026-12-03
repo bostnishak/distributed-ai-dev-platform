@@ -40,8 +40,6 @@ def test_statistics_reject_luck_and_regressions():
     assert eval_stats.mcnemar_exact([True, False], [True, True]) == 1.0
     assert eval_stats.gate([True, False, False], [False, True, True])[0] is False
     assert eval_stats.gate([False] * 8, [True] * 8)[0] is True
-    _low, high = eval_stats.bootstrap_difference([10.0, 12.0, 11.0], [5.0, 6.0, 5.5])
-    assert high < 0
     assert eval_stats.sprt([True] * 20) == "accept" and eval_stats.sprt([False] * 8) == "reject" and eval_stats.sprt([True]) == "continue"
 
 

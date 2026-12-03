@@ -24,13 +24,3 @@ def question(prompt: str, volatile: list[str]) -> str:
     return f"{OPEN}\n{context}\n\n{CLOSE}\n{prompt}" if context else prompt
 
 
-def shared_prefix(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> int:
-    """Characters at the start that two prompts have in common (what the server can reuse)."""
-    a = "".join(f"<{m['role']}>{m['content']}" for m in first)
-    b = "".join(f"<{m['role']}>{m['content']}" for m in second)
-    length = 0
-    for x, y in zip(a, b, strict=False):
-        if x != y:
-            break
-        length += 1
-    return length

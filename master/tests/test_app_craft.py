@@ -9,9 +9,9 @@ import assistant_cad_cnc
 import craft_check
 import flowchart_studio
 import game_templates
+import page_patch
 import project_flow
 import service_craft
-import page_patch
 
 pytestmark = pytest.mark.integration
 

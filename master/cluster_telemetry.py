@@ -310,35 +310,3 @@ def _checkpoints_dir() -> Path:
     return cp_dir
 
 
-def save_task_checkpoint(task_id: str, step: int, state: dict[str, Any]) -> dict[str, Any]:
-    """Persist intermediate task step state to ``config.DATA_DIR / "checkpoints"``."""
-    safe_id = _sanitize_task_id(task_id)
-    if not isinstance(state, dict):
-        raise TypeError("state must be a dictionary")
-    step_num = step
-    payload: dict[str, Any] = {
-        "task_id": safe_id,
-        "step": step_num,
-        "state": state,
-        "updated_at": datetime.now(UTC).isoformat(),
-    }
-    cp_path = _checkpoints_dir() / f"{safe_id}.json"
-    tmp_path = cp_path.with_suffix(".tmp")
-    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp_path.replace(cp_path)
-    return payload
-
-
-def load_task_checkpoint(task_id: str) -> dict[str, Any] | None:
-    """Load the latest persisted checkpoint for ``task_id`` or return None if absent."""
-    safe_id = _sanitize_task_id(task_id)
-    cp_path = _checkpoints_dir() / f"{safe_id}.json"
-    if not cp_path.exists():
-        return None
-    try:
-        data = json.loads(cp_path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and "step" in data and "state" in data:
-            return data
-    except (OSError, ValueError, TypeError):
-        return None
-    return None

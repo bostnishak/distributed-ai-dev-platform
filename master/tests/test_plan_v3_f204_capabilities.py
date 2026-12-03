@@ -38,9 +38,6 @@ def test_guv01_to_guv07_security_extensions(f204_client):
     # GUV-03 & GUV-04: Sessions + lockout
     assert "sessions" in f204_client.get("/api/security/sessions").json()
     assert f204_client.post("/api/security/sessions/revoke-all").json()["ok"] is True
-    for _ in range(5):
-        st = se.record_account_failure("locktest")
-    assert st["locked"] is True and f204_client.get("/api/security/lockout/locktest").json()["locked"] is True
 
     # GUV-05, GUV-06, GUV-07: IP allowlist, secret scan, honest AV status
     assert f204_client.get("/api/security/ip-allowlist").json()["allowed_ips"]

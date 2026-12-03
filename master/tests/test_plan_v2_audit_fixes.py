@@ -51,14 +51,11 @@ def test_def06_csv_forecast_only_on_explicit_request():
 
 @pytest.mark.unit
 def test_def11_dynamic_data_dir_isolation(tmp_path, monkeypatch):
-    """DEF-11: Changing DB_PATH dynamically redirects data_dir(), workspaces_dir(), and cnc_jobs_dir()."""
     import config
 
     custom = tmp_path / "alt_env"
     monkeypatch.setattr(config, "DB_PATH", custom / "platform.db")
     assert config.data_dir() == custom.resolve()
-    assert config.workspaces_dir() == custom.resolve() / "workspaces"
-    assert config.cnc_jobs_dir() == custom.resolve() / "cnc_jobs"
 
 
 @pytest.mark.e2e

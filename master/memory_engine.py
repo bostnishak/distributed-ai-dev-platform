@@ -163,26 +163,6 @@ def list_semantic_facts(user_id: str = "default") -> list[dict[str, Any]]:
     return memory_marks.apply([dict(r) for r in rows], user_id)
 
 
-def search_episodic_memory(query: str, limit: int = 5) -> list[dict[str, Any]]:
-    """Search past conversations using SQLite FTS5."""
-    init_memory_db()
-    tokens = re.findall(r"[A-Za-z0-9ÇĞİÖŞÜçğıöşü]+", query)
-    if not tokens:
-        return []
-    fts_q = " OR ".join(f'"{t}"' for t in tokens[:6])
-    with _connect() as conn:
-        rows = conn.execute(
-            """
-            SELECT conversation_id, role, snippet(messages_fts, 2, '[', ']', '...', 24) AS snippet
-            FROM messages_fts
-            WHERE messages_fts MATCH ?
-            LIMIT ?
-            """,
-            (fts_q, limit),
-        ).fetchall()
-    return [dict(r) for r in rows]
-
-
 def compact_conversation_context(messages: list[dict[str, str]], max_chars: int = 24000) -> list[dict[str, str]]:
     """Lossless hierarchical context compactor: preserves system prompt, pinned facts, and recent turns."""
     total = sum(len(m.get("content", "")) for m in messages)
@@ -207,23 +187,6 @@ def compact_conversation_context(messages: list[dict[str, str]], max_chars: int 
         "content": header + "Önceki konuşma turlarının sıkıştırılmış özeti:\n" + "\n".join(summary_points[-12:]),
     }
     return [*head, compacted_msg, *recent]
-
-
-def register_procedural_skill(skill_id: str, name: str, trigger_pattern: str, solution_template: str) -> dict[str, Any]:
-    init_memory_db()
-    now = datetime.now(UTC).isoformat()
-    with _connect() as conn:
-        conn.execute(
-            """
-            INSERT INTO procedural_skills (id, name, trigger_pattern, solution_template, success_count, created_at)
-            VALUES (?, ?, ?, ?, 1, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                solution_template = excluded.solution_template,
-                success_count = procedural_skills.success_count + 1
-            """,
-            (skill_id, name, trigger_pattern, solution_template, now),
-        )
-    return {"id": skill_id, "name": name}
 
 
 def build_memory_context_block(query: str, user_id: str = "default") -> str:

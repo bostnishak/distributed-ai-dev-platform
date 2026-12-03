@@ -74,25 +74,3 @@ def search_company_kb_sync(query: str, top_k: int = 2) -> list[dict[str, Any]]:
     return [d for _, d in scored[:top_k]]
 
 
-async def retrieve_company_context(query: str, top_k: int = 2) -> str:
-    """Retrieve externalized sample engineering context tagged explicitly as 'örnek'."""
-    lexical = search_company_kb_sync(query, top_k=top_k)
-    if not lexical:
-        return ""
-    q_emb = await _embed_text(query)
-    if q_emb:
-        reranked: list[tuple[float, dict[str, Any]]] = []
-        for doc in COMPANY_KNOWLEDGE_DOCS:
-            if doc["id"] not in _EMBED_CACHE:
-                d_emb = await _embed_text(doc["title"] + ": " + doc["content"])
-                if d_emb:
-                    _EMBED_CACHE[doc["id"]] = d_emb
-            sim = _cosine(q_emb, _EMBED_CACHE.get(doc["id"], []))
-            if sim > 0.35:
-                reranked.append((sim, doc))
-        if reranked:
-            reranked.sort(key=lambda x: x[0], reverse=True)
-            lexical = [d for _, d in reranked[:top_k]]
-
-    parts = [f"- [{d['title']} (kaynak: {d.get('source_label', 'örnek')})]: {d['content']}" for d in lexical]
-    return "\n".join(parts)

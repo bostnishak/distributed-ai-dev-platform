@@ -125,9 +125,6 @@ class ToolRegistry:
             for s in self._tools.values()
         ]
 
-    def ollama_tools(self, names: list[str] | None = None) -> list[dict[str, Any]]:
-        selected = [self._tools[n] for n in names if n in self._tools] if names else list(self._tools.values())
-        return [s.to_ollama_schema() for s in selected]
 
     async def execute(
         self,

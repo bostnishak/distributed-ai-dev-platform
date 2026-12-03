@@ -7,7 +7,6 @@ writes them. A rule file is kept only if every check still passes and the rule r
 
 from __future__ import annotations
 
-import app_craft
 import asyncio
 import json
 import logging
@@ -18,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import app_craft
 import ci_flow
 import emoji_policy
 import json_repair

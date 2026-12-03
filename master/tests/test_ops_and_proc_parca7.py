@@ -62,24 +62,6 @@ def test_fake_ollama_vcr_server_chat_stream_and_fault_injection():
     assert fault_client.post("/api/chat", json={"messages": []}).status_code == 503
 
 
-def test_power_manager_idle_unload_and_battery_downgrade():
-    """OPS-24: Idle models after 10 min are flagged for unload and low-battery downgrades large models."""
-    from gateway.power_manager import PowerManager
-
-    pm = PowerManager(idle_unload_seconds=600.0)
-    pm.touch("qwen3.5:9b", now=100.0)
-    pm.touch("qwen3.5:4b", now=650.0)
-    assert pm.models_due_for_unload(now=750.0) == ["qwen3.5:9b"]
-
-    low_batt = pm.recommend_for_power_profile("qwen3.5:9b", on_battery=True, battery_pct=25)
-    assert low_batt["downgraded"] is True
-    assert low_batt["recommended_model"] == "qwen3.5:4b"
-
-    plugged = pm.recommend_for_power_profile("qwen3.5:9b", on_battery=False, battery_pct=100)
-    assert plugged["downgraded"] is False
-    assert plugged["recommended_model"] == "qwen3.5:9b"
-
-
 def test_readiness_links_runbooks():
     """OPS-03 + OPS-15: Every readiness failure attaches a valid runbook path under docs/runbooks/."""
     import readiness

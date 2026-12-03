@@ -123,7 +123,6 @@ def test_hot_card_or_low_battery_holds_only_background_work(monkeypatch):
     assert gpu_watch.hold_reason()  # still cooling down
     heat["t"] = 77
     assert gpu_watch.hold_reason() == ""
-    assert gpu_watch.context_budget(16384) == 4096 and gpu_watch.context_budget(16384, loaded_mb=5000) == 16384
 
     waited = []
 
@@ -634,7 +633,6 @@ def test_memory_facts_can_be_pinned_expired_and_forgotten_for_good(tmp_path, mon
     from datetime import UTC, datetime, timedelta
 
     import memory_engine
-    import memory_maintenance
     import memory_marks
     import memory_timeline
 
@@ -647,20 +645,14 @@ def test_memory_facts_can_be_pinned_expired_and_forgotten_for_good(tmp_path, mon
     assert "tarihinde unutulacak" in memory_marks.answer(f"hafıza #{ids['b']} süre 30 gün", "u")
     assert memory_engine.build_memory_context_block("FastAPI", "u").splitlines()[1] == "- [preference] koyu tema"  # pinned beats relevance
     assert "(sabit)" in memory_marks.answer("hafızamı göster", "u")
-    far = datetime.now(UTC) + timedelta(days=4000)
     with memory_engine._connect() as conn:  # inside an open write, pins are still readable
         conn.execute("UPDATE semantic_memories SET confidence = confidence WHERE user_id = 'u'")
         assert len(memory_marks.pinned_ids(conn)) == 1
-    with memory_engine._connect() as conn:
-        assert memory_maintenance.prune_faded(conn, "u", far) == 2  # the pinned one never fades
-    memory_engine.upsert_semantic_fact("preference", "b", "FastAPI", "u")
-    fresh = {f["fact_key"]: f for f in memory_engine.list_semantic_facts("u")}["b"]
-    assert not fresh["pinned"] and not fresh["expires_at"]  # nothing inherited from the pruned fact
-    memory_marks.answer(f"hafıza {fresh['id']} süre 30 gün", "u")
+    memory_marks.answer(f"hafıza {ids['b']} süre 30 gün", "u")
     later = memory_marks.apply(memory_engine.list_semantic_facts("u"), "u", datetime.now(UTC) + timedelta(days=31))
-    assert [f["fact_key"] for f in later] == ["a"]
+    assert [f["fact_key"] for f in later] == ["a", "c"]  # the 30-day fact is gone, the rest stay
     assert "kalıcı olarak silindi" in memory_marks.answer(f"hafıza {ids['a']} kalıcı sil", "u")
-    assert memory_engine.list_semantic_facts("u") == [] and memory_timeline.history("a", "u") == []
+    assert [f["fact_key"] for f in memory_engine.list_semantic_facts("u")] == ["c"] and memory_timeline.history("a", "u") == []
     assert "yok" in memory_marks.answer("hafıza 999 sabitle", "u") and memory_marks.answer("hafıza nedir", "u") == ""
 
 

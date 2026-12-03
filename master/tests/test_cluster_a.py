@@ -31,8 +31,6 @@ def test_four_layer_cognitive_memory(tmp_path: Path, monkeypatch):
     ctx_block = mem.build_memory_context_block("CNC tolerans")
     assert "ISO 2768-mK" in ctx_block or "AISI 4140" in ctx_block
 
-    hits = mem.search_episodic_memory("ISO")
-    assert len(hits) >= 1
 
     # Context compaction
     long_msgs = [{"role": "system", "content": "Sistem"}] + [
@@ -44,25 +42,12 @@ def test_four_layer_cognitive_memory(tmp_path: Path, monkeypatch):
 
 
 def test_deterministic_math_units_and_sql_tools():
-    q = te.solve_quadratic_or_linear(1.0, -5.0, 6.0)
-    assert q["roots"] == [2.0, 3.0]
 
-    lin = te.solve_linear_system([[2.0, 1.0], [1.0, 3.0]], [5.0, 10.0])
-    assert lin["solution"] == [1.0, 3.0]
-
-    st = te.compute_descriptive_stats([10.0, 20.0, 30.0, 40.0, 50.0])
-    assert st["mean"] == 30.0
-    assert st["median"] == 30.0
 
     conv = te.convert_engineering_units(25.4, "mm", "inch")
     assert conv["result"] == 1.0
 
-    cnc_calc = te.calculate_spindle_rpm_and_feed(180.0, 50.0, 0.15, teeth=1)
-    assert cnc_calc["rpm"] > 1100
 
-    csv_sample = "kategori,adet,fiyat\nCNC,10,1500\nTakim,5,800\nCNC,4,2000"
-    sql_res = te.query_csv_with_sql(csv_sample, "SELECT kategori, SUM(adet) AS toplam_adet FROM data GROUP BY kategori ORDER BY toplam_adet DESC")
-    assert sql_res["rows"][0] == ["CNC", 14]
 
 
 def test_deep_research_and_pptx_generator(tmp_path: Path):

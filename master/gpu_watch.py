@@ -79,17 +79,6 @@ def hold_reason() -> str:
     return "pil düşük" if on_low_battery() else ""
 
 
-def context_budget(requested: int, loaded_mb: int = 0) -> int:
-    """num_ctx to ask for: smaller when other programs left less memory than a model needs."""
-    reading = read()
-    if not reading or not reading.total_mb:
-        return requested
-    free = reading.total_mb - max(0, reading.used_mb - loaded_mb)
-    if free < 2500:
-        return min(requested, 4096)
-    return min(requested, 8192) if free < 4500 else requested
-
-
 def summary() -> str:
     reading = read()
     if not reading:

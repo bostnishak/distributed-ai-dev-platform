@@ -52,14 +52,11 @@ def test_def01_and_def02_wiring_gate_and_triage_completeness(tmp_path: Path):
 
 
 def test_def11_dynamic_data_dir(tmp_path: Path, monkeypatch):
-    """DEF-11: config.data_dir(), workspaces_dir(), cnc_jobs_dir() track DB_PATH dynamically."""
     import config
 
     custom_db = tmp_path / "nested" / "platform.db"
     monkeypatch.setattr(config, "DB_PATH", custom_db)
     assert config.data_dir() == custom_db.resolve().parent
-    assert config.workspaces_dir() == custom_db.resolve().parent / "workspaces"
-    assert config.cnc_jobs_dir() == custom_db.resolve().parent / "cnc_jobs"
 
 
 def test_def13_def14_def19_def20_hygiene_files():
@@ -160,9 +157,6 @@ def test_dat16_portable_sqlite_and_postgres_dialect_translation(tmp_path: Path):
     assert db_portable.detect_dialect("postgresql://user:pass@localhost:5432/dadp") == "postgresql"
     assert db_portable.translate_placeholders("SELECT * FROM t WHERE a = ? AND b = '?' AND c = ?", "postgresql") == (
         "SELECT * FROM t WHERE a = %s AND b = '?' AND c = %s"
-    )
-    assert "SERIAL PRIMARY KEY" in db_portable.translate_ddl(
-        "CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)", "postgresql"
     )
 
     with db_portable.PortableDB(tmp_path / "portable.db") as pdb:

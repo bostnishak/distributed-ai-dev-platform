@@ -22,7 +22,6 @@ def test_followup_after_a_generated_image_is_a_revision():
 def test_realism_requests_are_detected_and_day_cue_is_found():
     assert ic.photoreal_requested("bana resim üret gerçekçi bir resim olsun") is True
     assert ic.photoreal_requested("minimal bir logo üret") is False
-    assert ic.wants_daylight("gündüz olsun") is True
 
 
 def test_honest_message_names_the_limit_and_offers_alternatives():

@@ -479,25 +479,6 @@ class RAGStore:
 
     # ---------------------------------------------------------------- RAG-13 External Sample KB Loader
 
-    async def seed_sample_company_kb(self, embed_fn=None) -> int:
-        if not SAMPLE_KB_PATH.is_file():
-            return 0
-        docs = json.loads(SAMPLE_KB_PATH.read_text(encoding="utf-8"))
-        self.ensure_collection("sample_company_kb", "Örnek Mühendislik Bilgi Bankası", scope="team", is_sample=True)
-        existing = {d["title"] for d in self.list_documents("sample_company_kb", user_id="default")}
-        added = 0
-        for item in docs:
-            if item["title"] in existing:
-                continue
-            await self.ingest_document(
-                collection_id="sample_company_kb",
-                raw_text=f"# {item['title']}\n\n{item['content']}",
-                title=item["title"],
-                is_sample=True,
-                embed_fn=embed_fn,
-            )
-            added += 1
-        return added
 
     # ---------------------------------------------------------------- RAG-15 Multi-Doc Diff & Contradictions
 

@@ -9,14 +9,7 @@ Provides zero-hallucination deterministic tools:
 
 from __future__ import annotations
 
-import csv
-import io
-import math
-import re
-import sqlite3
 from typing import Any
-
-import numpy as np
 
 import critic_models
 import multimodal_studio as mms
@@ -24,61 +17,6 @@ import multimodal_studio as mms
 # ============================================================================
 # 1. DETERMINISTIC MATH, CALCULUS, MATRIX & STATISTICS SOLVER ([M06])
 # ============================================================================
-
-
-def solve_quadratic_or_linear(a: float, b: float, c: float = 0.0) -> dict[str, Any]:
-    """Solve a*x^2 + b*x + c = 0 (or b*x + c = 0 when a == 0)."""
-    if abs(a) < 1e-12:
-        if abs(b) < 1e-12:
-            return {"type": "degenerate", "roots": []}
-        return {"type": "linear", "roots": [round(-c / b, 6)]}
-    disc = b * b - 4.0 * a * c
-    if disc >= 0:
-        r1 = (-b + math.sqrt(disc)) / (2.0 * a)
-        r2 = (-b - math.sqrt(disc)) / (2.0 * a)
-        roots = sorted({round(r1, 6), round(r2, 6)})
-        return {"type": "quadratic_real", "discriminant": round(disc, 6), "roots": roots}
-    real_part = round(-b / (2.0 * a), 6)
-    imag_part = round(math.sqrt(-disc) / (2.0 * a), 6)
-    return {
-        "type": "quadratic_complex",
-        "discriminant": round(disc, 6),
-        "roots": [f"{real_part} + {imag_part}i", f"{real_part} - {imag_part}i"],
-    }
-
-
-def solve_linear_system(matrix_a: list[list[float]], vector_b: list[float]) -> dict[str, Any]:
-    """Solve A * x = b using NumPy linear algebra."""
-    arr_a = np.array(matrix_a, dtype=np.float64)
-    arr_b = np.array(vector_b, dtype=np.float64)
-    det = float(np.linalg.det(arr_a)) if arr_a.shape[0] == arr_a.shape[1] else 0.0
-    sol, residuals, rank, _ = np.linalg.lstsq(arr_a, arr_b, rcond=None)
-    return {
-        "solution": [round(float(x), 6) for x in sol],
-        "determinant": round(det, 6),
-        "rank": int(rank),
-        "residual_norm": round(float(np.sum(residuals)), 6) if len(residuals) > 0 else 0.0,
-    }
-
-
-def compute_descriptive_stats(values: list[float]) -> dict[str, float]:
-    """Compute exact descriptive statistics for a numeric series."""
-    if not values:
-        return {"count": 0}
-    arr = np.array(values, dtype=np.float64)
-    q25, q50, q75 = np.percentile(arr, [25, 50, 75])
-    return {
-        "count": len(arr),
-        "sum": round(float(np.sum(arr)), 4),
-        "mean": round(float(np.mean(arr)), 4),
-        "std": round(float(np.std(arr, ddof=1 if len(arr) > 1 else 0)), 4),
-        "min": round(float(np.min(arr)), 4),
-        "q25": round(float(q25), 4),
-        "median": round(float(q50), 4),
-        "q75": round(float(q75), 4),
-        "max": round(float(np.max(arr)), 4),
-        "iqr": round(float(q75 - q25), 4),
-    }
 
 
 # ============================================================================
@@ -118,62 +56,9 @@ def convert_engineering_units(value: float, from_unit: str, to_unit: str) -> dic
     return {"value": value, "from": from_unit, "to": to_unit, "result": round(res, 6)}
 
 
-def calculate_spindle_rpm_and_feed(cutting_speed_vc_m_min: float, diameter_mm: float, feed_per_tooth_mm: float, teeth: int = 1) -> dict[str, float]:
-    """Compute exact CNC spindle RPM (n = 1000*Vc / (pi*D)) and table feed Vf (mm/min)."""
-    if diameter_mm <= 0:
-        raise ValueError("Çap 0'dan büyük olmalıdır.")
-    rpm = (1000.0 * cutting_speed_vc_m_min) / (math.pi * diameter_mm)
-    vf = rpm * feed_per_tooth_mm * max(1, teeth)
-    return {
-        "rpm": round(rpm, 1),
-        "table_feed_mm_min": round(vf, 1),
-        "feed_per_rev_mm": round(feed_per_tooth_mm * max(1, teeth), 4),
-    }
-
-
 # ============================================================================
 # 3. ZERO-HALLUCINATION TABULAR DATA & SQL QUERY TOOL ([M07])
 # ============================================================================
-
-
-def query_csv_with_sql(csv_text: str, sql_query: str = "SELECT * FROM data LIMIT 10") -> dict[str, Any]:
-    """Load CSV data into an in-memory SQLite table `data` with typed numeric columns and execute SQL."""
-    reader = csv.reader(io.StringIO(csv_text.strip()))
-    all_rows = [r for r in reader if any(c.strip() for c in r)]
-    if len(all_rows) < 2:
-        return {"columns": [], "rows": [], "row_count": 0}
-
-    raw_headers = all_rows[0]
-    clean_cols = [re.sub(r"[^a-zA-Z0-9_]", "_", h.strip()).strip("_").lower() or f"col_{i}" for i, h in enumerate(raw_headers)]
-    data_rows = all_rows[1:]
-
-    conn = sqlite3.connect(":memory:")
-    col_defs = ", ".join(f'"{c}" NUMERIC' for c in clean_cols)
-    conn.execute(f"CREATE TABLE data ({col_defs})")
-
-    typed_rows = []
-    for r in data_rows:
-        row_vals: list[Any] = []
-        for i in range(len(clean_cols)):
-            v = r[i].strip() if i < len(r) else ""
-            try:
-                row_vals.append(float(v.replace(",", ".")) if "." in v or "," in v else int(v))
-            except ValueError:
-                row_vals.append(v)
-        typed_rows.append(row_vals)
-    import sql_safe
-
-    conn.executemany(sql_safe.build_insert_values("data", len(clean_cols)), typed_rows)
-
-    # Only allow read-only SELECT queries
-    if not sql_query.strip().upper().startswith("SELECT"):
-        raise ValueError("Sadece SELECT sorgularına izin verilir.")
-
-    cur = conn.execute(sql_query)
-    out_cols = [d[0] for d in cur.description] if cur.description else []
-    out_rows = [list(r) for r in cur.fetchall()]
-    conn.close()
-    return {"table_columns": clean_cols, "query_columns": out_cols, "rows": out_rows, "total_source_rows": len(data_rows)}
 
 
 # ============================================================================

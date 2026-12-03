@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Any
 
@@ -94,17 +93,6 @@ def rerank_passages(query: str, passages: list[dict[str, Any]], top_k: int = 5) 
         scored.append({**p, "id": p.get("id", f"doc-{i}"), "rerank_score": final_score})
     scored.sort(key=lambda x: x["rerank_score"], reverse=True)
     return scored[: max(1, min(top_k, 50))]
-
-
-def compute_ndcg_at_k(relevances: list[float], k: int = 5) -> float:
-    """Compute Normalized Discounted Cumulative Gain (nDCG@k) for retrieval quality evaluation."""
-    rels = relevances[:k]
-    if not rels:
-        return 0.0
-    dcg = sum((2.0**r - 1.0) / math.log2(i + 2) for i, r in enumerate(rels))
-    ideal = sorted(relevances, reverse=True)[:k]
-    idcg = sum((2.0**r - 1.0) / math.log2(i + 2) for i, r in enumerate(ideal))
-    return round(dcg / idcg, 4) if idcg > 0 else 0.0
 
 
 class ParentChildRequest(BaseModel):

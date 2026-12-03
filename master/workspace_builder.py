@@ -12,7 +12,6 @@ desktop apps, full-stack apps) directly into real workspace directories on disk,
 
 from __future__ import annotations
 
-import app_craft
 import ast
 import asyncio
 import json
@@ -25,6 +24,7 @@ from typing import Any
 
 import httpx
 
+import app_craft
 import arch_heal
 import build_dag
 import checkpoint

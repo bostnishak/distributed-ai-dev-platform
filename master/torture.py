@@ -12,7 +12,6 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -306,8 +305,3 @@ def judged(status_detail: tuple[str, str], results: dict[str, Outcome] | None, f
     return status, detail
 
 
-def page_failures(ws_dir: Path) -> list[str]:
-    """The quick set on a single-page project, for the delivery gate; [] when there is nothing to run it on."""
-    index = ws_dir / "index.html"
-    results = run(index.resolve().as_uri(), QUICK) if index.is_file() else None
-    return failures(results) if results else []

@@ -36,10 +36,6 @@ def test_gears(prompt, editing, level):
     assert complexity_governor.classify(prompt, editing=editing).level == level
 
 
-def test_override_words_are_removed_from_the_request():
-    assert complexity_governor.strip_override("@fast bir oyun yap") == "bir oyun yap"
-
-
 def test_template_design_markers_are_hinted_only_when_not_asked(tmp_path):
     (tmp_path / "index.html").write_text("<style>body{background:linear-gradient(#667eea,#764ba2)}</style><h1>Unleash the power of data</h1>", encoding="utf-8")
     found = design_slop.findings(tmp_path, "bir panel yap")

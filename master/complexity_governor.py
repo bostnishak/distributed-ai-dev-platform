@@ -40,10 +40,6 @@ class Gear:
     reason: str
 
 
-def strip_override(prompt: str) -> str:
-    return _DEEP_RE.sub("", _FAST_RE.sub("", prompt)).strip()
-
-
 def classify(prompt: str, *, editing: bool = False) -> Gear:
     if _FAST_RE.search(prompt):
         return Gear(1, False, False, "kullanıcı hızlı mod istedi")

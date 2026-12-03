@@ -10,7 +10,6 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 MAX_PAGE = 500
@@ -74,17 +73,3 @@ def prune(conn: sqlite3.Connection, older_than_days: int = 90, max_rows: int = 2
     return removed
 
 
-def export_jsonl(conn: sqlite3.Connection, destination: Path, since: str | None = None) -> int:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with destination.open("w", encoding="utf-8") as out:
-        offset = 0
-        while True:
-            page = query(conn, since=since, limit=MAX_PAGE, offset=offset)
-            if not page:
-                break
-            for item in reversed(page):
-                out.write(json.dumps(item, ensure_ascii=False) + "\n")
-            count += len(page)
-            offset += MAX_PAGE
-    return count

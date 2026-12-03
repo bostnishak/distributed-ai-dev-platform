@@ -95,8 +95,6 @@ class LLMClient:
         self.daily_token_budget: int = 0
         init_gateway_db()
 
-    def register_provider(self, provider: Provider) -> None:
-        self.providers[provider.name] = provider
 
     def _get_provider(self, name: str) -> Provider:
         if name not in self.providers:

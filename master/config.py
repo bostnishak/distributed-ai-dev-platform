@@ -75,15 +75,6 @@ def data_dir() -> Path:
     return Path(DB_PATH).resolve().parent
 
 
-def workspaces_dir() -> Path:
-    """DEF-11: Resolve workspaces directory dynamically from current DB_PATH."""
-    return data_dir() / "workspaces"
-
-
-def cnc_jobs_dir() -> Path:
-    """DEF-11: Resolve CNC jobs directory dynamically from current DB_PATH."""
-    return data_dir() / "cnc_jobs"
-
 # --- Enterprise AI Models (CNC Ballooning & Project Studio) ---
 CNC_VISION_MODEL = os.environ.get("CNC_VISION_MODEL", "cnc-ballooner")
 STUDIO_CODER_MODEL = os.environ.get("STUDIO_CODER_MODEL") or os.environ.get("CODER_MODEL") or "qwen2.5-coder:7b"

@@ -188,8 +188,6 @@ async def test_rag03_10_13_15_17_24_25_28_ocr_rewrite_sample_diff_graph_security
     docs = company_rag.COMPANY_KNOWLEDGE_DOCS
     assert len(docs) >= 5
     assert all(d.get("source_label") == "örnek" and d.get("is_sample") is True for d in docs)
-    ctx_str = await company_rag.retrieve_company_context("ISO 2768-mK tolerans nedir?")
-    assert "örnek" in ctx_str.lower()
 
     # RAG-15: Multi-document diff
     diff = RAGStore.compare_documents("Madde 1: Süre 30 gün.\nMadde 2: Ceza %5.", "Madde 1: Süre 60 gün.\nMadde 2: Ceza %5.")

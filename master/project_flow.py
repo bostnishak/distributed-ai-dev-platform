@@ -48,11 +48,11 @@ import reminder_app
 import req_ledger
 import security_scan
 import service_builder
-import templates_switch
 import skill_library
 import slice_build
 import spec_contract
 import taste
+import templates_switch
 import wiki_ground
 from prompt_loader import load_prompt
 from workspace_batches import wants_single_html

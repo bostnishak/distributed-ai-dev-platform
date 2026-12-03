@@ -166,13 +166,3 @@ def sign(file_id: str, owner: str, ttl_seconds: int = 300) -> str:
     return f"{expires}.{mac}"
 
 
-def check_signature(file_id: str, owner: str, token: str) -> bool:
-    try:
-        expires_text, mac = token.split(".", 1)
-        expires = int(expires_text)
-    except ValueError:
-        return False
-    if expires < time.time():
-        return False
-    good = hmac.new(_signing_key(), f"{file_id}|{owner}|{expires}".encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(good, mac)

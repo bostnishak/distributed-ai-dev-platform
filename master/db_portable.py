@@ -37,13 +37,6 @@ def translate_placeholders(sql: str, dialect: str) -> str:
     return "".join(out)
 
 
-def translate_ddl(ddl: str, dialect: str) -> str:
-    """Translate basic SQLite DDL statements to PostgreSQL-compatible DDL."""
-    if dialect != "postgresql":
-        return ddl
-    return _AUTOINC_RE.sub("SERIAL PRIMARY KEY", ddl)
-
-
 class PortableDB:
     """Thin cross-dialect wrapper supporting SQLite natively and PostgreSQL (via psycopg) when DATABASE_URL is set."""
 

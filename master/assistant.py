@@ -13,7 +13,6 @@ import operator
 import os
 import re
 import sqlite3
-import sys
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -482,29 +481,6 @@ class CodeRunResponse(BaseModel):
 CODE_RUN_TIMEOUT_SECONDS = 5
 CODE_RUN_MEMORY_LIMIT_MB = 128
 NOBODY_ID = 65534
-
-
-def _limit_code_run_resources() -> None:
-    """Passed to subprocess.run as preexec_fn (POSIX only) to cap CPU time and memory."""
-    import resource
-
-    setrlimit = getattr(resource, "setrlimit", None)
-    rlimit_cpu = getattr(resource, "RLIMIT_CPU", None)
-    rlimit_as = getattr(resource, "RLIMIT_AS", None)
-    if setrlimit is not None and rlimit_cpu is not None and rlimit_as is not None:
-        setrlimit(rlimit_cpu, (CODE_RUN_TIMEOUT_SECONDS, CODE_RUN_TIMEOUT_SECONDS))
-        mem_bytes = CODE_RUN_MEMORY_LIMIT_MB * 1024 * 1024
-        setrlimit(rlimit_as, (mem_bytes, mem_bytes))
-
-
-def _code_run_env() -> dict[str, str]:
-    """A minimal environment: the run must not see the master's secrets through os.environ."""
-    env = {"PYTHONIOENCODING": "utf-8"}
-    if sys.platform == "win32":
-        for key in ("SYSTEMROOT", "PATH"):
-            if key in os.environ:
-                env[key] = os.environ[key]
-    return env
 
 
 def _run_code_blocking(code: str) -> CodeRunResponse:

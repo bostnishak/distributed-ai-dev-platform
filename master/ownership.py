@@ -7,10 +7,8 @@ table forces a decision about who may read it.
 
 from __future__ import annotations
 
-import ast
 import re
 import sqlite3
-from pathlib import Path
 from typing import Any
 
 OWNED: dict[str, str] = {
@@ -131,39 +129,7 @@ def delete_owner(conn: sqlite3.Connection, owner: str) -> dict[str, int]:
     return removed
 
 
-def count_owned(conn: sqlite3.Connection, owner: str) -> dict[str, int]:
-    import sql_safe
-
-    existing = table_names(conn)
-    return {
-        t: conn.execute(sql_safe.build_select(t, "COUNT(*)", where=f"{sql_safe.safe_ident(c)} = ?"), (owner,)).fetchone()[0]
-        for t, c in OWNED.items()
-        if t in existing
-    }
-
-
 _VERB = re.compile(r"\s*(SELECT|DELETE|UPDATE)\b", re.IGNORECASE)
 _STATEMENT = re.compile(r"\b(?:FROM|UPDATE)\s+(" + "|".join(OWNED) + r")\b", re.IGNORECASE)
 
 
-def find_unscoped_queries(master_dir: Path) -> dict[str, str]:
-    """SQL literals that read, change or delete owned rows without mentioning the owner column.
-
-    Returns ``{key: "file:line"}`` where the key (file plus the normalised statement) survives line shifts.
-    """
-    hits: dict[str, str] = {}
-    for path in sorted(master_dir.glob("*.py")):
-        if path.name in MAINTENANCE_MODULES:
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
-                continue
-            text = node.value
-            match = _STATEMENT.search(text)
-            if not match or not _VERB.match(text):
-                continue
-            if OWNED[match.group(1).lower()] not in text:
-                statement = " ".join(text.split())[:110]
-                hits[f"{path.name}|{statement}"] = f"{path.name}:{node.lineno}"
-    return hits
