@@ -5,4 +5,7 @@ Bir web uygulamasının tek bir sayfasını yazıyorsun. Sayfa gerçek API'yi ku
 - Sunucu boş liste dönerse "Henüz kayıt yok" yaz; hata dönerse mesajı göster. Kullanıcı verisini textContent ile yaz.
 - Giriş sayfasıysa giriş ucunu çağır ve gelen bilgiyi localStorage'a kaydet.
 - Her düğme bir iş yapmalı.
+- Başarıyı yalnız response.ok ile denetle (201 ya da 200 ikisi de başarıdır); başarılıysa formu temizle ve listeyi yenile.
+- Silme ve güncellemede kaydın API'den gelen id alanını kullan; listeyi her işlemden sonra API'den yeniden çek.
+- Formdaki alan adları varlığın alan adlarıyla aynı olsun ve gönderilen JSON bu adları kullansın.
 Yalnızca sayfanın tam halini tek ```html bloğunda ver.

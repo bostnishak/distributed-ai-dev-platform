@@ -19,7 +19,9 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, HTTPException
 
+import api_paths
 import db
+import decompose
 import project_integrate
 import project_live
 from prompt_loader import load_prompt
@@ -113,11 +115,17 @@ _BARE_APP = "from fastapi import FastAPI\n\napp = FastAPI()\n"
 
 
 def _spec(project: dict[str, Any]) -> dict[str, Any]:
+    """The specification with its API paths made consistent, also for projects analysed before that was done."""
     raw = project.get("spec")
     try:
-        return raw if isinstance(raw, dict) else json.loads(raw or "{}")
+        spec = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     except (TypeError, ValueError):
         return {}
+    try:
+        found = decompose.RequirementsSpec.model_validate(spec)
+    except ValueError:
+        return spec
+    return {**spec, "api_endpoints": [e.model_dump() for e in api_paths.tidy(found.api_endpoints, found.entities)]}
 
 
 async def _backend(job: dict[str, Any], ws_dir: Path, files: dict[str, str], project: dict[str, Any], spec: dict[str, Any]) -> str:
@@ -176,11 +184,13 @@ async def _guarded(project_id: int) -> None:
 
 
 @router.post("/api/projects/{project_id}/web", status_code=202)
-async def open_in_web(project_id: int) -> dict[str, Any]:
+async def open_in_web(project_id: int, rebuild: bool = False) -> dict[str, Any]:
+    """Starts the build; a build that is running, or one that finished well, is returned as it is unless a rebuild is asked for."""
     if not db.get_project(project_id):
         raise HTTPException(status_code=404, detail="Proje bulunamadı.")
-    if not JOBS.get(project_id, {"done": True}).get("done"):
-        return JOBS[project_id]
+    known = JOBS.get(project_id)
+    if known and (not known.get("done") or (not rebuild and known.get("url") and not known.get("error"))):
+        return known
     JOBS[project_id] = {"stage": "Başlıyor", "done": False, "notes": []}
     asyncio.get_running_loop().create_task(_guarded(project_id))
     return JOBS[project_id]

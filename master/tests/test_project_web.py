@@ -65,3 +65,14 @@ def test_a_page_is_held_to_what_it_is_for():
     assert [m for m, _ in wanted] == ["POST"]
     assert project_integrate.page_gaps("<table></table><script>fetch('/api/notlar')</script>", wanted)
     assert not project_integrate.page_gaps("<form><input name=a></form><script>fetch('/api/notlar',{method:'POST'})</script>", wanted)
+
+
+def test_misspelled_resource_paths_are_made_consistent():
+    import api_paths
+    import decompose
+
+    entities = [decompose.Entity.model_validate({"name": "Etkinlik", "description": "", "fields": []}), decompose.Entity.model_validate({"name": "Katılımcı", "description": "", "fields": []})]
+    raw = [("GET", "/api/etkinlikler", "Etkinlik"), ("POST", "/api/etkinliklar", "Etkinlik"), ("POST", "/api/katilimclar", "Katılımcı"), ("GET", "/api/katilimclar/{etkinlik_id}", "Katılımcı")]
+    endpoints = [decompose.Endpoint(method=m, path=p, description="", entity=e) for m, p, e in raw]
+    assert [e.path for e in api_paths.tidy(endpoints, entities)] == ["/api/etkinlikler", "/api/etkinlikler", "/api/katilimcilar", "/api/katilimcilar/{etkinlik_id}"]
+    assert api_paths.plural("kitap") == "kitaplar" and api_paths.plural("Üye") == "uyeler"

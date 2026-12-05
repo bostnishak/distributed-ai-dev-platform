@@ -98,11 +98,14 @@ def _code(answer: str, kind: str) -> str:
     return text if kind == "python" or "<html" in text.lower() else ""
 
 
-async def _ask(system: str, user: str) -> str:
+async def _ask(system: str, user: str, strong: bool = False) -> str:
+    """The backend goes to the strongest installed coder model (a small one often cannot repair its own routes); pages to the fast one."""
+    import app_craft
     import workspace_builder as wb
 
-    model = await wb.pick_coder_model(None)
-    return await wb._ollama_generate(model, system, user, num_predict=12000, temperature=0.15)
+    if strong:
+        return await app_craft.ask(await app_craft.model_for(None), system, user)
+    return await wb._ollama_generate(await wb.pick_coder_model(None), system, user, num_predict=12000, temperature=0.15)
 
 
 async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[str, Any]], faults: list[str]) -> bool:
@@ -111,10 +114,11 @@ async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[s
     import project_run
 
     log = project_run.logs(ws_dir.name)[-2500:] if faults else ""
-    ask = (f"Varlıklar: {json.dumps(spec.get('entities', []), ensure_ascii=False)}\nEksik uç noktalar: {wanted}\nÇalışırken görülen hatalar: {'; '.join(faults) or 'yok'}\n"
+    paths = "; ".join(f"{e.get('method')} {e.get('path')}" for e in spec.get("api_endpoints", []))
+    ask = (f"Varlıklar: {json.dumps(spec.get('entities', []), ensure_ascii=False)}\nBulunması ZORUNLU uç noktalar (bu yazımla): {paths}\nEksik uç noktalar: {wanted}\nÇalışırken görülen hatalar: {'; '.join(faults) or 'yok'}\n"
            f"Sunucunun hata kaydı:\n{log or 'yok'}\n\n"
            f"Mevcut backend/main.py:\n```python\n{main.read_text(encoding='utf-8')}```")
-    code = _code(await _ask(load_prompt("integrate_backend.txt"), ask), "python")
+    code = _code(await _ask(load_prompt("integrate_backend.txt"), ask, strong=True), "python")
     if code:
         main.write_text(code, encoding="utf-8", newline="\n")
     return bool(code)

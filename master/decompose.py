@@ -6,6 +6,7 @@ In Sprint 1 tasks are only planned; capability-based distribution to agents (Spr
 and execution (Sprint 3) come later.
 """
 
+import api_paths
 import math
 import re
 from collections.abc import Awaitable, Callable, Iterable
@@ -248,12 +249,13 @@ def _merge_pages(specs: list[RequirementsSpec]) -> list[Page]:
 
 def merge_specs(specs: list[RequirementsSpec]) -> RequirementsSpec:
     """Combine partial specs (one per chunk) and clean a single spec the same way."""
+    entities = _merge_entities(specs)
     return RequirementsSpec(
         project_name=next((s.project_name.strip() for s in specs if s.project_name.strip()), ""),
         summary=next((s.summary.strip() for s in specs if s.summary.strip()), ""),
         actors=_dedupe(a for s in specs for a in s.actors),
-        entities=_merge_entities(specs),
-        api_endpoints=_merge_endpoints(specs),
+        entities=entities,
+        api_endpoints=api_paths.tidy(_merge_endpoints(specs), entities),
         pages=_merge_pages(specs),
         non_functional=_dedupe(n for s in specs for n in s.non_functional),
         open_questions=_dedupe(q for s in specs for q in s.open_questions),

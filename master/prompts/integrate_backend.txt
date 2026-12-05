@@ -5,4 +5,6 @@ Mevcut uç noktaların hepsini koru, eksik uç noktaların HEPSİNİ ekle ve hat
 - Her kayıt yanıtında (liste dahil) veritabanının verdiği id alanı bulunsun; ekleme cevabı yeni kaydı id ile döner (cursor.lastrowid kullan).
 - Yol parametreleri {id} gibi yazılır; kayıt yoksa 404, eksik/yanlış alan 422 ya da 400 döner. Liste uçları JSON dizi döner.
 - Yalnız fastapi, pydantic ve standart kitaplık kullan. Örnek veri ekleme.
+- Uç noktaların yollarını verilen listedeki yazımla BİREBİR kullan; çoğul ekini, harfleri ya da parametre adını değiştirme.
+- /openapi.json, /docs ya da /redoc adlı bir rota yazma; FastAPI bunları kendisi sağlar.
 Yalnızca dosyanın tam halini tek ```python bloğunda ver.

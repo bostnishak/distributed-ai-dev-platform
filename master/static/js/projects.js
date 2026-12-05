@@ -3,6 +3,7 @@
 import { renderDag as _renderDag, renderSpec, renderTaskList as _renderTaskList, sourceDocument } from './projects_dag.js';
 import { api, formatDateTime, formatNumber, formatSeconds, h, isDesktop, loading } from './util.js';
 import { showToast } from './chat_enhancements.js';
+import { appPanel } from './project_app.js';
 
 const WEB_JOB_POLL_MS = 3000; // how often the open-in-web job is asked how far it got
 
@@ -282,7 +283,7 @@ export async function renderProjectDetail(root, id, ctx) {
     } else if (p.status === 'failed') {
       body = [h('div', { class: 'card error' }, h('strong', null, 'Analiz başarısız oldu. '), p.error || '')];
     } else {
-      body = buildDecomposedBody(p, id, ctx, draw);
+      body = [appPanel(Number(id)), ...buildDecomposedBody(p, id, ctx, draw)];
     }
     body.push(sourceDocument(p));
     root.replaceChildren(h('div', { class: 'page-inner' }, head, body));
