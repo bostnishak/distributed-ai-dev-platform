@@ -145,6 +145,7 @@ class _Run:
     spec: dict[str, Any]
     language: str = ""  # "" for the FastAPI backend, else the key of the language the service is written in
     pages_done: bool = False  # the pages under ui/ are final: starting the app must not put the agents' drafts back
+    ai_tried: bool = False  # the agents' repair rounds ran at least once, so the platform's own backend may take over
     backend_ok: bool = False  # every endpoint answered in the last check and the backend was not changed since
     seen: list[str] | None = None  # what the browser found in the last page check, while the pages were not rewritten since
 

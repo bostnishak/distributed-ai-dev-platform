@@ -22,6 +22,7 @@ import httpx
 import ai_team
 import api_paths
 import build_clock
+import page_flow
 from page_checks import inline_text, missing_elements, undefined_calls, unset_data, wiped_children
 from prompt_loader import load_prompt
 
@@ -554,7 +555,7 @@ def page_faults(url: str, ws_dir: Path, endpoints: list[dict[str, Any]] | None =
             found.setdefault(name, []).append("onclick gibi satır içi işleyicilere kaydın metni gömülmüş ('${...}'); metinde tırnak ya da satır sonu olunca sayfanın betiği bozulur: işleyiciye yalnız kimliği ver, metni listeden/DOM'dan oku")
         if said := _page_problems(f"{url}/ui/{name}"):
             found.setdefault(name, []).append("; ".join(said))
-    flow = _in_child(["page_flow.py", url, *names], 240 + 120 * len(names))
+    flow = _in_child([page_flow.__file__, url, *names], 240 + 120 * len(names))
     for line in flow if flow is not None else [f"{names[0]}: sayfalar birlikte denenirken tarayıcı yanıt vermedi"] if names else []:
         name, _, said = line.partition(": ")
         found.setdefault(name if name in names else names[0], []).append(said)
