@@ -1,0 +1,65 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "13 passed in 205.88s (0:03:25)",
+      "seconds": 206.9
+    },
+    {
+      "check": "doğru uygulama tüm zorlamalardan geçer",
+      "ok": true,
+      "detail": "13 denetim geçti, 2 uygulanmaz; 76 kayıt yeniden başlatmadan sağ çıktı",
+      "seconds": 114.5
+    },
+    {
+      "check": "enjekte hata yakalanır: 0.1+0.2 para hatası",
+      "ok": true,
+      "detail": "para hesabı kayan noktayla yapılıyor: 0.30000000000000004",
+      "seconds": 14.6
+    },
+    {
+      "check": "enjekte hata yakalanır: çift gönderim",
+      "ok": true,
+      "detail": "üç hızlı tıklama 3 kayıt oluşturdu",
+      "seconds": 14.2
+    },
+    {
+      "check": "enjekte hata yakalanır: Türkçe İ/ı arama",
+      "ok": true,
+      "detail": "Türkçe büyük/küçük harf araması bulamıyor: 'istanbul' → 'İSTANBUL', 'IĞDIR' → 'Iğdır', 'ığdır' → 'Iğdır'",
+      "seconds": 14.4
+    },
+    {
+      "check": "enjekte hata yakalanır: sessiz kayıt hatası",
+      "ok": true,
+      "detail": "sunucu 503 verince: hata iletisi yok, yazılan metin sessizce silindi",
+      "seconds": 16.6
+    },
+    {
+      "check": "1000 kayıt ve boş durum",
+      "ok": true,
+      "detail": "1000 kayıtta ekleme 22 ms, 1017 DOM öğesi",
+      "seconds": 4.1
+    }
+  ],
+  "table": {
+    "doğru uygulama": {
+      "çift gönderim": "geçti",
+      "Türkçe arama": "geçti",
+      "özel karakter ve XSS": "geçti",
+      "para hesabı": "geçti",
+      "boş durum": "geçti",
+      "sayı ve tarih sınırları": "geçti",
+      "dışa aktarılan dosyalar": "uygulanmaz dışa aktarma düğmesi yok",
+      "saat dilimi ve tarih": "uygulanmaz tarih alanı yok",
+      "geri/ileri ve derin bağlantı": "geçti",
+      "sunucu hatası": "geçti",
+      "çevrimdışı": "geçti",
+      "yavaş ağ": "geçti",
+      "10 eşzamanlı yazma": "geçti",
+      "50 tekrarda sızıntı": "geçti 50 tekrar, 4 sn",
+      "50 yazmada sunucu belleği": "geçti 50 yazma-okumada sunucu belleği 42.9 -> 49.9 MiB"
+    }
+  }
+}

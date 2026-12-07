@@ -37,7 +37,6 @@ _AUDITED_USER_SESSION_MUTATIONS = frozenset({
     ("POST", "/api/projects"),
     ("POST", "/api/projects/{project_id}/reanalyze"),
     ("DELETE", "/api/projects/{project_id}"),
-    ("POST", "/api/eval/start"),
     ("POST", "/api/assistant/chat"),
     ("POST", "/api/assistant/chat/stream"),
     ("POST", "/api/assistant/transcribe"),

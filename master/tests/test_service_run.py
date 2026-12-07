@@ -31,7 +31,7 @@ def _need_docker(key: str) -> service_run.Language:
 
 
 @pytest.mark.parametrize("kind", ["payment", "crud"])
-@pytest.mark.parametrize("key", list(service_run.LANGUAGES))
+@pytest.mark.parametrize("key", [key for key in service_run.LANGUAGES if service_kit.has_skeleton(key)])  # the others are written by the model
 def test_every_skeleton_passes_its_black_box_test(tmp_path, key, kind):
     language = _need_docker(key)
     ok, report = service_run.verify(_workspace(tmp_path, key, kind), language)
@@ -65,3 +65,14 @@ def test_a_compile_error_is_reported(tmp_path):
 def test_the_language_is_read_from_the_request():
     assert [service_run.language_of(t) for t in ("go ile ödeme API", "Java ile servis", "node.js api", "javascript ile", "ödeme altyapısı")] == ["go", "java", "node", "node", "python"]
     assert [service_run.language_of(t) for t in ("C# ile api", "rust ile servis", ".NET servis")] == ["csharp", "rust", "csharp"]
+
+
+def test_go_unused_imports_are_removed_by_a_program(tmp_path):
+    import service_craft
+
+    (tmp_path / "handler.go").write_text('package main\n\nimport (\n\t"fmt"\n\t"time"\n)\n\nfunc a() { fmt.Println(1) }\n', encoding="utf-8")
+    report = '# command-line-arguments\n./handler.go:5:2: "time" imported and not used\n'
+    assert service_craft.tidy(tmp_path, report)
+    text = (tmp_path / "handler.go").read_text(encoding="utf-8")
+    assert '"time"' not in text and '"fmt"' in text
+    assert not service_craft.tidy(tmp_path, "main.go:3:1: undefined: x")

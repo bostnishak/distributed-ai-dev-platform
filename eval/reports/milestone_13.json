@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "6 passed in 1.96s",
+      "seconds": 3.1
+    },
+    {
+      "check": "boz-geri yükle tatbikatı",
+      "ok": true,
+      "detail": "veritabanı bozuldu, proje silindi; `ai-os restore 20261128-164945` ile 500 kayıt ve dosya geri geldi (20261128-164945 geri yüklendi (4 dosya))",
+      "seconds": 9.1
+    },
+    {
+      "check": "Pass@1 artışı (kural ve parça)",
+      "ok": true,
+      "detail": "qwen2.5-coder:7b: görülmemiş 6 görevde Pass@1 0/6 -> 3/6 (6 kural, 1 doğrulanmış parça öğrenildi)",
+      "seconds": 470.6
+    }
+  ]
+}

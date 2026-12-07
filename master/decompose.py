@@ -14,6 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
+import api_paths
 import config
 from prompt_loader import load_prompt
 
@@ -179,6 +180,11 @@ def slug(value: str) -> str:
     return ascii_key or " ".join(value.split()).casefold()
 
 
+def _field_name(value: str) -> str:
+    """A field name as the code and the pages spell it: lower case, ASCII, words joined by underscores ('onceLIK' and 'Öncelik' are 'oncelik')."""
+    return re.sub(r"[^a-z0-9]+", "_", value.translate(_TR_ASCII).lower()).strip("_")
+
+
 def _dedupe(values: Iterable[str], limit: int = MAX_LIST_ITEMS) -> list[str]:
     seen: set[str] = set()
     result: list[str] = []
@@ -204,7 +210,7 @@ def _merge_entities(specs: list[RequirementsSpec]) -> list[Entity]:
                 target.description = entity.description.strip()
             known = {slug(f.name) for f in target.fields}
             for field in entity.fields:
-                field_name = field.name.strip()
+                field_name = _field_name(field.name)
                 if field_name and slug(field_name) not in known:
                     known.add(slug(field_name))
                     target.fields.append(EntityField(
@@ -243,17 +249,38 @@ def _merge_pages(specs: list[RequirementsSpec]) -> list[Page]:
             if not target.description:
                 target.description = page.description.strip()
             target.entities = _dedupe([*target.entities, *page.entities])
-    return list(pages.values())[:MAX_PAGES]
+    return _one_page_per_entity(list(pages.values()))[:MAX_PAGES]
+
+
+def _one_page_per_entity(pages: list[Page]) -> list[Page]:
+    """A list page and an add-form page of the same single entity become one page that does both: fewer pages to write and
+    check, and the form and the list it refreshes live in the same document."""
+    merged: dict[str, Page] = {}
+    out: list[Page] = []
+    for page in pages:
+        if len(page.entities) != 1:
+            out.append(page)
+            continue
+        key = slug(page.entities[0])
+        if key not in merged:
+            merged[key] = Page(name=page.name, description=page.description, entities=list(page.entities))
+            out.append(merged[key])
+            continue
+        first = merged[key]
+        first.name = f"{page.entities[0]} Yönetimi"
+        first.description = " ".join(dict.fromkeys(d for d in (first.description, page.description) if d)) + " Aynı sayfada hem kayıtların listesi hem ekleme formu (düzenleme ve silme dahil) bulunur."
+    return out
 
 
 def merge_specs(specs: list[RequirementsSpec]) -> RequirementsSpec:
     """Combine partial specs (one per chunk) and clean a single spec the same way."""
+    entities = _merge_entities(specs)
     return RequirementsSpec(
         project_name=next((s.project_name.strip() for s in specs if s.project_name.strip()), ""),
         summary=next((s.summary.strip() for s in specs if s.summary.strip()), ""),
         actors=_dedupe(a for s in specs for a in s.actors),
-        entities=_merge_entities(specs),
-        api_endpoints=_merge_endpoints(specs),
+        entities=entities,
+        api_endpoints=api_paths.tidy(_merge_endpoints(specs), entities),
         pages=_merge_pages(specs),
         non_functional=_dedupe(n for s in specs for n in s.non_functional),
         open_questions=_dedupe(q for s in specs for q in s.open_questions),

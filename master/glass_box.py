@@ -1,7 +1,6 @@
-"""The glass box: what the machine is doing, what was proved, one-click undo and what was left unfinished.
+"""The glass box: what the machine is doing, what was proved and one-click undo.
 
   GET  /api/glass/hardware              video memory, temperature, loaded model, CPU, RAM, isolation, gear
-  GET  /api/glass/unfinished            builds that stopped before they were done (they continue with "devam et")
   GET  /api/glass/proof/{ws_id}         delivery proofs as green and red marks, live preview and screenshots
   GET  /api/glass/film/{ws_id}/{name}   one screenshot of the proof
   POST /api/glass/undo/{ws_id}          the project as it was before the last change
@@ -18,7 +17,6 @@ import psutil
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-import checkpoint
 import cluster_telemetry
 import filmstrip
 import gpu_watch
@@ -61,20 +59,6 @@ def hardware() -> dict[str, Any]:
         "gear": GEAR["last"],
         "waiting": gpu_watch.hold_reason(),
     }
-
-
-@router.get("/unfinished", dependencies=[Depends(require_local_or_admin)])
-def unfinished() -> dict[str, Any]:
-    found = []
-    for workspace in wb.list_workspaces():
-        ws_id = str(workspace.get("id", ""))
-        try:
-            data = checkpoint.load(wb.safe_workspace_dir(ws_id))
-        except (ValueError, OSError):
-            continue
-        if data:
-            found.append({"id": ws_id, "name": str(workspace.get("name") or ws_id), "done": len(data.get("done", [])), "total": len(data["files"]), "request": data.get("request", "")[:200]})
-    return {"unfinished": found[:5]}
 
 
 def _folder(ws_id: str) -> Path:

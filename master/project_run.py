@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import shutil
 import socket
@@ -141,15 +142,15 @@ def _wait(url: str, names: dict[str, str], code: str = "") -> None:
         if _docker("inspect", "-f", "{{.State.Running}}", names["app"]).stdout.strip() == "false":
             break
         time.sleep(0.7)
-    log = _docker("logs", "--tail", "15", names["app"])
-    raise OSError("Proje açılırken durdu ya da yanıt vermedi:\n" + (log.stdout + log.stderr)[-1200:])
+    log = _docker("logs", "--tail", "40", names["app"])
+    raise OSError("Proje açılırken durdu ya da yanıt vermedi:\n" + (log.stdout + log.stderr)[-1800:])
 
 
 def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
     """{"url", "lan_url", "kind"}; OSError or ValueError says why it could not be opened."""
     _need_docker()
     kind, image, command = plan(ws_dir, meta)
-    database = str((meta.get("service") or {}).get("database") or "")
+    database = str((meta.get("service") or {}).get("database") or meta.get("database") or "")
     stop(ws_dir.name)
     names = _names(ws_dir.name)
     label = f"{_LABEL}={ws_dir.name}"
@@ -159,11 +160,14 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
     forward = stage / ".forward.py"
     forward.write_text(load_prompt("run_forward.py.txt"), encoding="utf-8")
     port = process_registry.lease_port()
+    make_room(ws_dir.name)
     try:
         if _docker("network", "create", "--internal", "--label", label, names["net"]).returncode != 0:
             raise OSError("Docker ağı kurulamadı")
         extra = _database(ws_dir, names, database) if database else []
         extra += [arg for name, value in service_keys(ws_dir).items() for arg in ("-e", f"{name}={value}")]
+        ollama = f"/__ollama_{secrets.token_hex(8)}" if meta.get("ollama") else ""
+        extra += ["-e", f"OLLAMA_URL=http://{names['gate']}:8000{ollama}", "-e", f"OLLAMA_MODEL={meta['ollama']}"] if ollama else []
         app = _docker("run", "-d", "--name", names["app"], "--label", label, "--network", names["net"], "--network-alias", "app", *_LIMITS,
                       "-v", f"{stage.resolve()}:/app", "-v", f"{(ws_dir / '.data').resolve()}:/data", "-w", "/app", "-e", f"PORT={_INSIDE}",
                       "-e", "DATA_DIR=/data", "-e", "HOME=/tmp", *extra, image, "sh", "-c", command, timeout_s=180)
@@ -171,7 +175,7 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
             raise OSError(f"Kap açılamadı (imaj yoksa: docker pull {image}): {app.stderr[-300:]}")
         bind = "0.0.0.0" if lan else "127.0.0.1"  # noqa: S104, RUF100  # every address only when the user asks for it
         code = secrets.token_hex(4) if lan else ""
-        gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *_LIMITS, "-e", f"ACCESS_CODE={code}",
+        gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *_LIMITS, "-e", f"ACCESS_CODE={code}", "-e", f"OLLAMA_PATH={ollama}", "-e", f"STRIP_API={int(kind == 'service')}",
                        "-v", f"{forward.resolve()}:/forward.py:ro", *(["-v", f"{interface.resolve()}:/ui:ro"] if interface else []), _WEB_IMAGE,
                        "python", "/forward.py", "app", str(_INSIDE), "8000", *(["/ui"] if interface else []), timeout_s=120)
         if gate.returncode != 0 or _docker("network", "connect", names["net"], names["gate"]).returncode != 0:
@@ -205,6 +209,26 @@ def _labelled(ws_id: str, what: str) -> list[str]:
     return _docker(*command).stdout.split()
 
 
+MAX_OPEN = int(os.environ.get("PROJECT_MAX_OPEN", "3"))  # each open project keeps two containers and a network; older ones close and start again when opened
+
+
+def make_room(keep: str) -> list[str]:
+    """Close the projects opened longest ago so at most MAX_OPEN - 1 stay open besides the one starting; their data stays and
+    they start again when opened. Networks left without containers are removed too. The projects closed."""
+    rows = []
+    for net in _labelled("", "network"):
+        shown = _docker("network", "inspect", "-f", f'{{{{.Created}}}}|{{{{index .Labels "{_LABEL}"}}}}|{{{{len .Containers}}}}', net).stdout.strip()
+        if shown.count("|") == 2:
+            created, ws_id, used = shown.split("|")
+            rows.append((created, ws_id, used != "0"))
+    closed = []
+    for _, ws_id, used in sorted(rows):
+        if ws_id != keep and (not used or len(rows) - len(closed) >= MAX_OPEN):
+            stop(ws_id)
+            closed.append(ws_id)
+    return [ws_id for _, ws_id, used in sorted(rows) if used and ws_id in closed]
+
+
 def stop(ws_id: str) -> bool:
     """Remove the project's containers and network; the data stays."""
     found = _labelled(ws_id, "ps")
@@ -213,6 +237,13 @@ def stop(ws_id: str) -> bool:
     if networks := _labelled(ws_id, "network"):
         _docker("network", "rm", *networks)
     return bool(found)
+
+
+def forget_data(ws_id: str) -> None:
+    """The project's database server data goes too (the trial records of the checks)."""
+    stop(ws_id)
+    for kind in service_database.SERVERS:
+        _docker("volume", "rm", f"{_names(ws_id)['volume']}-{kind}")
 
 
 def running() -> list[tuple[str, str]]:

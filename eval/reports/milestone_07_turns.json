@@ -1,0 +1,95 @@
+{
+  "turns": [
+    {
+      "turn": 1,
+      "seconds": 52,
+      "findings": [],
+      "cleaned": [],
+      "page_errors": []
+    },
+    {
+      "turn": 2,
+      "seconds": 85,
+      "findings": [],
+      "cleaned": [],
+      "page_errors": []
+    },
+    {
+      "turn": 3,
+      "seconds": 39,
+      "findings": [],
+      "cleaned": [],
+      "page_errors": []
+    },
+    {
+      "turn": 4,
+      "seconds": 84,
+      "findings": [],
+      "cleaned": [],
+      "page_errors": []
+    },
+    {
+      "turn": 5,
+      "seconds": 132,
+      "findings": [
+        "kullanılmayan CSS: index.html .done-checkbox (hiçbir sayfada ya da betikte yok)"
+      ],
+      "cleaned": [],
+      "page_errors": []
+    },
+    {
+      "turn": 6,
+      "seconds": 111,
+      "findings": [
+        "kullanılmayan CSS: index.html .done-checkbox (hiçbir sayfada ya da betikte yok)"
+      ],
+      "cleaned": [
+        "Uyarı: bu değişiklik uygulanmadı çünkü sayfayı bozuyordu (JavaScript hatası: note.toLowerCase is not a function; kayıt ekleme artık çalışmıyor; kayıtlar artık yenileyince kayboluyor). Önceki çalışan sürüm geri yüklendi."
+      ],
+      "page_errors": []
+    },
+    {
+      "turn": 7,
+      "seconds": 45,
+      "findings": [
+        "kullanılmayan CSS: index.html .done-checkbox (hiçbir sayfada ya da betikte yok)"
+      ],
+      "cleaned": [],
+      "page_errors": []
+    },
+    {
+      "turn": 8,
+      "seconds": 127,
+      "findings": [
+        "kullanılmayan CSS: index.html .done-checkbox (hiçbir sayfada ya da betikte yok)"
+      ],
+      "cleaned": [
+        "Uyarı: bu değişiklik uygulanmadı çünkü sayfayı bozuyordu (JavaScript hatası: Unexpected token ')'; kayıt ekleme artık çalışmıyor; kayıtlar artık yenileyince kayboluyor). Önceki çalışan sürüm geri yüklendi."
+      ],
+      "page_errors": []
+    },
+    {
+      "turn": 9,
+      "seconds": 33,
+      "findings": [
+        "kullanılmayan CSS: index.html .done-checkbox (hiçbir sayfada ya da betikte yok)"
+      ],
+      "cleaned": [],
+      "page_errors": []
+    },
+    {
+      "turn": 10,
+      "seconds": 36,
+      "findings": [
+        "kullanılmayan CSS: index.html .done-checkbox (hiçbir sayfada ya da betikte yok)"
+      ],
+      "cleaned": [],
+      "page_errors": []
+    }
+  ],
+  "rot": [],
+  "a11y": [
+    "serious: color-contrast (1 öğe) Elements must meet minimum color contrast ratio thresholds"
+  ],
+  "errors": []
+}

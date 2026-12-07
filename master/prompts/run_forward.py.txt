@@ -18,6 +18,9 @@ UI = pathlib.Path(sys.argv[4]) if len(sys.argv) > 4 else None
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json"}
 PASS = ("content-type", "authorization", "idempotency-key", "x-signature", "accept")
 CODE = os.environ.get("ACCESS_CODE", "")  # set when the project is open to the local network
+OLLAMA = os.environ.get("OLLAMA_PATH", "")  # a secret path the project's own backend uses to reach the computer's Ollama
+OLLAMA_HOST = os.environ.get("OLLAMA_UPSTREAM", "host.docker.internal:11434")
+STRIP_API = os.environ.get("STRIP_API") == "1"  # a service whose routes have no /api prefix: pages may call either form
 ASK = b'<!doctype html><meta charset="utf-8"><title>Erisim kodu</title><form>Erisim kodu: <input name="kod" type="password" autofocus> <button>Gir</button></form>'
 
 
@@ -67,7 +70,24 @@ class WithInterface(BaseHTTPRequestHandler):
             given = value if name == "cm_kod" else given
         return hmac.compare_digest(given.encode(), CODE.encode())
 
+    def to_ollama(self):
+        """Only the project's backend knows this path; it reaches Ollama on the host, nothing else."""
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else None
+        host, _, port = OLLAMA_HOST.partition(":")
+        inner = http.client.HTTPConnection(host, int(port or 11434), timeout=600)
+        try:
+            inner.request(self.command, self.path[len(OLLAMA):] or "/", body=body, headers={"Content-Type": self.headers.get("Content-Type") or "application/json"})
+            reply = inner.getresponse()
+            return self.send(reply.status, (reply.getheader("Content-Type") or "application/json").split(";")[0], reply.read())
+        except OSError:
+            return self.send(502, "application/json", b'{"error":"ollama yanit vermiyor"}')
+        finally:
+            inner.close()
+
     def handle_any(self):
+        if OLLAMA and self.path.startswith(OLLAMA + "/"):
+            return self.to_ollama()
         path, _, query = self.path.partition("?")
         if CODE:
             asked = dict(p.partition("=")[::2] for p in query.split("&")).get("kod")
@@ -91,9 +111,10 @@ class WithInterface(BaseHTTPRequestHandler):
             return self.send(413, "application/json", b'{"error":"cok buyuk"}')
         body = self.rfile.read(length) if length else None
         headers = {name: value for name, value in self.headers.items() if name.lower() in PASS}
-        inner = http.client.HTTPConnection(HOST, PORT, timeout=30)
+        inner = http.client.HTTPConnection(HOST, PORT, timeout=600)  # a request may wait for the model behind it
         try:
-            inner.request(self.command, self.path, body=body, headers=headers)
+            target = self.path[4:] if STRIP_API and self.path.startswith("/api/") else self.path
+            inner.request(self.command, target, body=body, headers=headers)
             reply = inner.getresponse()
             data = reply.read()
             return self.send(reply.status, (reply.getheader("Content-Type") or "application/json").split(";")[0], data)
@@ -105,7 +126,7 @@ class WithInterface(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_any
 
 
-if UI is None and not CODE:
+if UI is None and not CODE and not OLLAMA:
     asyncio.run(forward())
 else:
     ThreadingHTTPServer(("0.0.0.0", LISTEN), WithInterface).serve_forever()

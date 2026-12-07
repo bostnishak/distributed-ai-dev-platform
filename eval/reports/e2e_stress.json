@@ -1,0 +1,32 @@
+{
+  "web": {
+    "passed": true,
+    "seconds": 243,
+    "problems": []
+  },
+  "revision": {
+    "passed": true,
+    "seconds": 0,
+    "problems": []
+  },
+  "api": {
+    "passed": true,
+    "seconds": 202,
+    "problems": []
+  },
+  "flow": {
+    "passed": true,
+    "seconds": 15,
+    "problems": []
+  },
+  "pdf": {
+    "passed": true,
+    "seconds": 73,
+    "problems": []
+  },
+  "image": {
+    "passed": true,
+    "seconds": 2,
+    "problems": []
+  }
+}

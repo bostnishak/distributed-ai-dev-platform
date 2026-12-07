@@ -23,12 +23,20 @@ def _prompt(spec: dict) -> str:
 
 
 @pytest.mark.parametrize("spec", _SET["projects"], ids=lambda s: s["key"])
-def test_every_panel_spec_reaches_the_project_builder(spec, monkeypatch):
-    """The failure the live exam found: the platform drew an SVG chart out of the words of the specification."""
-    sentinel = object()
-    monkeypatch.setattr(fp, "_try_project_build_fastpath", lambda *_a: sentinel)
+def test_every_panel_spec_reaches_the_agent_team(spec, monkeypatch):
+    """A multi-screen specification is a team job: the agents build it (it was once drawn as an SVG chart)."""
+    import team_chat
+
+    asked = []
+
+    async def events(prompt, sse_event):
+        asked.append(prompt)
+        yield sse_event({"type": "done"})
+
+    monkeypatch.setattr(team_chat, "events", events)
     assert cad.is_app_spec(_prompt(spec))
-    assert asyncio.run(fp.dispatch_chat_fastpath(_prompt(spec), None, "", False)) is sentinel
+    answer = asyncio.run(fp.dispatch_chat_fastpath(_prompt(spec), None, "", False))
+    assert answer is not None and answer.media_type == "text/event-stream"
 
 
 def test_plain_chart_and_question_requests_are_not_app_specs():

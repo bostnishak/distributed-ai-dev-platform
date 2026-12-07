@@ -1,0 +1,86 @@
+"""Opening a project's agent outputs in the web preview."""
+
+import asyncio
+import json
+
+import pytest
+
+import db
+import project_web
+
+pytestmark = pytest.mark.integration
+
+
+def test_outputs_are_put_together(monkeypatch):
+    tasks = [
+        {"key": "T7", "status": "done", "files": json.dumps([{"path": "frontend/index.html", "content": "<p>a</p>"}])},
+        {"key": "T8", "status": "done", "files": json.dumps([{"path": "frontend/index.html", "content": "<p>b</p>"}])},
+        {"key": "T2", "status": "done", "files": json.dumps([{"path": "../db/schema.sql", "content": "CREATE TABLE a(x);"}])},
+        {"key": "T3", "status": "failed", "files": json.dumps([{"path": "x.py", "content": "y"}])},
+    ]
+    monkeypatch.setattr(db, "list_tasks", lambda project_id: tasks)
+    files, notes = asyncio.run(project_web.assemble(1))
+    assert files == {"frontend/index.html": "<p>a</p>", "frontend/index-T8.html": "<p>b</p>", "db/schema.sql": "CREATE TABLE a(x);"}
+    assert notes and "yan yana" in notes[0]
+
+
+def test_a_merge_that_does_not_compile_keeps_the_last_version(monkeypatch):
+    import workspace_builder as wb
+
+    async def model(preferred=None):
+        return "m"
+
+    async def answer(*args, **kwargs):
+        return "```python\ndef broken(:\n```"
+
+    monkeypatch.setattr(wb, "pick_coder_model", model)
+    monkeypatch.setattr(wb, "_ollama_generate", answer)
+    assert asyncio.run(project_web._merged_python("a.py", [("T3", "a = 1\n"), ("T4", "b = 2\n")])) == ("b = 2\n", False)
+
+
+def test_every_page_keeps_its_own_address_when_served():
+    import project_live
+
+    served = project_live.ui_files({"frontend/index.html": "<a href='http://localhost:8000/api/x'>a</a>", "frontend/index-T8.html": "b",
+                                    "frontend/app.js": "fetch('http://127.0.0.1:8000/api/x')", "backend/main.py": "x"}, "Ad")
+    assert served["frontend-index.html"] == "<a href='/api/x'>a</a>" and served["index-T8.html"] == "b" and served["app.js"] == "fetch('/api/x')"
+    assert "/ui/frontend-index.html" in served["index.html"] and "main.py" not in served
+
+
+def test_the_specification_says_which_endpoints_are_missing():
+    import project_integrate
+
+    spec = {"api_endpoints": [{"method": "GET", "path": "/api/kitaplar"}, {"method": "PUT", "path": "/api/kitaplar/{id}"}, {"method": "POST", "path": "/api/uyeler/giris"}]}
+    openapi = {"paths": {"/api/kitaplar": {"get": {}}, "/api/kitaplar/{kitap_id}": {"put": {}}}}
+    assert project_integrate.missing_endpoints(spec, openapi) == [{"method": "POST", "path": "/api/uyeler/giris"}]
+    assert project_integrate.page_file("Ödünç alma sayfası") == "odunc_alma_sayfasi.html"
+    assert project_integrate.sample_body({"entities": [{"name": "kitap", "fields": [{"name": "stok", "type": "integer"}]}]}, "kitap") == {"stok": 1}
+
+
+def test_a_page_is_held_to_what_it_is_for():
+    import project_integrate
+
+    related = [{"method": "GET"}, {"method": "POST"}, {"method": "DELETE"}]
+    wanted = project_integrate.needs({"name": "not_ekleme", "description": "Yeni not ekleme formu."}, related)
+    assert [m for m, _ in wanted] == ["POST"]
+    assert project_integrate.page_gaps("<table></table><script>fetch('/api/notlar')</script>", wanted)
+    assert not project_integrate.page_gaps("<form><input name=a></form><script>fetch('/api/notlar',{method:'POST'})</script>", wanted)
+
+
+def test_misspelled_resource_paths_are_made_consistent():
+    import api_paths
+    import decompose
+
+    entities = [decompose.Entity.model_validate({"name": "Etkinlik", "description": "", "fields": []}), decompose.Entity.model_validate({"name": "Katılımcı", "description": "", "fields": []})]
+    raw = [("GET", "/api/etkinlikler", "Etkinlik"), ("POST", "/api/etkinliklar", "Etkinlik"), ("POST", "/api/katilimclar", "Katılımcı"), ("GET", "/api/katilimclar/{etkinlik_id}", "Katılımcı")]
+    endpoints = [decompose.Endpoint(method=m, path=p, description="", entity=e) for m, p, e in raw]
+    assert [e.path for e in api_paths.tidy(endpoints, entities)][:4] == ["/api/etkinlikler", "/api/etkinlikler", "/api/katilimcilar", "/api/katilimcilar/{etkinlik_id}"]
+    assert api_paths.plural("kitap") == "kitaplar" and api_paths.plural("Üye") == "uyeler"
+
+
+def test_field_kinds_and_failing_pages_are_read():
+    import project_integrate
+
+    assert [project_integrate.field_kind(k) for k in ("ondalıklı sayı", "tam sayı", "float", "tarih", "metin", "boolean")] == ["number", "integer", "number", "date", "string", "boolean"]
+    notes = ["randevu.html: konsol hatası: TypeError", "Sayfaların hepsi tarayıcıda hatasız açıldı."]
+    assert project_integrate.failing_pages(notes) == {"randevu.html": "konsol hatası: TypeError"}

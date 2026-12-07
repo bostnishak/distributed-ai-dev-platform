@@ -1,0 +1,40 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "11 passed in 52.91s",
+      "seconds": 55.6
+    },
+    {
+      "check": "dosyalar inbox'ta okunur",
+      "ok": true,
+      "detail": "üç dosya okundu: {'sevkiyat.xlsx': 5, 'toplanti.wav': 2, 'tutanak.pdf': 5}",
+      "seconds": 20.2
+    },
+    {
+      "check": "kaynaklı yanıt: taranmış PDF",
+      "ok": true,
+      "detail": "Depo teslim tutanağında şişe kapağı koli sayısı 1.250'dir.[1] **Kaynaklar** [1] tutanak.pdf, sayfa 1 (OCR, kutu 50, 145, 269, 164)",
+      "seconds": 10.5
+    },
+    {
+      "check": "kaynaklı yanıt: dağınık Excel",
+      "ok": true,
+      "detail": "Sevkiyat listesinde Tutar sütununun toplamı 14711.25'tir [1]. **Kaynaklar** [1] sevkiyat.xlsx, Satış sütun E (kodla hesaplandı)",
+      "seconds": 1.5
+    },
+    {
+      "check": "kaynaklı yanıt: ses kaydı",
+      "ok": true,
+      "detail": "Ses kaydına göre dolum makinesinin bakımı 4 saat sürecek ve sorumlusu Mehmet'tir [1]. **Kaynaklar** [1] toplanti.wav, 00:03-00:06",
+      "seconds": 1.4
+    },
+    {
+      "check": "kaynakta olmayan soru uydurulmaz",
+      "ok": true,
+      "detail": "Kaynaklarda bunu bulamadım.",
+      "seconds": 1.1
+    }
+  ]
+}

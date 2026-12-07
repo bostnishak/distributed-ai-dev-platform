@@ -1,0 +1,74 @@
+{
+ "php": {
+  "language": "PHP",
+  "key": "php",
+  "result": "13/13",
+  "passed": true,
+  "repairs": 0,
+  "seconds": 293
+ },
+ "typescript": {
+  "language": "TypeScript",
+  "key": "typescript",
+  "result": "13/13",
+  "passed": true,
+  "repairs": 1,
+  "seconds": 489
+ },
+ "ruby": {
+  "language": "Ruby",
+  "key": "ruby",
+  "result": "1/13",
+  "passed": false,
+  "repairs": 4,
+  "seconds": 1206
+ },
+ "go": {
+  "language": "Go",
+  "key": "go",
+  "result": "13/13",
+  "passed": true,
+  "repairs": 1,
+  "seconds": 594
+ },
+ "node": {
+  "language": "Node.js",
+  "key": "node",
+  "result": "13/13",
+  "passed": true,
+  "repairs": 0,
+  "seconds": 273
+ },
+ "csharp": {
+  "language": "C#",
+  "key": "csharp",
+  "result": "8/13",
+  "passed": false,
+  "repairs": 4,
+  "seconds": 2446
+ },
+ "java": {
+  "language": "Java",
+  "key": "java",
+  "result": "13/13",
+  "passed": true,
+  "repairs": 3,
+  "seconds": 907
+ },
+ "kotlin": {
+  "language": "Kotlin",
+  "key": "kotlin",
+  "result": "1/13",
+  "passed": false,
+  "repairs": 4,
+  "seconds": 2360
+ },
+ "python": {
+  "language": "Python",
+  "key": "python",
+  "result": "13/13",
+  "passed": true,
+  "repairs": 1,
+  "seconds": 231
+ }
+}

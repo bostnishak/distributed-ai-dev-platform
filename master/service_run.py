@@ -37,16 +37,37 @@ class Language:
 
 _TMP = "/tmp"  # noqa: S108, RUF100  # a folder inside the container
 _JARS = "'/deps/*'"
+_JVM_JARS = "/deps/sqlite-jdbc.jar:/deps/slf4j-api.jar"
 # go, java, rust and csharp use a local toolchain image with their SQLite driver in it (prompts/sql_base_*.dockerfile)
-TOOLCHAINS = {"go": "golang:1.23-alpine", "java": "eclipse-temurin:21-jdk-alpine", "rust": "rust:1-alpine", "csharp": "mcr.microsoft.com/dotnet/sdk:8.0-alpine"}
+_JDK, _DOTNET, _ALPINE = "eclipse-temurin:21-jdk-alpine", "mcr.microsoft.com/dotnet/sdk:8.0-alpine", "alpine:3.20"
+TOOLCHAINS = {"go": "golang:1.23-alpine", "java": _JDK, "rust": "rust:1-alpine", "csharp": _DOTNET, "php": "php:8.3-cli-alpine", "ruby": "ruby:3.3-alpine",
+              "typescript": "node:22-slim", "kotlin": _JDK, "scala": _JDK, "groovy": _JDK, "clojure": _JDK, "fsharp": _DOTNET, "vbnet": _DOTNET, "perl": "perl:5.40",
+              "lua": _ALPINE, "c": _ALPINE, "cpp": _ALPINE, "dart": "dart:3.5"}
 LANGUAGES = {
     "python": Language("python", "python:3.12-slim", "handler.py", "python -m py_compile server.py handler.py", "python server.py"),
     "node": Language("node", "node:22-slim", "handler.js", "node --check server.js && node --check handler.js", "node server.js"),
     "go": Language("go", "cm6453-sql-go:1", "handler.go", f"cp /deps/go.mod /deps/go.sum . && go build -o {_TMP}/app server.go handler.go store.go", f"{_TMP}/app"),
-    "java": Language("java", "cm6453-sql-java:1", "Handler.java", f"javac -cp {_JARS} -d {_TMP}/classes Main.java Json.java Store.java Handler.java", f"java -cp {_TMP}/classes:{_JARS} Main"),
+    "java": Language("java", "cm6453-sql-java:1", "Handler.java", f"javac -cp {_JARS} -d {_TMP}/classes *.java", f"java -cp {_TMP}/classes:{_JARS} Main"),
     "rust": Language("rust", "cm6453-sql-rust:1", "main.rs", f"cp /deps/Cargo.lock . && cargo build --release --offline -q && cp /deps/target/release/app {_TMP}/app", f"{_TMP}/app"),
     "csharp": Language("csharp", "cm6453-sql-csharp:1", "Program.cs", f"dotnet build -nologo -v q --source /deps/nuget -o {_TMP}/out", f"dotnet {_TMP}/out/app.dll"),
+    "php": Language("php", "cm6453-sql-php:1", "index.php", "php -l index.php", "php -S 0.0.0.0:${PORT:-8080} index.php"),
+    "ruby": Language("ruby", "cm6453-sql-ruby:1", "app.rb", "ruby -c app.rb", "ruby app.rb"),
+    "typescript": Language("typescript", "cm6453-sql-typescript:1", "server.ts", "cp /deps/tsconfig.json . && tsc -p .", f"node --experimental-sqlite --no-warnings {_TMP}/out/server.js"),
+    "kotlin": Language("kotlin", "cm6453-sql-kotlin:1", "Main.kt", f"kotlinc -nowarn Main.kt -cp {_JVM_JARS}:/deps/json.jar -include-runtime -d {_TMP}/app.jar", f"java -cp {_TMP}/app.jar:{_JVM_JARS}:/deps/json.jar MainKt"),
+    "scala": Language("scala", "cm6453-sql-scala:1", "Main.scala", f"mkdir -p {_TMP}/classes && scalac -nowarn -classpath {_JVM_JARS}:/deps/json.jar -d {_TMP}/classes Main.scala",
+                      f"java -cp {_TMP}/classes:'/opt/scala3/lib/*':{_JVM_JARS}:/deps/json.jar Main"),
+    "groovy": Language("groovy", "cm6453-sql-groovy:1", "App.groovy", f"mkdir -p {_TMP}/classes && groovyc -cp {_JVM_JARS} -d {_TMP}/classes App.groovy", f"java -cp {_TMP}/classes:'/opt/groovy/lib/*':{_JVM_JARS} App"),
+    "clojure": Language("clojure", "cm6453-sql-clojure:1", "server.clj", "test -s server.clj", "java -cp '/deps/*' clojure.main server.clj"),
+    "fsharp": Language("fsharp", "cm6453-sql-fsharp:1", "Program.fs", f"dotnet build -nologo -v q --source /deps/nuget -o {_TMP}/out", f"dotnet {_TMP}/out/app.dll"),
+    "vbnet": Language("vbnet", "cm6453-sql-vbnet:1", "Program.vb", f"dotnet build -nologo -v q --source /deps/nuget -o {_TMP}/out", f"dotnet {_TMP}/out/app.dll"),
+    "perl": Language("perl", "cm6453-sql-perl:1", "app.pl", "perl -c app.pl", "perl app.pl"),
+    "lua": Language("lua", "cm6453-sql-lua:1", "app.lua", "luac5.4 -p app.lua", "lua5.4 app.lua"),
+    "c": Language("c", "cm6453-sql-c:1", "main.c", f"gcc -O2 -o {_TMP}/app main.c -lsqlite3 -lcjson -lpthread", f"{_TMP}/app"),
+    "cpp": Language("cpp", "cm6453-sql-cpp:1", "main.cpp", f"g++ -std=c++17 -O2 -o {_TMP}/app main.cpp -lsqlite3 -lpthread", f"{_TMP}/app"),
+    "dart": Language("dart", "cm6453-sql-dart:1", "server.dart", f"cp /deps/pubspec.yaml /deps/pubspec.lock . && dart pub get --offline >/dev/null && dart compile exe server.dart -o {_TMP}/app", f"{_TMP}/app"),
 }
+NAMES = {"python": "Python", "node": "Node.js", "go": "Go", "java": "Java", "rust": "Rust", "csharp": "C#", "php": "PHP", "ruby": "Ruby", "typescript": "TypeScript",
+         "kotlin": "Kotlin", "scala": "Scala", "groovy": "Groovy", "clojure": "Clojure", "fsharp": "F#", "vbnet": "VB.NET", "perl": "Perl", "lua": "Lua", "c": "C", "cpp": "C++", "dart": "Dart"}
 
 
 def toolchain_file(key: str) -> str:
@@ -66,12 +87,15 @@ def _build_toolchain(language: Language) -> bool:
         _log.warning("araç imajı kurulamadı (%s): %s", language.key, built.stderr[-500:])
     return built.returncode == 0
 
-_ALIASES = (("csharp", r"c#|c ?sharp|\.net\b|asp\.net"), ("rust", r"\brust\b"), ("go", r"\bgo(?:lang)?\b"), ("java", r"\bjava\b(?!\s?script)"), ("node", r"node(?:\.?js)?\b|java\s?script|express"), ("python", r"python|fastapi|flask|django"))
+_ALIASES = (("fsharp", r"f#|f ?sharp"), ("vbnet", r"vb\.net|visual basic|\bvb\b"), ("csharp", r"c#|c ?sharp|\.net\b|asp\.net"), ("cpp", r"c\+\+|\bcpp\b"),
+            ("typescript", r"type ?script|\bts\b"), ("kotlin", r"\bkotlin\b"), ("scala", r"\bscala\b"), ("groovy", r"\bgroovy\b"), ("clojure", r"\bclojure\b"),
+            ("rust", r"\brust\b"), ("go", r"\bgo(?:lang)?\b"), ("java", r"\bjava\b(?!\s?script)"), ("node", r"node(?:\.?js)?\b|java\s?script|express"),
+            ("php", r"\bphp\b|laravel"), ("ruby", r"\bruby\b|\brails\b"), ("perl", r"\bperl\b"), ("lua", r"\blua\b"), ("dart", r"\bdart\b"),
+            ("c", r"(?<![\w+#])c(?:['\u2019]?\w+)?\s+(?:ile|dil\w*)\b|\bin c\b|\bc language\b"), ("python", r"python|fastapi|flask|django"))
 
 
 _REJECTED_RE = r"(?:c#|\.net|[a-z+]+)(?:['\u2019]?\w+)?\s+(?:değil|kullanma\w*|istemiyorum|olmasın)"
-_OTHER_LANGUAGES = {"php": "PHP", "ruby": "Ruby", "typescript": "TypeScript", "kotlin": "Kotlin", "swift": "Swift", "dart": "Dart", "scala": "Scala", "perl": "Perl", "elixir": "Elixir",
-                    "haskell": "Haskell", "cobol": "COBOL", "fortran": "Fortran", "c\\+\\+": "C++", "cpp": "C++", "c": "C"}
+_OTHER_LANGUAGES = {"swift": "Swift", "elixir": "Elixir", "haskell": "Haskell", "cobol": "COBOL", "fortran": "Fortran", "erlang": "Erlang", "ocaml": "OCaml", "julia": "Julia", "zig": "Zig", "nim": "Nim"}
 _OTHER_DATABASES = {r"mongo\s?db|\bmongo\b": "MongoDB", r"\bredis\b": "Redis", r"\boracle\b": "Oracle", r"\bmssql\b|sql server": "SQL Server", r"cassandra": "Cassandra",
                     r"dynamo\s?db": "DynamoDB", r"firebase|firestore": "Firebase", r"couch\s?db": "CouchDB"}
 
@@ -97,7 +121,7 @@ def unsupported_databases(request: str) -> list[str]:
 
 def refusal(language: str) -> str:
     return (f"**{language} ile yazamıyorum**, bu yüzden hiçbir şey kurmadım ve başka bir dille yerine yazmadım.\n\n"
-            "Backend servisi kurabildiğim diller: Python, Node.js (JavaScript), Go, Java, Rust, C#. Tarayıcı uygulamaları HTML ve JavaScript ile yazılır.\n\n"
+            f"Backend servisi kurabildiğim diller: {', '.join(NAMES.values())}. Tarayıcı uygulamaları HTML ve JavaScript ile yazılır.\n\n"
             "Bunlardan birini söyle (örnek: `aynı servisi python ile yaz`), hemen kurayım.")
 
 

@@ -1,0 +1,28 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "4 passed in 45.38s",
+      "seconds": 47.3
+    },
+    {
+      "check": "dörtlü üretim (sohbet komutu)",
+      "ok": true,
+      "detail": "sohbetten tek komutla dört dosya üretildi ve teslim edildi",
+      "seconds": 8.8
+    },
+    {
+      "check": "dört dosya aynı sayıları gösterir",
+      "ok": true,
+      "detail": "5 okumada 45 değer SymPy sonucuyla son haneye kadar aynı; genel toplam 61.982,39 TL",
+      "seconds": 7.4
+    },
+    {
+      "check": "formül hatası yok, görsel kanıt",
+      "ok": true,
+      "detail": "LibreOffice yeniden hesaplamasında hata yok; görsel kanıt: excel.png, sunum.png, pdf.png, web.png",
+      "seconds": 24.9
+    }
+  ]
+}

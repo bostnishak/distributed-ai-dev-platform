@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notlar</title>
+<style>
+:root {
+  --primary-color: #1d4ed8;
+  --text-color: #111827;
+  --bg-color: #ffffff;
+  --border-color: #6b7280;
+  --delete-bg: #ef4444;
+}
+
+body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: var(--bg-color); color: var(--text-color); }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary-color: #60a5fa;
+    --text-color: #f3f4f6;
+    --bg-color: #1f2937;
+    --border-color: #4b5563;
+    --delete-bg: #ef4444;
+  }
+}
+
+body.dark-mode { background: var(--bg-color); color: var(--text-color); }
+main { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem; }
+
+#count-display { font-size: 0.9em; color: #4b5563; text-align: center; margin-bottom: 0.5rem; }
+button { background: var(--primary-color); color: #ffffff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-family: inherit; }
+input { padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit; width: 100%; box-sizing: border-box; margin-bottom: 0.5rem; }
+
+#search-input { margin-top: -0.5rem; margin-bottom: 0.2rem; background: #f3f4f6; border-color: transparent; font-size: 0.9em; padding-left: 10px;}
+.search-label { display:block; margin-bottom:4px; font-weight:bold; }
+
+li { display: flex; align-items: center; gap: 1em; margin: 6px 0; padding-left: 1em; list-style-type: disc; }
+.delete-btn { background-color: var(--delete-bg); color: white; border: none; padding: 4px 8px; font-size: 0.8rem; cursor: pointer; border-radius: 4px; margin-left: auto;}
+
+li.done span { text-decoration: line-through; color: #9ca3af; }
+
+@media (max-width: 600px) {
+  main { max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Notlar</h1>
+<div id="count-display">Toplam Not Sayısı: <span id="count-val">0</span></div>
+
+<form id="form">
+  <label for="note" class="search-label">Not</label>
+  <input id="note" autocomplete="off">
+  <button type="submit">Ekle</button>
+<button id="clear-all" style="background-color: var(--delete-bg); color: white; border: none; padding: 8px 14px; cursor: pointer; font-family: inherit; border-radius: 6px;">Tümünü sil</button>
+</form>
+
+<div style="display:flex; gap:0.5rem;">
+  <span class="search-label">Ara:</span>
+  <input id="search-input" placeholder="Notlarda ara...">
+</div>
+
+<ul id="list"></ul>
+</main>
+<script>
+let notes = JSON.parse(localStorage.getItem('notes')) || [];
+const list = document.getElementById('list');
+const countDisplay = document.getElementById('count-val');
+const noteInput = document.getElementById('note');
+const searchInput = document.getElementById('search-input');
+
+function render() {
+  // Listeyi temizle ve yeniden oluştur
+  const filteredNotes = notes.filter(note => 
+    note.toLowerCase().includes(searchInput.value.trim().toLowerCase())
+  );
+
+  list.replaceChildren(...filteredNotes.map(text => {
+    const item = document.createElement('li');
+    
+    const span = document.createElement('span');
+    span.textContent = text;
+    item.appendChild(span);
+    
+    const delBtn = document.createElement('button');
+    delBtn.className = 'delete-btn';
+    delBtn.type = 'button'; 
+    delBtn.textContent = 'Sil';
+    
+    delBtn.addEventListener('click', () => {
+      notes.splice(notes.indexOf(text), 1);
+      render();
+    });
+
+    item.appendChild(delBtn);
+    return item;
+  }));
+  
+  // Silme işlemi sonrası localStorage'u güncelle
+  if (notes.length === 0) {
+    localStorage.setItem('notes', JSON.stringify([]));
+  } else {
+    localStorage.setItem('notes', JSON.stringify(notes));
+  }
+  
+  // Sayacı güncelle
+  countDisplay.textContent = notes.length.toString();
+}
+
+const clearAllBtn = document.getElementById('clear-all');
+if (clearAllBtn) {
+  clearAllBtn.addEventListener('click', () => {
+    notes = [];
+    localStorage.removeItem('notes');
+    render();
+  });
+}
+
+document.getElementById('form').addEventListener('submit', event => {
+  event.preventDefault();
+  const field = document.getElementById('note');
+  const value = field.value.trim();
+  if (!value) {
+    alert("Lütfen bir not giriniz.");
+    return;
+  }
+  
+  // Veriyi diziye ekle ve localStorage'a kaydet
+  notes.push(value);
+  localStorage.setItem('notes', JSON.stringify(notes));
+  
+  // Formu temizle ve render'ı çağır
+  field.value = '';
+  render();
+});
+
+// Arama kutusu değiştiğinde filtreleme yap (render fonksiyonu zaten filtrelemeyi hallediyor)
+searchInput.addEventListener('input', () => {
+  render();
+});
+
+// Sayfa yüklendiğinde ilk render'u yap
+render();
+</script>
+</body>
+</html>

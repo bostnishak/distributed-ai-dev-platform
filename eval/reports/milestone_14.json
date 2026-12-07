@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "6 passed in 6.87s",
+      "seconds": 8.2
+    },
+    {
+      "check": "yarıda kapanan üretim devam eder, arayüz donmaz",
+      "ok": true,
+      "detail": "1/4 dosyada sunucu öldürüldü; yeniden açılınca listelendi ve `devam et` ile tamamlandı; üretim sürerken 24 gösterge isteğinin en yavaşı 1644 ms",
+      "seconds": 118.7
+    },
+    {
+      "check": "cam kutu gerçek tarayıcıda",
+      "ok": true,
+      "detail": "şerit: VRAM 7 / 8 GB | GPU 62 °C | Model: sorun-qwen3.5-9b:latest; 3 işaret, 5 ekran görüntüsü; Geri alındı: kanıt değişikliği (97 ms); sekme durumu saklandı",
+      "seconds": 39.5
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+ "zorla kapatma ve toparlanma": {
+  "ok": true,
+  "detail": "sahibi zorla kapatılan alt süreç (pid 21904) de kapandı; sunucu zorla kapatılıp temiz yeniden açıldı, veritabanı sağlam, açılış yedeği alındı"
+ },
+ "yetim süreç temizliği": {
+  "ok": true,
+  "detail": "iş nesnesi dışında kalan yetim süreç açılışta kapatıldı"
+ },
+ "eşzamanlı SQLite yükü": {
+  "ok": true,
+  "detail": "8 süreç eşzamanlı 1200 satır yazdı, hata yok, 19 canlı yedek sağlam (8.9 sn)"
+ },
+ "kilitli uzun Türkçe yol": {
+  "ok": true,
+  "detail": "352 karakterlik Türkçe yol; gerçek Windows kilidi 1.3 sn beklenip yazıldı"
+ },
+ "ekran kartı bekçisi": {
+  "ok": true,
+  "detail": "Ekran kartı: 65 °C, 5.0 / 8.0 GB (nvml). Arka plan işleri serbest."
+ }
+}

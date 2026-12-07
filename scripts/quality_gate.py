@@ -34,7 +34,7 @@ LEGACY_LONG_FUNCTIONS: frozenset[str] = frozenset({
 def check_function_lengths(master_dir: Path, *, max_lines: int = 150) -> dict[str, Any]:
     new_violations: list[dict[str, Any]] = []
     legacy_present: list[dict[str, Any]] = []
-    ignored = {".venv", "venv", "tests", "__pycache__", "node_modules"}
+    ignored = {".venv", "venv", "tests", "__pycache__", "node_modules", ".deps", "workspaces"}  # generated apps are not the platform
     for pyf in sorted(master_dir.rglob("*.py")):
         if any(part in ignored for part in pyf.parts):
             continue

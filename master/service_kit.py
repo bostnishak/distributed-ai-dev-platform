@@ -52,9 +52,18 @@ def supports_auth(language: str) -> bool:
     return language in _AUTH
 
 
+_PROJECT_FILES = {"fsharp": {"app.fsproj": "svc_fsproj.txt"}, "vbnet": {"app.vbproj": "svc_vbproj.txt"}}
+
+
+def has_skeleton(language: str) -> bool:
+    return language in _CRUD
+
+
 def build_files(language: str) -> dict[str, str]:
     """Only the build configuration of a language: which libraries the closed environment offers."""
-    return {name: source for name, source in {**_COMMON[language], **_CRUD[language]}.items() if name in ("Cargo.toml", "app.csproj")}
+    if language in _PROJECT_FILES:
+        return _PROJECT_FILES[language]
+    return {name: source for name, source in {**_COMMON.get(language, {}), **_CRUD.get(language, {})}.items() if name in ("Cargo.toml", "app.csproj")}
 
 
 def install(ws_dir: Path, language: str, kind: str, *, sign_in: bool = False) -> list[str]:

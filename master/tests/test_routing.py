@@ -93,8 +93,8 @@ def test_shops_diagrams_and_questions_go_where_they_belong():
     assert not cad.is_project_build_request("oyun yapmak zor mu", None)
 
 
-@pytest.mark.parametrize(("said", "name"), [("c ile servis yaz", "C"), ("c++ ile servis yaz", "C++"), ("php ile rest api yaz", "PHP"), ("ruby ile servis yaz", "Ruby"),
-                                            ("typescript ile api yaz", "TypeScript"), ("kotlin ile servis yaz", "Kotlin"), ("python ile servis yaz", ""), ("dart oyunu skor tutan uygulama yap", "")])
+@pytest.mark.parametrize(("said", "name"), [("cobol ile servis yaz", "COBOL"), ("haskell ile api yaz", "Haskell"), ("swift ile servis yaz", "Swift"), ("fortran ile servis yaz", "Fortran"),
+                                            ("kotlin ile servis yaz", ""), ("php ile rest api yaz", ""), ("python ile servis yaz", ""), ("dart oyunu skor tutan uygulama yap", "")])
 def test_a_language_we_cannot_write_is_named(said, name):
     assert service_run.unsupported_language(said) == name
 

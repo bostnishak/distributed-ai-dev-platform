@@ -1,0 +1,204 @@
+"""The put-together project started for real: its FastAPI backend in the closed Docker box and its pages in front of it.
+
+The platform's run gate serves the pages at "/" and "/ui/..." and passes every other request to the backend, so a page
+that calls /books reaches the agents' API. The packages the code imports (well-known ones and those the requirements name)
+are installed in a separate box with network access; the app itself runs without it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import shutil
+from pathlib import Path, PurePosixPath
+
+from prompt_loader import load_prompt
+
+_DRIVERS = {"postgres": ("psycopg[binary]",), "mysql": ("pymysql",)}  # the database server the requirements ask for, reached by its driver
+_ALLOWED = {"fastapi", "uvicorn", "pydantic", "sqlalchemy", "python-multipart", "jinja2", "aiosqlite", "passlib", "bcrypt", "python-jose", "email-validator"}
+_LOCAL_API_RE = re.compile(r"https?://(?:localhost|127\.0\.0\.1)(?::\d+)?")
+_SERVER = '''"""Starts the agents' FastAPI backend; written by the platform."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(HERE, ".deps"), HERE]
+import uvicorn  # noqa: E402
+
+uvicorn.run("backend.main:app", host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))
+'''
+
+
+def has_backend(files: dict[str, str]) -> bool:
+    return "FastAPI(" in files.get("backend/main.py", "")
+
+
+def ui_files(files: dict[str, str], name: str) -> dict[str, str]:
+    """The pages under the names the gate serves them; with more than one page, "/" lists them all."""
+    import project_web
+
+    pages = {p: t for p, t in files.items() if p.endswith((".html", ".css", ".js")) and p != "index.html" and not p.startswith("ui/")}
+    out = {PurePosixPath(p).name: _LOCAL_API_RE.sub("", t) for p, t in pages.items() if not p.endswith(".html")}
+    html = [p for p in pages if p.endswith(".html")]
+    if len(html) == 1:
+        return {**out, "index.html": _LOCAL_API_RE.sub("", pages[html[0]])}
+    for path in html:
+        base = PurePosixPath(path)
+        out[f"{base.parent.name}-{base.name}" if base.name == "index.html" else base.name] = _LOCAL_API_RE.sub("", pages[path])
+    return {**out, "index.html": project_web._index([f"/ui/{n}" for n in sorted(out) if n.endswith(".html")], name)}
+
+
+_CONNECT = re.compile(r"sqlite3\.connect\(((?:[^()\n]|\([^()\n]*\))*)\)")
+
+
+_ROUTE = re.compile(r"^(@\w+\.(?:get|post|put|patch|delete)\(.*\)\n(?:@.*\n)*)async (def \w+\(.*?\):\n)((?:(?:[ \t]+.*)?\n)*)", re.MULTILINE)
+
+
+_SQL_TEXT = re.compile(r"""(?P<q>'''|\"\"\"|'|")(?P<sql>\s*(?:SELECT|INSERT|UPDATE|DELETE|WITH)\b(?:(?!(?P=q)).)*?)(?P=q)""", re.IGNORECASE | re.DOTALL)
+_TO_SERVER = re.compile(r"""\.replace\(\s*['"]\?['"]\s*,\s*['"]%s['"]\s*\)""")
+
+
+_INVERTED = re.compile(r"""(if\b[^\n]*sqlite[^\n]*:[ \t]*\n(?:[ \t]*(?:#[^\n]*)?\n)*[ \t]*(\w+)\s*=\s*\2\.replace\(\s*)(['"])\?\3(\s*,\s*)(['"])%s\5""", re.IGNORECASE)
+
+
+def inverted(source: Path) -> bool:
+    """A helper that turns ? into %s inside its SQLite branch does the opposite of what SQLite needs; there %s becomes ?.
+    Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = _INVERTED.sub(lambda m: f"{m[1]}{m[3]}%s{m[3]}{m[4]}{m[5]}?{m[5]}", text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+def placeholders(source: Path) -> bool:
+    """The code writes its queries for SQLite (?) and a helper turns ? into %s for a database server; a query written with
+    %s breaks on SQLite. Where such a helper exists, every %s in an SQL text becomes ?. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    if not _TO_SERVER.search(text):
+        return False
+    fixed = _SQL_TEXT.sub(lambda m: m[0].replace("%s", "?"), text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+_FETCHED = load_prompt("fetched_cursor.py.txt")
+
+
+def buffered(source: Path) -> bool:
+    """A helper that runs a query, closes the connection in `finally` and returns the cursor hands back a cursor that can no
+    longer be read ('Cannot operate on a closed database' as soon as there are rows). It returns the rows read before the
+    close instead, with the same fetchall/fetchone/lastrowid. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = text
+    for match in re.finditer(r"^def \w+\(.*?\):\n((?:(?:[ \t]+.*)?\n)*)", text, re.MULTILINE):
+        body = match[1]
+        if re.search(r"^[ \t]+finally:\n(?:[ \t]*#.*\n)*[ \t]+\w+\.close\(\)", body, re.MULTILINE) and re.search(r"^[ \t]+return (\w*cur\w*)(?:,[^\n]*)?$", body, re.MULTILINE):
+            mended = re.sub(r"^([ \t]+)return (\w*cur\w*)((?:,[^\n]*)?)$", r"\1return _Fetched(\2)\3", body, flags=re.MULTILINE)
+            fixed = fixed.replace(body, mended, 1)
+    if fixed == text:
+        return False
+    first = re.search(r"^(?:def|class|@)", fixed, re.MULTILINE)
+    at = first.start() if first else len(fixed)
+    fixed = fixed[:at] + _FETCHED.lstrip("\n") + "\n" + fixed[at:]
+    source.write_text(fixed, encoding="utf-8", newline="\n")
+    return True
+
+
+_PERCENT = load_prompt("percent_cursor.py.txt")
+
+
+def percent_marks(source: Path) -> bool:
+    """A query written with %s marks (for a database server) in code that connects to SQLite fails with 500; the SQLite
+    connection takes %s as a mark like ?. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    if "_PercentConnection" in text or "%s" not in text or not _CONNECT.search(text):
+        return False
+    fixed = _CONNECT.sub(lambda m: m[0] if "factory" in m[1] else f"sqlite3.connect({m[1]}, factory=_PercentConnection)", text)
+    first = re.search(r"^(?:def|class|@)", fixed, re.MULTILINE)
+    at = first.start() if first else len(fixed)
+    fixed = fixed[:at] + _PERCENT + fixed[at:]
+    source.write_text(fixed, encoding="utf-8", newline="\n")
+    return True
+
+
+def unblocked(source: Path) -> bool:
+    """A route written as `async def` that never awaits (it calls the model or the database the blocking way) stops the
+    whole app while it runs; as a plain `def` FastAPI runs it in a thread. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = _ROUTE.sub(lambda m: m[0] if re.search(r"\bawait\b|\basync (with|for)\b", m[3]) else m[1] + m[2] + m[3], text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+def thread_safe(source: Path) -> bool:
+    """A SQLite connection opened in one thread and used by FastAPI in another fails at random, and one closed without commit()
+    loses what it wrote; every connect() allows threads and commits each statement by itself (isolation_level=None). The fix
+    needs no model: the arguments are added where they are missing. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+
+    def safe(m: re.Match[str]) -> str:
+        extra = [arg for arg in ("check_same_thread=False", "isolation_level=None") if arg.split("=")[0] not in m[1]]
+        return f"sqlite3.connect({', '.join([m[1], *extra])})" if extra else m[0]
+
+    fixed = _CONNECT.sub(safe, text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+def _ui(ws_dir: Path, files: dict[str, str], name: str) -> None:
+    ui = ws_dir / "ui"
+    shutil.rmtree(ui, ignore_errors=True)
+    ui.mkdir()
+    for file, text in ui_files(files, name).items():
+        (ui / file).write_text(text, encoding="utf-8", newline="\n")
+
+
+def _packages(ws_dir: Path, document: str = "") -> list[str]:
+    import workspace_requirements
+
+    named = {p for p in workspace_requirements._third_party_imports(ws_dir) if re.search(rf"\b{re.escape(p)}\b", document, re.IGNORECASE)}
+    return sorted({*_ALLOWED, *workspace_requirements.declared_packages(ws_dir), *(workspace_requirements._PIP_NAMES.get(p, p) for p in named)} - {"pytest"})
+
+
+def _install(ws_dir: Path, packages: list[str]) -> None:
+    """The packages into .deps; again whenever the list changed (a repair that imports a new library)."""
+    import workspace_docker
+
+    deps, wanted = ws_dir / ".deps", "\n".join(packages)
+    if (deps / ".ok").is_file() and (deps / ".ok").read_text(encoding="utf-8") != wanted:
+        shutil.rmtree(deps, ignore_errors=True)
+    workspace_docker._pip_install(deps, packages)
+    if (deps / ".ok").is_file():
+        (deps / ".ok").write_text(wanted, encoding="utf-8")
+
+
+async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool = False) -> dict[str, str]:
+    """{"url"} of the running app; OSError or ValueError says why it could not be started."""
+    import project_run
+    import workspace_builder as wb
+    if not keep_ui:
+        _ui(ws_dir, files, name)
+    (ws_dir / "backend" / "__init__.py").write_text("", encoding="utf-8")
+    for source in (ws_dir / "backend").glob("*.py"):
+        thread_safe(source)
+        unblocked(source)
+        inverted(source)
+        placeholders(source)
+        buffered(source)
+        percent_marks(source)
+    (ws_dir / "server.py").write_text(_SERVER, encoding="utf-8", newline="\n")
+    meta = {**wb.load_workspace_meta(ws_dir), "web_database": True, "entry_point": "server.py"}
+    code = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in (ws_dir / "backend").glob("*.py"))
+    imported = [kind for kind, module in (("postgres", "psycopg"), ("mysql", "pymysql")) if re.search(rf"^\s*(import|from)\s+{module}\b", code, re.MULTILINE)]
+    drivers = [name for kind in {str(meta.get("database") or ""), *imported} for name in _DRIVERS.get(kind, ())]  # asked for or imported by the code
+    packages = sorted({*_packages(ws_dir, str(meta.get("document") or "")), *drivers})
+    await asyncio.to_thread(_install, ws_dir, packages)
+    if not (ws_dir / ".deps" / ".ok").is_file():
+        raise OSError(f"Arka ucun paketleri kurulamadı: {', '.join(packages)}. Adı yanlış ya da PyPI'da olmayan bir paket import ediliyor olabilir.")
+    (ws_dir / "requirements.txt").write_text("\n".join(packages) + "\n", encoding="utf-8")
+    wb.save_workspace_meta(ws_dir, meta)
+    return await asyncio.to_thread(project_run.start, ws_dir, meta)

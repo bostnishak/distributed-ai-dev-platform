@@ -119,7 +119,7 @@ v3	8	Tüm projede sembol yeniden adlandırma	C	refactor.py (Python), sohbetten
 v3	9.1	Olay kaydı ve zaman yolculuğu	C	canlı deneme: scripts/live_items.py
 v3	9.2	LSP ve DAP veri yolu	C	lsp_client + debug_probe (debugpy, kum havuzunda canlı); ortak bir veri yolu soyutlaması yalnız mesaj çerçevesi
 v3	10	Önizlemede tıklayıp düzenleme	C	öğe seçici; gerçek Chromium'da denendi
-v3	10	DAG savaş odası ve zaman kaydırıcı	C	war_room.js: canlı graf, süre ve yaklaşık tok/sn, zaman çubuğu, sürümden dallanma
+v3	10	DAG savaş odası ve zaman kaydırıcı	K	Arayüzden kaldırıldı (kullanıcı isteği); arka uç uç noktaları duruyor
 v3	10	Turnuva modu	C	arena.py: aynı istek iki modelle, süre-denetim-renk tablosu ve önizlemeler; canlı
 v3	10	Köken ve bellek çekmeceleri	C	IDE: Kanıt ve Bellek çekmeceleri
 v3	10	Elle yapılan düzenlemeyi koruma	C	merge3 + geri al; elle düzenlemeden tercih öğrenmiyor

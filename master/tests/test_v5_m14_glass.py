@@ -8,7 +8,6 @@ import time
 import pytest
 from fastapi import HTTPException
 
-import checkpoint
 import config
 import filmstrip
 import glass_box
@@ -55,14 +54,6 @@ def test_proof_drawer_shows_marks_preview_and_screenshots(project):
             glass_box.film("notlar-1", name)
     with pytest.raises(HTTPException):
         glass_box.proof("../..")
-
-
-def test_unfinished_builds_are_listed(project):
-    assert glass_box.unfinished() == {"unfinished": []}
-    checkpoint.save(project, "not uygulaması yap", "m", [{"path": "index.html"}, {"path": "js/app.js"}])
-    checkpoint.done(project, "index.html")
-    found = glass_box.unfinished()["unfinished"]
-    assert found == [{"id": "notlar-1", "name": "Notlar", "done": 1, "total": 2, "request": "not uygulaması yap"}]
 
 
 def test_hardware_ribbon_reports_real_machine_values():

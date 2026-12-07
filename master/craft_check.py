@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import re
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -132,13 +133,59 @@ def _dead_buttons(page: Any, url: str) -> list[str]:
     return [f"tıklanınca hiçbir şey yapmayan düğmeler: {', '.join(dead[:6])}"] if dead else []
 
 
+_FILL = {"number": "3", "date": "2026-12-16", "time": "10:30", "email": "deneme@ornek.com", "tel": "05551234567", "password": "Sifre12345", "url": "https://ornek.com"}
+_SKIP = ("checkbox", "radio", "submit", "button", "hidden", "file", "reset")
+
+
+def _filled(form: Any) -> bool:
+    """Every box of the form given a value a person would type; False when the form still cannot be sent (an empty list to pick from)."""
+    for box in form.locator("input:visible, textarea:visible, select:visible").all():
+        kind = (box.get_attribute("type") or box.evaluate("e => e.tagName")).lower()
+        if kind == "select":
+            if box.locator("option").count() > 1:
+                box.select_option(index=1)
+        elif kind not in _SKIP:
+            box.fill(_FILL.get(kind, f"Deneme {secrets.token_hex(3)}"))
+    return bool(form.evaluate("f => f.checkValidity()"))
+
+
+def _sent(page: Any, form: Any) -> str:
+    """"" when the filled form reaches the API and is accepted, else what happened."""
+    calls: list[Any] = []
+    page.on("response", lambda r: calls.append(r) if "/api/" in r.url and r.request.method in ("POST", "PUT", "PATCH") else None)
+    before = page.url
+    button = form.locator("button[type=submit]:visible, input[type=submit]:visible, button:not([type]):visible")
+    button.first.click() if button.count() else form.evaluate("f => f.requestSubmit()")
+    page.wait_for_timeout(1500)
+    if calls:
+        bad = next((r for r in calls if r.status >= 400), None)
+        return f"form gönderildi ama API {bad.status} döndü: {bad.text()[:160]}" if bad else ""
+    if page.url != before:
+        return "form gönderilince sayfa yeniden yüklendi, veri API'ye gitmedi (submit dinleyicisi kaybolmuş: formu içeren öğeye innerHTML yazılmamalı, liste ayrı bir öğeye çizilmeli)"
+    return "form gönderilince API'ye hiç istek gitmedi"
+
+
+def _forms(page: Any, url: str) -> list[str]:
+    """Each form that adds or changes a record is filled and sent like a person would."""
+    found: list[str] = []
+    for index in range(min(page.locator("form").count(), 3)):
+        page.goto(url, timeout=20000)
+        page.wait_for_timeout(800)
+        form = page.locator("form").nth(index)
+        if form.locator("input:visible, textarea:visible, select:visible").count() < 2 or not _filled(form):
+            continue
+        if said := _sent(page, form):
+            found.append(said)
+    return found
+
+
 def _by_kind(page: Any, url: str, kind: str, keep: Path | None) -> list[str]:
     if kind == "calculator":
         return _calculator(page)
     if kind in ("game", "scene", "board"):
         return _after_use(page, kind != "board", keep)
     if kind == "app":
-        return _dead_buttons(page, url)
+        return _forms(page, url) + _dead_buttons(page, url)
     if kind == "animation":
         first = _picture(page)
         page.wait_for_timeout(900)
@@ -163,9 +210,10 @@ def problems(url: str, kind: str, keep: Path | None = None) -> list[str] | None:
             browser = driver.chromium.launch(args=list(_GL))
             page = browser.new_page(viewport=_VIEW)
             page.on("pageerror", lambda error: thrown.append(error))
+            page.on("dialog", lambda dialog: dialog.accept())
             _watch_syntax(page, syntax)
             page.on("console", lambda m: said.append(f"konsol hatası: {m.text[:200]}") if m.type == "error" and "favicon" not in m.text else None)
-            page.on("requestfailed", lambda r: said.append(f"yüklenemeyen dosya: {r.url[-80:]}"))
+            page.on("requestfailed", lambda r: said.append(f"yüklenemeyen dosya: {r.url[-80:]}") if "ABORTED" not in (r.failure or "") else None)
             response = page.goto(url, timeout=20000)
             source = response.text() if response else ""
             page.wait_for_timeout(1000)

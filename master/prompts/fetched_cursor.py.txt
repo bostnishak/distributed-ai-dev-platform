@@ -1,0 +1,18 @@
+class _Fetched:
+    """The rows of a cursor read before its connection closed (added by the platform)."""
+
+    def __init__(self, cursor):
+        self.description = cursor.description
+        self.rows = cursor.fetchall() if cursor.description else []
+        self.lastrowid = cursor.lastrowid
+        self.rowcount = cursor.rowcount
+
+    def fetchall(self):
+        return list(self.rows)
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+    def __iter__(self):
+        return iter(list(self.rows))
+

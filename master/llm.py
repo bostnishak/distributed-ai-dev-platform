@@ -10,8 +10,9 @@ class LLMError(RuntimeError):
     pass
 
 
-async def chat_structured(system: str, user: str, schema: dict, num_ctx: int) -> str:
-    """Ask the master model for a JSON answer that follows ``schema``; returns the raw JSON text."""
+async def chat_structured(system: str, user: str, schema: dict, num_ctx: int, model: str | None = None) -> str:
+    """Ask the master model (or the team member ``model``) for a JSON answer that follows ``schema``; returns the raw JSON text."""
+    model = model or config.MASTER_MODEL
     messages = [
         {"role": "system", "content": system},
         {"role": "user", "content": user},
@@ -19,7 +20,7 @@ async def chat_structured(system: str, user: str, schema: dict, num_ctx: int) ->
     try:
         res = await gateway.default_client.chat(
             messages,
-            model=config.MASTER_MODEL,
+            model=model,
             profile="extract",
             format_schema=schema,
             num_predict=config.NUM_PREDICT,
@@ -29,7 +30,7 @@ async def chat_structured(system: str, user: str, schema: dict, num_ctx: int) ->
             max_retries=0,
         )
     except Exception as exc:
-        raise LLMError(f"Master modeline ({config.MASTER_MODEL}) ulaşılamadı: {exc!r}") from exc
+        raise LLMError(f"Modele ({model}) ulaşılamadı: {exc!r}") from exc
     return res.content
 
 

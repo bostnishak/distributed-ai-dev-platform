@@ -27,6 +27,7 @@ import domains
 import education
 import education_and_domains
 import eval_studio
+import exam_api
 import factory
 import games
 import gateway
@@ -36,6 +37,7 @@ import hallucination
 import host_gate
 import ide
 import llm
+import local_standin
 import log_sanitizer
 import marketplace
 import mcp_connector
@@ -56,9 +58,9 @@ import perf_api
 import preview_server
 import privacy
 import productivity_api
+import project_web
 import projects_api
 import rag
-import run_api
 import scheduler
 import security_extensions
 import security_middleware
@@ -107,7 +109,7 @@ async def lifespan(_app: FastAPI):
     hallucination.init_hallucination_db()
     ml_ops.init_ml_db()
     distributed.init_distributed_db()
-    projects_api.recover_interrupted()
+    projects_api.resume_interrupted()
     tasks_api.start_lease_expiry()
     scheduler.start_dag_scheduler()
     preview_server.start_preview_server_background()
@@ -116,9 +118,12 @@ async def lifespan(_app: FastAPI):
     sleep_task = asyncio.create_task(os_kernel.watch_sleep())
     cron_task = asyncio.create_task(cronjobs.loop(productivity_api.assistant_runner))
     inbox_task = asyncio.create_task(triggers.loop())
+    standin_task = asyncio.create_task(local_standin.loop()) if local_standin.enabled() else None
     yield
     cron_task.cancel()
     inbox_task.cancel()
+    if standin_task:
+        standin_task.cancel()
     sleep_task.cancel()
     os_kernel.shutdown()
     ops.shutdown()
@@ -139,12 +144,13 @@ app.include_router(projects_api.router)
 app.include_router(assistant.router)
 app.include_router(chat_meta_api.router)
 app.include_router(tasks_api.router)
+app.include_router(exam_api.router)
 app.include_router(output_api.router)
+app.include_router(project_web.router)
 app.include_router(perf_api.router)
 app.include_router(cnc_api.router)
 app.include_router(studio_api.router)
 app.include_router(workspace_inspect.router)
-app.include_router(run_api.router)
 app.include_router(glass_box.router)
 app.include_router(user_api.router)
 app.include_router(memory_api.router)

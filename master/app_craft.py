@@ -30,7 +30,7 @@ _APP_RE = re.compile(r"kronometre|geri sayım|zamanlayıcı|saat uygulaması|bir
 # these have their own builders, or are not a page at all
 _OTHER_RE = re.compile(r"\bapi\b|servis|backend|arka uç|veritabanı|python|pygame|\bjava\b|c#|unity|terminal|komut satır|ekranlar\s*:|sayfalar\s*:|\.exe\b|\bstl\b|\bcad\b|dxf|3d yazıcı|android|\bapk\b|e-?ticaret|sepet|ödeme", re.IGNORECASE)
 _NOT_PRODUCT_RE = re.compile(r"kulüb|kulübü|turnuva|\bblog\b|antrenman|ders programı|takip\s+(?:sitesi|uygulaması)", re.IGNORECASE)
-_MODELS = ("qwen3.6:35b-a3b-coding", "qwen3.5:9b", "qwen2.5-coder:14b", "qwen2.5-coder:7b")
+_MODELS = ("qwen3.5:9b", "qwen2.5-coder:7b")  # only models that fit an 8 GB graphics card whole; larger ones stall the machine
 REPAIRS = 3
 _OUTPUT_TOKENS = 16000
 _CONTEXT = 32768
@@ -85,8 +85,9 @@ async def ask(model: str, system: str, user: str, picture: Path | None = None) -
     import gateway
 
     asked: dict[str, Any] = {"role": "user", "content": user}
-    if picture and picture.is_file():
-        asked["images"] = [base64.b64encode(picture.read_bytes()).decode("ascii")]
+    image = await asyncio.to_thread(lambda: picture.read_bytes() if picture and picture.is_file() else None)
+    if image:
+        asked["images"] = [base64.b64encode(image).decode("ascii")]
     result = await gateway.default_client.chat([{"role": "system", "content": system}, asked], model=model, profile="code",
                                                num_predict=_OUTPUT_TOKENS, num_ctx=_CONTEXT, timeout_s=1800.0, feature="app_craft", max_retries=0)
     return result.content

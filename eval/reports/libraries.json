@@ -1,0 +1,418 @@
+[
+ {
+  "import": "yaml",
+  "package": "PyYAML",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 5
+ },
+ {
+  "import": "fastapi",
+  "package": "fastapi",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 27
+ },
+ {
+  "import": "flask",
+  "package": "Flask",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 17
+ },
+ {
+  "import": "django",
+  "package": "django",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 222
+ },
+ {
+  "import": "sqlalchemy",
+  "package": "SQLAlchemy",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 20
+ },
+ {
+  "import": "pydantic",
+  "package": "pydantic",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 13
+ },
+ {
+  "import": "uvicorn",
+  "package": "uvicorn",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 8
+ },
+ {
+  "import": "requests",
+  "package": "requests",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 12
+ },
+ {
+  "import": "httpx",
+  "package": "httpx",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 15
+ },
+ {
+  "import": "aiohttp",
+  "package": "aiohttp",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 18
+ },
+ {
+  "import": "numpy",
+  "package": "numpy",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 54
+ },
+ {
+  "import": "pandas",
+  "package": "pandas",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 180
+ },
+ {
+  "import": "scipy",
+  "package": "scipy",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 140
+ },
+ {
+  "import": "sklearn",
+  "package": "scikit-learn",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 216
+ },
+ {
+  "import": "matplotlib",
+  "package": "matplotlib",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 138
+ },
+ {
+  "import": "seaborn",
+  "package": "seaborn",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 247
+ },
+ {
+  "import": "plotly",
+  "package": "plotly",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 143
+ },
+ {
+  "import": "PIL",
+  "package": "Pillow",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 11
+ },
+ {
+  "import": "cv2",
+  "package": "opencv-python-headless",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 66
+ },
+ {
+  "import": "openpyxl",
+  "package": "openpyxl",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 19
+ },
+ {
+  "import": "xlsxwriter",
+  "package": "xlsxwriter",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 7
+ },
+ {
+  "import": "docx",
+  "package": "python-docx",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 19
+ },
+ {
+  "import": "reportlab",
+  "package": "reportlab",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 23
+ },
+ {
+  "import": "fitz",
+  "package": "PyMuPDF",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 147
+ },
+ {
+  "import": "pypdf",
+  "package": "pypdf",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 8
+ },
+ {
+  "import": "bs4",
+  "package": "beautifulsoup4",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 5
+ },
+ {
+  "import": "lxml",
+  "package": "lxml",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 10
+ },
+ {
+  "import": "jinja2",
+  "package": "jinja2",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 6
+ },
+ {
+  "import": "markdown",
+  "package": "markdown",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 5
+ },
+ {
+  "import": "dateutil",
+  "package": "python-dateutil",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 24
+ },
+ {
+  "import": "pytz",
+  "package": "pytz",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 26
+ },
+ {
+  "import": "arrow",
+  "package": "arrow",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 20
+ },
+ {
+  "import": "bcrypt",
+  "package": "bcrypt",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 4
+ },
+ {
+  "import": "jwt",
+  "package": "PyJWT",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 4
+ },
+ {
+  "import": "cryptography",
+  "package": "cryptography",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 15
+ },
+ {
+  "import": "passlib",
+  "package": "passlib",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 8
+ },
+ {
+  "import": "dotenv",
+  "package": "python-dotenv",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 4
+ },
+ {
+  "import": "click",
+  "package": "click",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 5
+ },
+ {
+  "import": "rich",
+  "package": "rich",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 27
+ },
+ {
+  "import": "tqdm",
+  "package": "tqdm",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 5
+ },
+ {
+  "import": "loguru",
+  "package": "loguru",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 4
+ },
+ {
+  "import": "redis",
+  "package": "redis",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 11
+ },
+ {
+  "import": "pymongo",
+  "package": "pymongo",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 20
+ },
+ {
+  "import": "psycopg2",
+  "package": "psycopg2-binary",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 5
+ },
+ {
+  "import": "pymysql",
+  "package": "pymysql",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 4
+ },
+ {
+  "import": "networkx",
+  "package": "networkx",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 43
+ },
+ {
+  "import": "sympy",
+  "package": "sympy",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 116
+ },
+ {
+  "import": "nltk",
+  "package": "nltk",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 36
+ },
+ {
+  "import": "qrcode",
+  "package": "qrcode[pil]",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 12
+ },
+ {
+  "import": "marshmallow",
+  "package": "marshmallow",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 4
+ },
+ {
+  "import": "apscheduler",
+  "package": "apscheduler",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 7
+ },
+ {
+  "import": "websockets",
+  "package": "websockets",
+  "installed": true,
+  "ran": true,
+  "error": "",
+  "seconds": 6
+ }
+]

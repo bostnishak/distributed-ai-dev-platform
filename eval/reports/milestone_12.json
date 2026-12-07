@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "6 passed in 7.97s",
+      "seconds": 9.2
+    },
+    {
+      "check": "ZIP boş klasörde kendi betiğiyle açılır",
+      "ok": true,
+      "detail": "run.ps1 45 sn'de sanal ortam kurup başlattı; HTTP 201/200 ve sayfa hatasız (bağımlılık: ['fastapi==0.165.0', 'uvicorn==0.54.0'])",
+      "seconds": 44.9
+    },
+    {
+      "check": "modelin ürettiği uygulama dışa aktarılıp kapta açılır",
+      "ok": true,
+      "detail": "modelin ürettiği kitap-listesi-1128164716-92a7: README koda uyuyor; ZIP boş klasöre açıldı, kendi Dockerfile'ıyla kuruldu ve yanıt verdi",
+      "seconds": 156.5
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "seed": 7,
+  "reached": 4,
+  "results": [
+    {
+      "level": 1,
+      "name": "l1_recall",
+      "ok": true,
+      "seconds": 23.8,
+      "note": ""
+    },
+    {
+      "level": 2,
+      "name": "l2_arithmetic",
+      "ok": true,
+      "seconds": 26.5,
+      "note": ""
+    },
+    {
+      "level": 3,
+      "name": "l3_function",
+      "ok": true,
+      "seconds": 28.9,
+      "note": ""
+    },
+    {
+      "level": 4,
+      "name": "l4_page",
+      "ok": true,
+      "seconds": 158.7,
+      "note": ""
+    },
+    {
+      "level": 5,
+      "name": "l5_application",
+      "ok": false,
+      "seconds": 301.9,
+      "note": "AssertionError: canlı kanıt geçmedi | gelen: 'canlı sunucu denemesi başarısız: sunucu açılırken durdu: fastapi.exceptions.FastAPIError: Invalid args for response field! Hint: check that list[app.models.Note] is a valid Pydantic field type. If you'"
+    }
+  ]
+}

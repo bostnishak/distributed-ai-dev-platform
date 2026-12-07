@@ -6,10 +6,14 @@ Kurallar:
 - İnternet yok: yalnız dilin standart kitaplığını ve verilen derleme dosyasındaki kitaplıkları kullan. Paket kurma.
 - Davranışı verilen sözleşme ve test belirler; testte beklenen her durum kodu, alan adı ve hata durumuna uy.
 - İstekte iş kuralı varsa (örneğin aynı saate iki randevu verilmesin) onu da uygula.
+- Sözleşmede olmayan şeyi ekleme: /auth uçları yoksa kimlik doğrulama, oturum ya da Authorization denetimi YAZMA (uçlar herkese açıktır); istenmeyen UNIQUE kısıtı koyma. Sunucu başlamadan tabloyu oluştur.
 - Güvenlik: SQL sorgularında yalnız parametre kullan; parola varsa tuzlu ve yavaş bir özetle sakla (düz metin asla); oturum anahtarını güvenli rastgele üret; hata cevabında iç ayrıntı verme; istek gövdesinin boyutunu sınırla.
+- Sayılar: id her yanıtta sayıdır (metin değil). Tam sayı alanı gerçekten tam sayı olmalı ve -9007199254740991..9007199254740991 aralığında; ondalıklı alan sonlu sayı olmalı (NaN/Infinity değil); aksi 400. Metin alanı boş olamaz.
 - Her dosyayı şu biçimde, TAM olarak ver:
 
 ### dosya_adı
 ```
 içerik
 ```
+
+İstek yapay zeka/Ollama kullanmayı istiyorsa: OLLAMA_URL ve OLLAMA_MODEL ortam değişkenleriyle POST {OLLAMA_URL}/api/generate {"model": OLLAMA_MODEL, "prompt": ..., "stream": false} çağır; cevap "response" alanındadır.
