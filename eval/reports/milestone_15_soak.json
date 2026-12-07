@@ -1,0 +1,387 @@
+{
+ "hours": 0.16666666666666666,
+ "model": false,
+ "tasks": {
+  "hesap (GEAR_0)": 18,
+  "durum": 17,
+  "dörtlü rapor": 17,
+  "inbox": 17,
+  "arıza enjeksiyonu": 17
+ },
+ "failures": [],
+ "problems": [],
+ "memory_growth": 0.015,
+ "peak_rss_mb": 467.2,
+ "peak_vram_mb": 7175,
+ "samples": [
+  {
+   "at": 0.1,
+   "rss_mb": 185.6,
+   "handles": 422,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 7094,
+   "disk_mb": 1.09
+  },
+  {
+   "at": 15.1,
+   "rss_mb": 423.3,
+   "handles": 1214,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 7175,
+   "disk_mb": 1.28
+  },
+  {
+   "at": 30.1,
+   "rss_mb": 225.5,
+   "handles": 484,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 5950,
+   "disk_mb": 1.29
+  },
+  {
+   "at": 45.2,
+   "rss_mb": 226.1,
+   "handles": 485,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 6878,
+   "disk_mb": 1.31
+  },
+  {
+   "at": 60.2,
+   "rss_mb": 294.8,
+   "handles": 909,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 6831,
+   "disk_mb": 1.46
+  },
+  {
+   "at": 75.2,
+   "rss_mb": 227.7,
+   "handles": 484,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 821,
+   "disk_mb": 1.48
+  },
+  {
+   "at": 90.3,
+   "rss_mb": 227.7,
+   "handles": 487,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 5708,
+   "disk_mb": 1.49
+  },
+  {
+   "at": 105.3,
+   "rss_mb": 229.0,
+   "handles": 491,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 859,
+   "disk_mb": 1.62
+  },
+  {
+   "at": 120.4,
+   "rss_mb": 229.0,
+   "handles": 487,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 1.63
+  },
+  {
+   "at": 135.4,
+   "rss_mb": 230.1,
+   "handles": 480,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 7094,
+   "disk_mb": 1.77
+  },
+  {
+   "at": 150.4,
+   "rss_mb": 230.0,
+   "handles": 480,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 7094,
+   "disk_mb": 1.79
+  },
+  {
+   "at": 165.5,
+   "rss_mb": 295.3,
+   "handles": 900,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 5756,
+   "disk_mb": 1.93
+  },
+  {
+   "at": 180.5,
+   "rss_mb": 231.2,
+   "handles": 477,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 812,
+   "disk_mb": 1.94
+  },
+  {
+   "at": 195.5,
+   "rss_mb": 231.3,
+   "handles": 477,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 5708,
+   "disk_mb": 1.96
+  },
+  {
+   "at": 210.6,
+   "rss_mb": 231.6,
+   "handles": 485,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 895,
+   "disk_mb": 2.08
+  },
+  {
+   "at": 225.6,
+   "rss_mb": 231.6,
+   "handles": 480,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 860,
+   "disk_mb": 2.1
+  },
+  {
+   "at": 240.6,
+   "rss_mb": 467.2,
+   "handles": 1347,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 7173,
+   "disk_mb": 2.24
+  },
+  {
+   "at": 255.7,
+   "rss_mb": 231.8,
+   "handles": 486,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 7092,
+   "disk_mb": 2.25
+  },
+  {
+   "at": 270.7,
+   "rss_mb": 386.0,
+   "handles": 1102,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 7101,
+   "disk_mb": 2.39
+  },
+  {
+   "at": 285.7,
+   "rss_mb": 232.5,
+   "handles": 487,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 1473,
+   "disk_mb": 2.39
+  },
+  {
+   "at": 300.8,
+   "rss_mb": 232.8,
+   "handles": 482,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 2.42
+  },
+  {
+   "at": 315.8,
+   "rss_mb": 233.3,
+   "handles": 482,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 2.55
+  },
+  {
+   "at": 330.9,
+   "rss_mb": 233.3,
+   "handles": 483,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 2.57
+  },
+  {
+   "at": 345.9,
+   "rss_mb": 233.5,
+   "handles": 484,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 859,
+   "disk_mb": 2.71
+  },
+  {
+   "at": 361.0,
+   "rss_mb": 233.5,
+   "handles": 482,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 2.72
+  },
+  {
+   "at": 376.0,
+   "rss_mb": 446.9,
+   "handles": 1249,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 7173,
+   "disk_mb": 2.86
+  },
+  {
+   "at": 391.0,
+   "rss_mb": 233.6,
+   "handles": 481,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 2.88
+  },
+  {
+   "at": 406.1,
+   "rss_mb": 233.5,
+   "handles": 485,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 942,
+   "disk_mb": 2.89
+  },
+  {
+   "at": 421.1,
+   "rss_mb": 234.0,
+   "handles": 487,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 894,
+   "disk_mb": 3.02
+  },
+  {
+   "at": 436.1,
+   "rss_mb": 234.0,
+   "handles": 484,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 812,
+   "disk_mb": 3.05
+  },
+  {
+   "at": 451.2,
+   "rss_mb": 234.3,
+   "handles": 484,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 812,
+   "disk_mb": 3.18
+  },
+  {
+   "at": 466.2,
+   "rss_mb": 234.3,
+   "handles": 484,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 860,
+   "disk_mb": 3.2
+  },
+  {
+   "at": 481.2,
+   "rss_mb": 234.4,
+   "handles": 486,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 7094,
+   "disk_mb": 3.34
+  },
+  {
+   "at": 496.3,
+   "rss_mb": 234.4,
+   "handles": 487,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 3.35
+  },
+  {
+   "at": 511.3,
+   "rss_mb": 244.2,
+   "handles": 629,
+   "children": 2,
+   "ports": 2,
+   "vram_mb": 7093,
+   "disk_mb": 3.49
+  },
+  {
+   "at": 526.4,
+   "rss_mb": 234.5,
+   "handles": 486,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 6879,
+   "disk_mb": 3.51
+  },
+  {
+   "at": 541.4,
+   "rss_mb": 383.2,
+   "handles": 1108,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 7101,
+   "disk_mb": 3.65
+  },
+  {
+   "at": 556.5,
+   "rss_mb": 234.7,
+   "handles": 486,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 6830,
+   "disk_mb": 3.66
+  },
+  {
+   "at": 571.5,
+   "rss_mb": 258.2,
+   "handles": 726,
+   "children": 3,
+   "ports": 2,
+   "vram_mb": 6830,
+   "disk_mb": 3.8
+  },
+  {
+   "at": 586.5,
+   "rss_mb": 234.9,
+   "handles": 484,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 942,
+   "disk_mb": 3.82
+  },
+  {
+   "at": 600.5,
+   "rss_mb": 235.0,
+   "handles": 483,
+   "children": 1,
+   "ports": 2,
+   "vram_mb": 811,
+   "disk_mb": 3.83
+  }
+ ]
+}

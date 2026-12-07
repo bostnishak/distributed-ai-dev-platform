@@ -1,0 +1,107 @@
+{
+  "results": [
+    {
+      "check": "sıfır maliyet kuralı",
+      "ok": true,
+      "detail": "bulut sağlayıcı kapalı, ücretli anahtar yok, modeller yerel Ollama'da",
+      "seconds": 0.6
+    },
+    {
+      "check": "tüm testler (v1-v5)",
+      "ok": true,
+      "detail": "1334 passed, 2 skipped, 8 warnings in 1363.90s (0:22:43)",
+      "seconds": 1365.9
+    },
+    {
+      "check": "M01 kanıtı",
+      "ok": true,
+      "detail": "GEÇTİ ekran kartı bekçisi: Ekran kartı: 65 °C, 5.0 / 8.0 GB (nvml). Arka plan işleri serbest.",
+      "seconds": 20.7
+    },
+    {
+      "check": "M02 kanıtı",
+      "ok": true,
+      "detail": "GEÇTİ gerçek model onarımı: gerçek model programı düzeltti, testlere dokunmadı: Testler başta başarısızdı; kök neden bulundu ve düzeltildi (calc.py: Döngü `prices[1:]` ile başlangıç elemanını (index 0) atlayarak toplamayı hesapladığı için, `[1, 2, 3]` listesi için sonu).",
+      "seconds": 165.2
+    },
+    {
+      "check": "M03 kanıtı",
+      "ok": true,
+      "detail": "GEÇTİ ikili dosyalar bağımsız okuyucuyla açılır: bağımsız okuyucular: hatalı Excel, boş görsel ve bozuk PDF reddedildi: Sheet!B2: #DIV/0!",
+      "seconds": 202.7
+    },
+    {
+      "check": "M04 kanıtı",
+      "ok": true,
+      "detail": "4/4 geçti",
+      "seconds": 368.1
+    },
+    {
+      "check": "M05 kanıtı",
+      "ok": true,
+      "detail": "4/4 geçti",
+      "seconds": 16.6
+    },
+    {
+      "check": "M06 kanıtı",
+      "ok": true,
+      "detail": "7/7 geçti",
+      "seconds": 386.8
+    },
+    {
+      "check": "M07 kanıtı",
+      "ok": true,
+      "detail": "2/2 geçti",
+      "seconds": 817.3
+    },
+    {
+      "check": "M08 kanıtı",
+      "ok": false,
+      "detail": "4/5 geçti — KALDI modelin ürettiği pano çevrimdışı çalışır (493.3 sn): AssertionError: konsol: [\"Unexpected identifier 'kod'\", 'Chart is not defined'] ağ: []",
+      "seconds": 533.8
+    },
+    {
+      "check": "M09 kanıtı",
+      "ok": true,
+      "detail": "6/6 geçti",
+      "seconds": 94.4
+    },
+    {
+      "check": "M10 kanıtı",
+      "ok": true,
+      "detail": "5/5 geçti",
+      "seconds": 142.2
+    },
+    {
+      "check": "M11 kanıtı",
+      "ok": true,
+      "detail": "4/4 geçti",
+      "seconds": 92.8
+    },
+    {
+      "check": "M12 kanıtı",
+      "ok": true,
+      "detail": "3/3 geçti",
+      "seconds": 212.1
+    },
+    {
+      "check": "M13 kanıtı",
+      "ok": true,
+      "detail": "3/3 geçti",
+      "seconds": 484.6
+    },
+    {
+      "check": "M14 kanıtı",
+      "ok": false,
+      "detail": "2/3 geçti — KALDI cam kutu gerçek tarayıcıda (16.2 sn): AssertionError: ['✔ Statik denetim (sözdizimi, güvenlik, kaçamak): geçti', '? Kod testleri ve mutasyon: yapılamadı', '✘ Canlı çalıştırma ve tarayıcı: kaldı'",
+      "seconds": 275.2
+    },
+    {
+      "check": "M15 kanıtı",
+      "ok": true,
+      "detail": "2/2 geçti",
+      "seconds": 711.0
+    }
+  ],
+  "skipped": []
+}

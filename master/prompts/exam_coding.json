@@ -1,0 +1,42 @@
+[
+ {
+  "id": "slug",
+  "ask": "slug(text) adında bir Python fonksiyonu yaz: Türkçe harfleri ASCII karşılığına çevirsin (ç→c, ğ→g, ı→i, İ→i, ö→o, ş→s, ü→u), küçük harfe çevirsin, harf ve rakam dışındaki her şeyi tek tire yapsın, baştaki ve sondaki tireleri silsin.",
+  "test": "assert slug('Öğrenci Notları') == 'ogrenci-notlari'\nassert slug('  İş   Takip!! 2026 ') == 'is-takip-2026'\nassert slug('ÇAĞRI--merkezi') == 'cagri-merkezi'"
+ },
+ {
+  "id": "validate",
+  "ask": "validate(record, schema) adında bir Python fonksiyonu yaz. schema {'alan': ('int'|'float'|'str', zorunlu_mu)} biçiminde. Hata mesajlarının listesini döndürsün: zorunlu alan yoksa ya da boş metinse 'alan: zorunlu', tür yanlışsa 'alan: tür'. bool değerler int sayılmaz; int değer float alana uyar. Sıra schema sırası olsun.",
+  "test": "s={'ad':('str',True),'stok':('int',True),'fiyat':('float',False)}\nassert validate({'ad':'Kalem','stok':3,'fiyat':2},s)==[]\nassert validate({'ad':'','stok':True},s)==['ad: zorunlu','stok: tür']\nassert validate({'stok':'3','fiyat':'x'},s)==['ad: zorunlu','stok: tür','fiyat: tür']"
+ },
+ {
+  "id": "sqlite_crud",
+  "ask": "Python sqlite3 ile şu fonksiyonları yaz: setup(conn) kitaplar tablosunu kursun (id INTEGER PRIMARY KEY, baslik TEXT NOT NULL, stok INTEGER NOT NULL CHECK(stok>=0)); add(conn, baslik, stok) yeni id'yi döndürsün; all_books(conn) id sırasıyla [{'id','baslik','stok'}] sözlük listesi döndürsün; update_stock(conn, id, stok) kayıt varsa True yoksa False; remove(conn, id) silindiyse True yoksa False. Negatif stok sqlite3.IntegrityError fırlatmalı.",
+  "test": "import sqlite3\nc=sqlite3.connect(':memory:')\nsetup(c)\na=add(c,'Nutuk',5); b=add(c,'Çalıkuşu',2)\nassert all_books(c)==[{'id':a,'baslik':'Nutuk','stok':5},{'id':b,'baslik':'Çalıkuşu','stok':2}]\nassert update_stock(c,b,9) is True and update_stock(c,999,1) is False\nassert remove(c,a) is True and remove(c,a) is False\nassert all_books(c)==[{'id':b,'baslik':'Çalıkuşu','stok':9}]\ntry:\n    add(c,'X',-1)\n    raise SystemExit('negatif stok kabul edildi')\nexcept sqlite3.IntegrityError:\n    pass"
+ },
+ {
+  "id": "money",
+  "ask": "parse_money(text) adında bir Python fonksiyonu yaz: Türkçe yazılmış tutarı float'a çevirsin. '1.234,50 TL' → 1234.5, '₺12,5' → 12.5, '-3.000' → -3000.0, '45' → 45.0. Geçersiz metinde ValueError fırlatsın.",
+  "test": "assert parse_money('1.234,50 TL')==1234.5\nassert parse_money('₺12,5')==12.5\nassert parse_money('-3.000')==-3000.0\nassert parse_money('45')==45.0\ntry:\n    parse_money('abc')\n    raise SystemExit('geçersiz kabul edildi')\nexcept ValueError:\n    pass"
+ },
+ {
+  "id": "paginate",
+  "ask": "paginate(items, page, size) adında bir Python fonksiyonu yaz: {'items': o sayfadakiler, 'total': toplam, 'page': page, 'pages': sayfa sayısı (boş listede 0)} döndürsün. page 1'den başlar; page<1 ya da size<1 ise ValueError; son sayfadan sonrası boş liste.",
+  "test": "r=paginate(list(range(1,11)),2,4)\nassert r=={'items':[5,6,7,8],'total':10,'page':2,'pages':3}\nassert paginate([],1,5)=={'items':[],'total':0,'page':1,'pages':0}\nassert paginate([1,2],5,2)['items']==[]\nfor bad in ((0,2),(1,0)):\n    try:\n        paginate([1],*bad)\n        raise SystemExit('geçersiz kabul edildi')\n    except ValueError:\n        pass"
+ },
+ {
+  "id": "conflicts",
+  "ask": "conflicts(appointments) adında bir Python fonksiyonu yaz. Her randevu {'id', 'doktor', 'baslangic': 'HH:MM', 'bitis': 'HH:MM'}. Aynı doktorun zamanı çakışan randevu çiftlerini (küçük id, büyük id) demetleri olarak sıralı liste döndürsün. Biri bitince diğerinin başlaması çakışma değildir.",
+  "test": "a=[{'id':1,'doktor':'A','baslangic':'09:00','bitis':'09:30'},{'id':2,'doktor':'A','baslangic':'09:30','bitis':'10:00'},{'id':3,'doktor':'A','baslangic':'09:15','bitis':'09:45'},{'id':4,'doktor':'B','baslangic':'09:00','bitis':'10:00'}]\nassert conflicts(a)==[(1,3),(2,3)]\nassert conflicts([])==[]"
+ },
+ {
+  "id": "csv",
+  "ask": "csv_records(text) adında bir Python fonksiyonu yaz: ilk satırı başlık olan CSV metnini sözlük listesine çevirsin; tırnak içindeki virgülleri ve çift tırnakları doğru okusun, boş satırları atlasın, sayıya benzeyen değerleri int ya da float yapsın (ondalık ayırıcı nokta).",
+  "test": "t='ad,adet,fiyat\\n\"Kalem, mavi\",3,2.5\\n\\n\"Defter \"\"A4\"\"\",10,12\\n'\nassert csv_records(t)==[{'ad':'Kalem, mavi','adet':3,'fiyat':2.5},{'ad':'Defter \"A4\"','adet':10,'fiyat':12}]"
+ },
+ {
+  "id": "stock_report",
+  "ask": "report(movements) adında bir Python fonksiyonu yaz. Her hareket {'urun': ad, 'tur': 'giris'|'cikis', 'adet': int}. Ürün adına göre alfabetik sıralı [(urun, kalan)] listesi döndürsün; bir ürünün stoğu herhangi bir anda eksiye düşerse ValueError('<urun>: yetersiz stok') fırlatsın.",
+  "test": "m=[{'urun':'kalem','tur':'giris','adet':5},{'urun':'defter','tur':'giris','adet':2},{'urun':'kalem','tur':'cikis','adet':3}]\nassert report(m)==[('defter',2),('kalem',2)]\ntry:\n    report([{'urun':'silgi','tur':'cikis','adet':1}])\n    raise SystemExit('eksi stok kabul edildi')\nexcept ValueError as e:\n    assert 'silgi' in str(e)"
+ }
+]

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Görev Panosu</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        :root {
+            --primary-color: #0F172A;
+            --accent-color: #38BDF8;
+            --text-color: #F8FAFC;
+        }
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background-color: var(--primary-color);
+            color: var(--text-color);
+        }
+        header, aside, main, footer {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        header {
+            height: 64px;
+            background-color: var(--accent-color);
+        }
+        aside {
+            width: 240px;
+            background-color: var(--primary-color);
+        }
+        main {
+            flex-grow: 1;
+            padding: 20px;
+        }
+        footer {
+            height: 64px;
+            background-color: var(--primary-color);
+        }
+        @media (max-width: 375px) {
+            aside, main {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header><h1>Görev Panosu</h1></header>
+    <aside>
+        <input type="text" id="taskInput" placeholder="Yeni görev">
+        <button id="addButton">Ekle</button>
+        <button id="clearButton">Temizle</button>
+        <button id="showAllButton">Tümü</button>
+    </aside>
+    <main>
+        <ul id="taskList">
+            <!-- Görevler burada gösterilecek -->
+        </ul>
+    </main>
+    <footer></footer>
+
+    <script>
+        const tasks = JSON.parse(localStorage.getItem('tasks')) || [];
+
+        function render() {
+            const taskList = document.getElementById('taskList');
+            taskList.innerHTML = '';
+            tasks.forEach(task => {
+                const li = document.createElement('li');
+                li.textContent = task;
+                taskList.appendChild(li);
+            });
+        }
+
+        document.getElementById('addButton').addEventListener('click', () => {
+            const taskInput = document.getElementById('taskInput');
+            const taskText = taskInput.value.trim();
+            if (taskText !== '') {
+                tasks.push(taskText);
+                render();
+                taskInput.value = '';
+                localStorage.setItem('tasks', JSON.stringify(tasks));
+            } else {
+                alert('Boş girdi eklenemez.');
+            }
+        });
+
+        document.getElementById('clearButton').addEventListener('click', () => {
+            tasks.length = 0;
+            render();
+            localStorage.removeItem('tasks');
+        });
+
+        document.getElementById('showAllButton').addEventListener('click', () => {
+            // Tüm görevleri gösterme işlemi burada yapılacak
+        });
+
+        window.onload = render;
+    </script>
+</body>
+</html>

@@ -6,6 +6,7 @@ import time
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 
+import analysis_team
 import config
 import db
 import decompose
@@ -43,7 +44,11 @@ async def _run_analysis_locked(project_id: int) -> None:
             return
         started = time.monotonic()
         try:
-            result = await decompose.analyze_document(project["document"], chat=llm_chat)
+            team: list = []
+            if llm_chat is llm.chat_structured:  # several models, each in the role it is strongest at
+                result, team = await analysis_team.analyze(project["document"])
+            else:  # a chat function given in place of the models
+                result = await decompose.analyze_document(project["document"], chat=llm_chat)
             tasks = decompose.build_task_plan(result.spec)
         except (decompose.AnalysisError, llm.LLMError) as exc:
             db.mark_failed(project_id, str(exc))
@@ -56,10 +61,24 @@ async def _run_analysis_locked(project_id: int) -> None:
             project_id,
             result.spec.model_dump(),
             tasks,
-            analysis_model=config.MASTER_MODEL,
+            analysis_model=analysis_team.label(team)[:400],
             analysis_seconds=round(time.monotonic() - started, 1),
             chunk_count=result.chunk_count,
         )
+
+
+def resume_interrupted() -> list[int]:
+    """Analyses a restart cut short start again, one after another, instead of being left failed."""
+    waiting = db.analyzing_project_ids()
+    loop = asyncio.get_running_loop()
+    for project_id in waiting:
+        task = loop.create_task(run_analysis(project_id))
+        _RESUMED.add(task)
+        task.add_done_callback(_RESUMED.discard)
+    return waiting
+
+
+_RESUMED: set[asyncio.Task] = set()  # kept so the resumed analyses are not collected while they run
 
 
 def recover_interrupted() -> int:

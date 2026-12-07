@@ -1,0 +1,69 @@
+
+const CONFIG = __CONFIG__;
+async function api(method, url, body){
+  const r = await fetch(url, {method, headers: body ? {'Content-Type':'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
+  if (!r.ok) { let t = ''; try { t = JSON.stringify((await r.json()).detail || ''); } catch (e) {} throw new Error(r.status + ' ' + t); }
+  return r.status === 204 ? null : r.json().catch(() => null);
+}
+function rowsOf(d){ return Array.isArray(d) ? d : (d && typeof d === 'object' ? (Object.values(d).find(Array.isArray) || []) : []); }
+function label(rec){ const k = Object.keys(rec).find(x => x !== 'id' && typeof rec[x] === 'string'); return rec.id + (k ? ' - ' + rec[k] : ''); }
+function make(box, c){
+  const form = document.createElement('form');
+  const msg = document.createElement('div'); msg.className = 'msg';
+  const table = document.createElement('div'); table.className = 'tablo';
+  let editing = null, rows = [];
+  const inputs = {};
+  c.fields.forEach(f => {
+    const l = document.createElement('label'); l.append(f.name);
+    const i = f.ref ? document.createElement('select') : document.createElement('input');
+    if (!f.ref) { i.type = f.input; if (f.input === 'number') i.step = 'any'; }
+    i.name = f.name; if (f.required && f.input !== 'checkbox') i.required = true;
+    inputs[f.name] = i; l.append(i); form.append(l);
+  });
+  const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Kaydet'; form.append(save);
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Vazgeç'; cancel.hidden = true; form.append(cancel);
+  box.append(form, msg, table);
+  async function fillRefs(){
+    for (const f of c.fields.filter(x => x.ref)) {
+      try { const list = rowsOf(await api('GET', f.ref)); const s = inputs[f.name]; const keep = s.value; s.replaceChildren();
+        list.forEach(r => { const o = document.createElement('option'); o.value = r.id; o.textContent = label(r); s.append(o); }); if (keep) s.value = keep;
+      } catch (e) { msg.textContent = 'Liste okunamadı: ' + e.message; }
+    }
+  }
+  function body(){
+    const out = {};
+    c.fields.forEach(f => { const i = inputs[f.name]; let v = f.input === 'checkbox' ? i.checked : i.value;
+      if ((f.input === 'number' || f.ref) && v !== '') v = Number(v); if (v === '' && !f.required) return; out[f.name] = v; });
+    return out;
+  }
+  function reset(){ form.reset(); editing = null; cancel.hidden = true; save.textContent = 'Kaydet'; }
+  cancel.onclick = reset;
+  form.onsubmit = async ev => {
+    ev.preventDefault(); msg.textContent = '';
+    try { if (editing === null) await api('POST', c.list, body()); else await api('PUT', c.list + '/' + editing, body()); reset(); await load(); }
+    catch (e) { msg.textContent = 'Kaydedilemedi: ' + e.message; }
+  };
+  function draw(){
+    table.replaceChildren();
+    if (!rows.length) { const p = document.createElement('p'); p.className = 'bos'; p.textContent = 'Henüz kayıt yok'; table.append(p); return; }
+    const t = document.createElement('table'); const hr = t.createTHead().insertRow();
+    ['id', ...c.fields.map(f => f.name), ''].forEach(h => { const th = document.createElement('th'); th.textContent = h; hr.append(th); });
+    const tb = t.createTBody();
+    rows.forEach(r => {
+      const tr = tb.insertRow();
+      ['id', ...c.fields.map(f => f.name)].forEach(k => { tr.insertCell().textContent = r[k] === undefined || r[k] === null ? '' : String(r[k]); });
+      const cell = tr.insertCell();
+      const e = document.createElement('button'); e.type = 'button'; e.textContent = 'Düzenle';
+      e.onclick = () => { editing = r.id; c.fields.forEach(f => { const i = inputs[f.name]; if (f.input === 'checkbox') i.checked = !!r[f.name]; else i.value = r[f.name] ?? ''; });
+        save.textContent = 'Güncelle'; cancel.hidden = false; form.scrollIntoView(); };
+      cell.append(e);
+      if (c.canDelete) { const d = document.createElement('button'); d.type = 'button'; d.className = 'sil'; d.textContent = 'Sil';
+        d.onclick = async () => { if (!confirm('Kayıt silinsin mi?')) return; try { await api('DELETE', c.list + '/' + r.id); await load(); } catch (x) { msg.textContent = 'Silinemedi: ' + x.message; } };
+        cell.append(d); }
+    });
+    table.append(t);
+  }
+  async function load(){ try { rows = rowsOf(await api('GET', c.list)); draw(); } catch (e) { msg.textContent = 'Liste okunamadı: ' + e.message; } }
+  fillRefs().then(load);
+}
+CONFIG.sections.forEach(c => { const s = document.createElement('section'); const h = document.createElement('h2'); h.textContent = c.title; s.append(h); document.getElementById('kok').append(s); make(s, c); });

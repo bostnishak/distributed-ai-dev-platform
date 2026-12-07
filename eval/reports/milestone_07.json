@@ -1,0 +1,16 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "11 passed in 48.25s",
+      "seconds": 49.3
+    },
+    {
+      "check": "10 turluk gerçek düzenleme sonunda bozulma yok",
+      "ok": true,
+      "detail": "10 düzenleme; 146 satır; mimari bulgu 0, kritik erişilebilirlik 0, sayfa hatası 0; ciddi uyarı: 1",
+      "seconds": 766.3
+    }
+  ]
+}

@@ -42,7 +42,7 @@ _DIALECTS = (("postgres", r"postgres\w*|\bpsql\b"), ("mysql", r"\bmysql\b|mariad
 _STOCK_ASKED_RE = re.compile(r"sto[kğ]|envanter|adet|miktar|depo|ürün|urun|stock|inventory|quantity|product|market|mağaza", re.IGNORECASE)
 _STOCK_FIELD_RE = re.compile(r"(?:stock|stok)(?:_?(?:count|quantity|level|adet|miktar[ıi]?))?", re.IGNORECASE)
 _TYPES = ("string", "integer", "number", "boolean")
-_STORED = {key: "SQLite (data/app.db)" for key in ("python", "node", "go", "java", "rust", "csharp")}
+_STORED = {key: "SQLite (data/app.db)" for key in service_run.LANGUAGES}
 
 
 @dataclass(frozen=True)
@@ -237,7 +237,7 @@ async def stream_generate(prompt: str, model: str) -> AsyncIterator[dict[str, An
     files = [{"path": language.source, "purpose": "servis"}, {"path": "test_api.py", "purpose": "davranış testleri"}, {"path": "README.md", "purpose": "kullanım"}]
     yield {"type": "plan", "workspace": meta, "files": files}
     sign_in = bool(_SIGN_IN_RE.search(prompt)) and contract.kind == "crud"
-    by_model = not templates_switch.enabled() and contract.kind == "crud"  # payments stay on the tested skeleton: the user kept them out
+    by_model = contract.kind == "crud" and (not templates_switch.enabled() or not service_kit.has_skeleton(language.key))  # payments stay on the tested skeleton: the user kept them out
     if by_model:
         service_craft.prepare(ws_dir, language.key, sign_in)
     else:

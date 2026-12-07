@@ -1,0 +1,24 @@
+/* Shared look for generated pages that link a stylesheet the model did not write. */
+:root{--bg:#f6f7f9;--card:#fff;--text:#1f2328;--muted:#5b6470;--line:#dde1e6;--accent:#2f6fed;--accent-text:#fff;--danger:#c93c37}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+header,nav,main,footer{max-width:1100px;margin:0 auto;padding:12px 20px}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:1.6rem;margin:.4em 0}h2{font-size:1.25rem;margin:.8em 0 .5em}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav a,header a{color:var(--accent);text-decoration:none;padding:6px 10px;border-radius:6px}
+nav a:hover,header a:hover{background:#e8effd}
+main>section,main>form,form{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input,select,textarea{width:100%;max-width:520px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
+input:focus,select:focus,textarea:focus{outline:2px solid #b9cdfa;border-color:var(--accent)}
+button,.button{display:inline-block;padding:8px 14px;margin:6px 6px 0 0;border:0;border-radius:6px;background:var(--accent);color:var(--accent-text);font:inherit;cursor:pointer}
+button:hover{filter:brightness(.95)}
+button.danger,button.delete,button.sil{background:var(--danger)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left}
+th{background:#eef1f5;font-weight:600}
+tr:hover td{background:#fafbfc}
+ul{padding-left:20px}
+footer{color:var(--muted);font-size:.9rem}
+@media (max-width:600px){table{display:block;overflow-x:auto}header{flex-direction:column;align-items:flex-start}}

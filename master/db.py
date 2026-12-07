@@ -373,6 +373,11 @@ def mark_failed(project_id: int, error: str) -> None:
         )
 
 
+def analyzing_project_ids() -> list[int]:
+    with connect() as conn:
+        return [row[0] for row in conn.execute("SELECT id FROM projects WHERE status = 'analyzing' ORDER BY id").fetchall()]
+
+
 def fail_interrupted_analyses(message: str) -> int:
     """Projects left in 'analyzing' by a restart can never finish; mark them failed."""
     with connect() as conn:

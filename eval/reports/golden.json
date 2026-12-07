@@ -1,0 +1,41 @@
+{
+  "seed": 7311,
+  "at": "2026-11-27T14:47:30",
+  "results": [
+    {
+      "category": "quantitative",
+      "name": "math_derivative",
+      "ok": true,
+      "seconds": 0.6,
+      "note": ""
+    },
+    {
+      "category": "quantitative",
+      "name": "math_roots",
+      "ok": true,
+      "seconds": 0.1,
+      "note": ""
+    },
+    {
+      "category": "quantitative",
+      "name": "math_integral",
+      "ok": true,
+      "seconds": 0.2,
+      "note": ""
+    },
+    {
+      "category": "quantitative",
+      "name": "csv_totals",
+      "ok": true,
+      "seconds": 20.0,
+      "note": ""
+    },
+    {
+      "category": "quantitative",
+      "name": "word_count",
+      "ok": true,
+      "seconds": 0.0,
+      "note": ""
+    }
+  ]
+}

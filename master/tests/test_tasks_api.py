@@ -129,40 +129,6 @@ class TestSubmitResult:
         assert task["status"] == "failed"
 
 
-class TestEvalStart:
-    def test_eval_start_no_online_agents_returns_400(self, client, auth_headers):
-        # Register agent then set last_seen_at to old timestamp → offline
-        client.post("/api/agents/register", json=AGENT_PAYLOAD, headers=auth_headers)
-        from datetime import UTC, datetime, timedelta
-        stale = (datetime.now(UTC) - timedelta(minutes=5)).isoformat(timespec="seconds")
-        with db.connect() as conn:
-            conn.execute(
-                "UPDATE agents SET last_seen_at = ? WHERE agent_id = ?",
-                (stale, AGENT_PAYLOAD["agent_id"]),
-            )
-        resp = client.post("/api/eval/start", json={})
-        assert resp.status_code == 400
-
-    def test_eval_start_creates_tasks_for_online_agent(self, client, auth_headers):
-        _register_agent(client, auth_headers)
-        resp = client.post("/api/eval/start", json={})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "eval_session_id" in data
-        assert data["tasks_created"] > 0
-        assert AGENT_PAYLOAD["agent_id"] in data["agents"]
-
-    def test_eval_start_specific_agent(self, client, auth_headers):
-        _register_agent(client, auth_headers)
-        resp = client.post("/api/eval/start", json={"agent_id": AGENT_PAYLOAD["agent_id"]})
-        assert resp.status_code == 200
-        assert AGENT_PAYLOAD["agent_id"] in resp.json()["agents"]
-
-    def test_eval_start_unknown_agent_returns_404(self, client, auth_headers):
-        resp = client.post("/api/eval/start", json={"agent_id": "doesnotexist"})
-        assert resp.status_code == 404
-
-
 class TestLeaseExpiry:
     def test_expire_stale_leases(self, client, auth_headers):
         """Stale leases are reset by expire_stale_leases()."""

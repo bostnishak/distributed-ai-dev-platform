@@ -1,0 +1,29 @@
+{
+  "model": "qwen2.5-coder:7b",
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "17 passed in 27.45s",
+      "seconds": 33.0
+    },
+    {
+      "check": "akış bekçisi gerçek modelde",
+      "ok": true,
+      "detail": "gerçek döngü 840 karakterde kesildi (tekrar eden blok), yeniden denendi; toplam 116.4 sn",
+      "seconds": 116.4
+    },
+    {
+      "check": "eleştiri başka model ailesinden",
+      "ok": true,
+      "detail": "yazan qwen2.5-coder:7b, eleştiren deepseek-r1:8b",
+      "seconds": 0.7
+    },
+    {
+      "check": "15+ koşullu istek küçük modelde %100",
+      "ok": true,
+      "detail": "qwen2.5-coder:7b: 17/17 koşul karşılandı",
+      "seconds": 216.3
+    }
+  ]
+}

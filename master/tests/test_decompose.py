@@ -78,7 +78,7 @@ class TestMerge:
         paths = [(e.method, e.path) for e in merged.api_endpoints]
         assert ("GET", "/api/kitaplar") in paths
         assert ("DELETE", "/api/kitaplar/{id}") in paths
-        assert len([p for p in paths if p[0] == "GET" and p[1].startswith("/api/kitaplar")]) == 1
+        assert sorted(p[1] for p in paths if p[0] == "GET" and p[1].startswith("/api/kitaplar")) == ["/api/kitaplar", "/api/kitaplar/{id}"]  # the list, and the record by id that a deletable record also gets
         page = next(p for p in merged.pages if p.name == "Kitap listesi")
         assert page.entities == ["Kitap", "Yazar"]
         assert merged.open_questions == ["Bir üye aynı anda kaç kitap alabilir?", "Ceza var mı?"]

@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "6 passed in 99.96s (0:01:39)",
+      "seconds": 101.1
+    },
+    {
+      "check": "karışık yük ve arıza enjeksiyonu altında kısa yakma testi",
+      "ok": true,
+      "detail": "10 dk, modelsiz: 86 iş ({'hesap (GEAR_0)': 18, 'durum': 17, 'dörtlü rapor': 17, 'inbox': 17, 'arıza enjeksiyonu': 17}); en yüksek bellek 467.2 MB, bellek artışı %1.5; artık süreç/port yok, kilit ve bellek hatası yok",
+      "seconds": 608.2
+    }
+  ],
+  "minutes": 10.0,
+  "model": false,
+  "multi_hour": false
+}

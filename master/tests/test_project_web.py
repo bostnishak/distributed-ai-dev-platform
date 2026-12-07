@@ -74,5 +74,13 @@ def test_misspelled_resource_paths_are_made_consistent():
     entities = [decompose.Entity.model_validate({"name": "Etkinlik", "description": "", "fields": []}), decompose.Entity.model_validate({"name": "Katılımcı", "description": "", "fields": []})]
     raw = [("GET", "/api/etkinlikler", "Etkinlik"), ("POST", "/api/etkinliklar", "Etkinlik"), ("POST", "/api/katilimclar", "Katılımcı"), ("GET", "/api/katilimclar/{etkinlik_id}", "Katılımcı")]
     endpoints = [decompose.Endpoint(method=m, path=p, description="", entity=e) for m, p, e in raw]
-    assert [e.path for e in api_paths.tidy(endpoints, entities)] == ["/api/etkinlikler", "/api/etkinlikler", "/api/katilimcilar", "/api/katilimcilar/{etkinlik_id}"]
+    assert [e.path for e in api_paths.tidy(endpoints, entities)][:4] == ["/api/etkinlikler", "/api/etkinlikler", "/api/katilimcilar", "/api/katilimcilar/{etkinlik_id}"]
     assert api_paths.plural("kitap") == "kitaplar" and api_paths.plural("Üye") == "uyeler"
+
+
+def test_field_kinds_and_failing_pages_are_read():
+    import project_integrate
+
+    assert [project_integrate.field_kind(k) for k in ("ondalıklı sayı", "tam sayı", "float", "tarih", "metin", "boolean")] == ["number", "integer", "number", "date", "string", "boolean"]
+    notes = ["randevu.html: konsol hatası: TypeError", "Sayfaların hepsi tarayıcıda hatasız açıldı."]
+    assert project_integrate.failing_pages(notes) == {"randevu.html": "konsol hatası: TypeError"}

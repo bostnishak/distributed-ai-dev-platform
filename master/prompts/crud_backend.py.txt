@@ -1,0 +1,145 @@
+"""Written by the platform from the specification: CRUD routes for every entity on SQLite."""
+import json
+import os
+import sqlite3
+import threading
+from typing import Any
+
+from fastapi import Body, FastAPI, HTTPException
+
+ENTITIES = json.loads(__ENTITIES__)
+app = FastAPI()
+_lock = threading.RLock()
+
+
+def _path() -> str:
+    folder = os.environ.get("DATA_DIR") or "/data"
+    return os.path.join(folder if os.path.isdir(folder) else ".", "app.db")
+
+
+def _db() -> sqlite3.Connection:
+    conn = sqlite3.connect(_path(), check_same_thread=False, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _setup() -> None:
+    with _lock:
+        conn = _db()
+        for item in ENTITIES:
+            columns = ", ".join(f'"{f["name"]}" {f["sql"]}' for f in item["fields"])
+            conn.execute(f'CREATE TABLE IF NOT EXISTS "{item["table"]}" (id INTEGER PRIMARY KEY AUTOINCREMENT{", " + columns if columns else ""})')
+        conn.close()
+
+
+_setup()
+
+
+def _clean(item: dict, body: Any, partial: bool = False) -> dict:
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="Gövde bir nesne olmalı")
+    values = {}
+    for f in item["fields"]:
+        if f["name"] in body and body[f["name"]] is not None:
+            value = body[f["name"]]
+            if f["sql"] == "INTEGER" and isinstance(value, bool):
+                value = int(value)
+            elif f["sql"] == "INTEGER":
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=422, detail=f'{f["name"]} tam sayı olmalı')
+            elif f["sql"] == "REAL":
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=422, detail=f'{f["name"]} sayı olmalı')
+            else:
+                value = str(value)
+            values[f["name"]] = value
+        elif f["required"] and not partial:
+            raise HTTPException(status_code=422, detail=f'{f["name"]} zorunlu')
+    return values
+
+
+def _check_refs(conn: sqlite3.Connection, item: dict, values: dict) -> None:
+    for f in item["fields"]:
+        target = f.get("ref")
+        if target and f["name"] in values and conn.execute(f'SELECT 1 FROM "{target}" WHERE id = ?', (values[f["name"]],)).fetchone() is None:
+            raise HTTPException(status_code=400, detail=f'{f["name"]} için kayıt bulunamadı')
+
+
+def _row(conn: sqlite3.Connection, item: dict, rid: int) -> dict:
+    row = conn.execute(f'SELECT * FROM "{item["table"]}" WHERE id = ?', (rid,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Kayıt bulunamadı")
+    out = dict(row)
+    for f in item["fields"]:
+        if f["bool"] and out.get(f["name"]) is not None:
+            out[f["name"]] = bool(out[f["name"]])
+    return out
+
+
+def _routes(item: dict) -> None:
+    base = "/api/" + item["resource"]
+
+    @app.get(base)
+    def list_all():
+        with _lock:
+            conn = _db()
+            try:
+                return [_row(conn, item, r["id"]) for r in conn.execute(f'SELECT id FROM "{item["table"]}" ORDER BY id').fetchall()]
+            finally:
+                conn.close()
+
+    @app.get(base + "/{rid}")
+    def read_one(rid: int):
+        with _lock:
+            conn = _db()
+            try:
+                return _row(conn, item, rid)
+            finally:
+                conn.close()
+
+    @app.post(base, status_code=201)
+    def create(body: Any = Body(...)):
+        values = _clean(item, body)
+        with _lock:
+            conn = _db()
+            try:
+                _check_refs(conn, item, values)
+                names = list(values)
+                cur = conn.execute(f'INSERT INTO "{item["table"]}" ({", ".join(chr(34) + n + chr(34) for n in names)}) VALUES ({", ".join("?" for _ in names)})' if names
+                                   else f'INSERT INTO "{item["table"]}" DEFAULT VALUES', [values[n] for n in names])
+                return _row(conn, item, cur.lastrowid)
+            finally:
+                conn.close()
+
+    @app.put(base + "/{rid}")
+    def update(rid: int, body: Any = Body(...)):
+        values = _clean(item, body, partial=True)
+        with _lock:
+            conn = _db()
+            try:
+                _row(conn, item, rid)
+                _check_refs(conn, item, values)
+                if values:
+                    conn.execute(f'UPDATE "{item["table"]}" SET {", ".join(chr(34) + n + chr(34) + " = ?" for n in values)} WHERE id = ?', [*values.values(), rid])
+                return _row(conn, item, rid)
+            finally:
+                conn.close()
+
+    @app.delete(base + "/{rid}")
+    def delete(rid: int):
+        with _lock:
+            conn = _db()
+            try:
+                _row(conn, item, rid)
+                conn.execute(f'DELETE FROM "{item["table"]}" WHERE id = ?', (rid,))
+                return {"ok": True, "id": rid}
+            finally:
+                conn.close()
+
+
+for _item in ENTITIES:
+    _routes(_item)

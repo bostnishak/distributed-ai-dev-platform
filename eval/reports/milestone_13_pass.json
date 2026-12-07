@@ -1,0 +1,56 @@
+{
+  "model": "qwen2.5-coder:7b",
+  "before": {
+    "tr_title": false,
+    "tr_equal": false,
+    "tr_count": false,
+    "tr_initials": false,
+    "vat_total": false,
+    "line_total": false
+  },
+  "after": {
+    "tr_title": false,
+    "tr_equal": true,
+    "tr_count": true,
+    "tr_initials": true,
+    "vat_total": false,
+    "line_total": false
+  },
+  "learned": [
+    {
+      "kind": "parça",
+      "request": "tr_lower(text) -> str: Türkçe kurallarıyla küçük harfe çevir.",
+      "text": "def tr_lower(text: str) -> str:\n    lower_mapping = {\n        'İ': 'i', 'I': 'ı', 'Ö': 'ö', 'Ü': 'ü', 'Ç': 'ç', 'Ş': 'ş', 'Ğ': 'ğ'\n    }\n    return ''.join(lower_mapping.get(char, char).lower() for char in text)"
+    },
+    {
+      "kind": "kural",
+      "request": "tr_upper(text) -> str: Türkçe kurallarıyla büyük harfe çevir.",
+      "text": "tr_upper(text) fonksiyonu, Türkçe karakterleri doğru büyük harfe çevirme yeteneğine sahip değil. str.upper() fonksiyonunu kullanmak yerine, özel bir Türkçe büyük harf çevirme algoritması uygulamalıdır."
+    },
+    {
+      "kind": "kural",
+      "request": "tr_upper(text) -> str: Türkçe kurallarıyla büyük harfe çevir.",
+      "text": "`tr_upper(text)` fonksiyonu Türkçe karakterleri doğru şekilde büyük harfe çevirme algoritmasına sahip değil. Fonksiyon, 'ı' karakterini 'I' olarak dönüştürüyor, ancak 'ş', 'ğ', 'ü', 'ç', 'ö' gibi diğer Türkçe karakterlerini doğru bir şekilde büyük harfe dönüştürmüyor. Bunun yerine, bu karakterlerin "
+    },
+    {
+      "kind": "kural",
+      "request": "tr_upper(text) -> str: Türkçe kurallarıyla büyük harfe çevir.",
+      "text": "`tr_upper` fonksiyonu Türkçe karakterleri doğru olarak büyük harfe çevirmiyor. `str.upper()` yerine `unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode('ascii')` kullanılmalıdır."
+    },
+    {
+      "kind": "kural",
+      "request": "round_money(value: str) -> str: ondalık metni iki haneye yarım yukarı yuvarla ('1.005' -> '1.01').",
+      "text": "`round_money(value: str) -> str: return f'{float(value):.2f}'`"
+    },
+    {
+      "kind": "kural",
+      "request": "round_money(value: str) -> str: ondalık metni iki haneye yarım yukarı yuvarla ('1.005' -> '1.01').",
+      "text": "round_money fonksiyonu str tipinde bir değer alıyor ancak ondalık sayıları doğru yuvarlamıyor. float tipine dönüştürme ve sonra round() fonksiyonunu kullanmayı deneyin. Örnek girdi: '1.005', beklenen çıktı: '1.01'."
+    },
+    {
+      "kind": "kural",
+      "request": "round_money(value: str) -> str: ondalık metni iki haneye yarım yukarı yuvarla ('1.005' -> '1.01').",
+      "text": "round_money fonksiyonunda str tipindeki değerleri float'a dönüştürme işlemi yapılmamış olabilir. Öncelikle str'i float'a dönüştürün, sonra yuvarlama yapın ve sonucu tekrar str'ye dönüştürün. Örnek girdi: '1.005', beklenen çıktı: '1.01'."
+    }
+  ]
+}

@@ -19,6 +19,10 @@ _PIP_NAMES = {
     "flask_wtf": "Flask-WTF", "flask_migrate": "Flask-Migrate", "jose": "python-jose", "jwt": "PyJWT", "serial": "pyserial",
     "docx": "python-docx", "pptx": "python-pptx", "dateutil": "python-dateutil", "magic": "python-magic", "fitz": "PyMuPDF",
     "flask": "Flask", "fastapi": "fastapi", "uvicorn": "uvicorn", "pydantic": "pydantic", "sqlalchemy": "SQLAlchemy",
+    "psycopg2": "psycopg2-binary", "qrcode": "qrcode[pil]", "Crypto": "pycryptodome", "multipart": "python-multipart",
+    "slugify": "python-slugify", "telegram": "python-telegram-bot", "zmq": "pyzmq", "socketio": "python-socketio",
+    "barcode": "python-barcode", "Levenshtein": "levenshtein", "email_validator": "email-validator", "OpenSSL": "pyOpenSSL",
+    "skimage": "scikit-image", "googleapiclient": "google-api-python-client", "dateparser": "dateparser",
 }
 _STDLIB = set(sys.stdlib_module_names)
 

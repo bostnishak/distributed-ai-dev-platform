@@ -1,0 +1,28 @@
+{
+  "results": [
+    {
+      "check": "kod testleri",
+      "ok": true,
+      "detail": "8 passed in 2.01s",
+      "seconds": 3.2
+    },
+    {
+      "check": "enjekte salınım canlı kum havuzunda kesildi",
+      "ok": true,
+      "detail": "5 turluk hakkın 3'ünde durduruldu (7.9 sn); dosya: B durumunda bırakıldı",
+      "seconds": 8.7
+    },
+    {
+      "check": "eşzamanlı yazma çakışması",
+      "ok": true,
+      "detail": "iki koşu aynı iki dosyaya ve aynı modülün iki fonksiyonuna eşzamanlı yazdı; kayıp yok, kilitlenme yok, kira kalmadı",
+      "seconds": 0.8
+    },
+    {
+      "check": "bütçe aşımında geri dönüş",
+      "ok": true,
+      "detail": "2.1 sn'de durduruldu ve geri alındı: b.txt: adım 2 sn içinde bitmedi ve durduruldu",
+      "seconds": 2.1
+    }
+  ]
+}

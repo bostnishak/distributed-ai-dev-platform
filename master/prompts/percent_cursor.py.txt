@@ -1,0 +1,18 @@
+class _PercentCursor(sqlite3.Cursor):
+    """Takes queries written with %s marks (added by the platform)."""
+
+    def execute(self, sql, parameters=()):
+        return super().execute(sql.replace("%s", "?"), parameters)
+
+    def executemany(self, sql, seq):
+        return super().executemany(sql.replace("%s", "?"), seq)
+
+
+class _PercentConnection(sqlite3.Connection):
+    def cursor(self, factory=_PercentCursor):
+        return super().cursor(factory)
+
+    def execute(self, sql, parameters=()):
+        return self.cursor().execute(sql, parameters)
+
+

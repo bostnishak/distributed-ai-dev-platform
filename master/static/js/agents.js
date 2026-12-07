@@ -40,28 +40,64 @@ function runtimeLabel(agent) {
   return null;
 }
 
-function scoreBar(label, score) {
+function scoreBar(label, score, items) {
   const pct = Math.max(0, Math.min(100, score));
-  return h('div', { class: 'score-bar-row' },
-    h('span', { class: 'score-bar-label' }, label),
+  const passed = items ? items.filter((i) => i.passed).length : null;
+  const title = items ? items.map((i) => `${i.passed ? '✓' : '✗'} ${i.id}: ${i.why}`).join('\n') : '';
+  return h('div', { class: 'score-bar-row', title },
+    h('span', { class: 'score-bar-label' }, items && items.length > 1 ? `${label} (${passed}/${items.length})` : label),
     h('div', { class: 'score-bar-container' },
       h('div', { class: 'score-bar-fill', style: { width: `${pct}%` } })),
     h('span', { class: 'score-bar-value' }, `${Math.round(pct)}`));
 }
 
-function scoreBars(scores) {
-  if (!scores || Object.keys(scores).length === 0) return null;
+function examItems(history, dim) {
+  const row = (history || []).find((r) => r.dimension === dim);
+  try { return row && row.details ? JSON.parse(row.details).items || null : null; } catch { return null; }
+}
+
+function scoreBars(data) {
+  const scores = data.latest || {};
+  if (Object.keys(scores).length === 0) {
+    return h('p', { class: 'small', style: { marginTop: '10px' } }, 'Henüz yetenek puanı yok: "Yeniden Değerlendir" ile gerçek testlerden oluşan sınavı başlat.');
+  }
   const dims = ['coding', 'reasoning', 'context', 'structured_output', 'speed'];
   return h('div', { class: 'score-bars', style: { marginTop: '10px' } },
-    h('div', { class: 'score-bars-title' }, 'Yetenek Puanları'),
+    h('div', { class: 'score-bars-title', title: 'Kodlama: kod yalıtılmış kutuda testlerle çalıştırılır · Muhakeme: kesin cevaplı sorular · Bağlam: uzun metinde gizli bilgi · Yapılandırılmış çıktı: JSON alan, tür ve değer denetimi · Hız: ölçülen token/sn' }, 'Yetenek Puanları (gerçek testler; ayrıntı için çubuğun üzerine gel)'),
     ...dims.filter(d => scores[d] != null).map(d =>
-      scoreBar(DIMENSION_LABELS[d] || d, scores[d].score)));
+      scoreBar(DIMENSION_LABELS[d] || d, scores[d].score, examItems(data.history, d))));
+}
+
+const EXAM_POLL_MS = 5000;
+const examStatus = h('span', { class: 'small', style: { alignSelf: 'center' } });
+
+async function startExam(body, button) {
+  button.disabled = true;
+  try {
+    await api('/api/eval/exam', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+    watchExam();
+  } catch (err) {
+    examStatus.textContent = 'Hata: ' + err.message;
+    button.disabled = false;
+  }
+}
+
+async function watchExam() {
+  let state;
+  try { state = await api('/api/eval/exam'); } catch { return; }
+  if (state.running) {
+    examStatus.textContent = `Sınav sürüyor: ${state.now || '…'} · biten ${state.done.length}/${state.queue.length}`;
+    setTimeout(watchExam, EXAM_POLL_MS);
+    return;
+  }
+  if (state.done.length || state.failed.length) {
+    examStatus.textContent = `Sınav bitti: ${state.done.length} model puanlandı${state.failed.length ? `, ${state.failed.length} model sınava giremedi (${state.failed.map((f) => f.model).join(', ')})` : ''}. Sayfayı yenile.`;
+  }
 }
 
 async function fetchScores(agentId) {
   try {
-    const data = await api(`/api/agents/${agentId}/scores`);
-    return data.latest || {};
+    return await api(`/api/agents/${agentId}/scores`);
   } catch {
     return {};
   }
@@ -95,17 +131,7 @@ async function agentCard(agent) {
     disabled: !agent.online,
     title: agent.online ? 'Bu ajan için değerlendirme başlat' : 'Ajan çevrimdışı — değerlendirme için çevrimiçi olmalı',
     style: { marginTop: '8px', fontSize: '12px' },
-    onclick: async (e) => {
-      e.target.disabled = true;
-      e.target.textContent = 'Değerlendiriliyor…';
-      try {
-        await api('/api/eval/start', { method: 'POST', body: JSON.stringify({ agent_id: agent.agent_id }), headers: { 'Content-Type': 'application/json' } });
-        e.target.textContent = 'Değerlendirme başlatıldı';
-      } catch (err) {
-        e.target.textContent = 'Hata: ' + err.message;
-        e.target.disabled = false;
-      }
-    },
+    onclick: (e) => startExam({ agent_id: agent.agent_id }, e.currentTarget),
   }, 'Yeniden Değerlendir');
 
   const dl = h('dl', { class: 'kv' },
@@ -148,6 +174,20 @@ function startAgentsLivePoll(root, ctx, liveIndicator) {
   }, 10_000);
 }
 
+function buildTeamCard(state) {
+  const team = state.team || [];
+  if (!team.length) return null;
+  const scores = state.scores || {};
+  const rows = team.map((m) => h('tr', null,
+    h('td', null, m.title), h('td', null, h('span', { class: 'mono' }, m.model)),
+    h('td', null, m.fit != null ? `${Math.round(m.fit)} / 100` : 'sınava girmedi'),
+    h('td', { class: 'small muted' }, scores[m.model] ? `kodlama ${scores[m.model].coding} · muhakeme ${scores[m.model].reasoning} · bağlam ${scores[m.model].context} · JSON ${scores[m.model].structured_output}` : '—')));
+  return h('div', { class: 'card' },
+    h('h2', null, 'Yapay zeka ekibi (dağıtık roller)'),
+    h('p', { class: 'muted small' }, 'Her rolü, o role en uygun puanı alan kurulu model üstlenir; puan, rolün ağırlıklarıyla (ör. arka uç için kodlama %60) gerçek sınav sonuçlarından hesaplanır. Sınava girmemiş modellerde rolün öncelik sırası kullanılır.'),
+    h('table', { class: 'table' }, h('thead', null, h('tr', null, h('th', null, 'Rol'), h('th', null, 'Model'), h('th', null, 'Role uygunluk'), h('th', null, 'Sınav puanları'))), h('tbody', null, rows)));
+}
+
 function buildMasterCard(status) {
   return h('div', { class: 'card' },
     h('h2', null, 'Master ajan'),
@@ -165,8 +205,9 @@ export async function renderAgents(root, ctx) {
   root.replaceChildren(h('div', { class: 'page-inner' }, loading()));
   let agents;
   let status;
+  let exam;
   try {
-    [agents, status] = await Promise.all([api('/api/agents'), api('/api/master/status')]);
+    [agents, status, exam] = await Promise.all([api('/api/agents'), api('/api/master/status'), api('/api/eval/exam').catch(() => ({}))]);
   } catch (err) {
     if (ctx && !ctx.isCurrent()) return;
     root.replaceChildren(h('div', { class: 'page-inner' }, h('div', { class: 'card error' }, err.message)));
@@ -180,18 +221,9 @@ export async function renderAgents(root, ctx) {
     type: 'button',
     disabled: !hasOnlineAgent,
     title: hasOnlineAgent ? 'Çevrimiçi tüm ajanları değerlendir' : 'Çevrimiçi ajan bulunmadığı için değerlendirme devre dışı',
-    onclick: async (e) => {
-      e.target.disabled = true;
-      e.target.textContent = 'Değerlendiriliyor…';
-      try {
-        const result = await api('/api/eval/start', { method: 'POST', body: JSON.stringify({}), headers: { 'Content-Type': 'application/json' } });
-        e.target.textContent = `${result.tasks_created} görev oluşturuldu`;
-      } catch (err) {
-        e.target.textContent = 'Hata: ' + err.message;
-        e.target.disabled = false;
-      }
-    },
+    onclick: (e) => startExam({}, e.currentTarget),
   }, 'Tümünü Değerlendir');
+  watchExam();
 
   const liveIndicator = h('span', { class: 'badge ok', style: { fontSize: '11px', padding: '2px 7px', alignSelf: 'center' } }, '● Canlı');
   const head = h('div', { class: 'page-head' },
@@ -199,7 +231,7 @@ export async function renderAgents(root, ctx) {
       h('h1', { class: 'page-title' }, 'Ajanlar'),
       h('p', { class: 'page-lead' }, 'Her ekip üyesinin bilgisayarında çalışan ajan, açılışta master\'a kaydolur ve yeteneklerini bildirir.')),
     h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-      evalAllBtn, h('button', { class: 'btn', onclick: () => renderAgents(root, ctx) }, '↻ Yenile'), liveIndicator));
+      examStatus, evalAllBtn, h('button', { class: 'btn', onclick: () => renderAgents(root, ctx) }, '↻ Yenile'), liveIndicator));
 
   const cardContainer = h('div', { class: 'agent-grid' });
   const listSection = agents.length ? cardContainer : h('div', { class: 'card empty-state' },
@@ -207,7 +239,7 @@ export async function renderAgents(root, ctx) {
     h('p', { class: 'muted' }, 'Ekip üyelerinin bilgisayarları açıldığında ajanlar burada görünür.'),
     h('p', { class: 'muted' }, 'Kurulum: ', h('code', null, 'agent-node/README.md')));
 
-  root.replaceChildren(h('div', { class: 'page-inner' }, head, buildMasterCard(status),
+  root.replaceChildren(h('div', { class: 'page-inner' }, head, buildMasterCard(status), buildTeamCard(exam),
     h('h2', { style: { fontSize: '16px', margin: '6px 0 12px' } }, `Kayıtlı ajanlar (${agents.length})`), listSection));
   for (const agent of agents) {
     const card = await agentCard(agent);

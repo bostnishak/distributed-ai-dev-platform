@@ -1,0 +1,22 @@
+{
+ "gerçek uygulama yenileme ve yeniden başlatmadan sağ çıkar": {
+  "ok": true,
+  "detail": "13 yolculuk adımı ve 6 API kontrolü geçti, 20 HTTP izi, 7 ekran görüntüsü"
+ },
+ "sahte kalıcılık yakalanır": {
+  "ok": true,
+  "detail": "yalnız bellekte tutan sahte kalıcılık yakalandı: sunucu yeniden başlayınca duruyor: kayıt diske yazılmamış; arama süzüyor: eşleşen kayıt gö"
+ },
+ "çöken sunucu raporlanır": {
+  "ok": true,
+  "detail": "açılışta çöken sunucu, kendi hata satırıyla raporlandı"
+ },
+ "yanlış durum kodu ve yalancı API yakalanır": {
+  "ok": true,
+  "detail": "201 dönmeyen ve 'sildim' deyip silmeyen uygulamalar reddedildi: silme çalışıyor: silinen kayıt hâlâ görünüyor; silme kalıcı: yenileyince geri ge"
+ },
+ "ikili dosyalar bağımsız okuyucuyla açılır": {
+  "ok": true,
+  "detail": "bağımsız okuyucular: hatalı Excel, boş görsel ve bozuk PDF reddedildi: Sheet!B2: #DIV/0!"
+ }
+}

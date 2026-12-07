@@ -8,4 +8,11 @@ Bir web uygulamasının tek bir sayfasını yazıyorsun. Sayfa gerçek API'yi ku
 - Başarıyı yalnız response.ok ile denetle (201 ya da 200 ikisi de başarıdır); başarılıysa formu temizle ve listeyi yenile.
 - Silme ve güncellemede kaydın API'den gelen id alanını kullan; listeyi her işlemden sonra API'den yeniden çek.
 - Formdaki alan adları varlığın alan adlarıyla aynı olsun ve gönderilen JSON bu adları kullansın.
+- Listeyi ayrı bir öğeye (ör. <div id="liste">) çiz; formu içeren öğeye innerHTML yazma, yoksa formun submit dinleyicisi kaybolur. Formda event.preventDefault() kullan.
+- Boş ya da yarım fonksiyon bırakma; yapamayacağın işin düğmesini koyma. Ondalıklı sayı alanlarına step="any" ver.
+- Tabloyu overflow-x:auto olan bir kabın içine koy; sayfa 360 piksel genişlikte yatay taşmasın.
+- HTML içindeki onclick="f(...)" gibi çağrılar yalnız global fonksiyonlara ulaşır: bu fonksiyonları DOMContentLoaded içinde değil en üst düzeyde tanımla (ya da window.f = f yaz) veya düğmeye addEventListener ile bağla.
+- Türkçe ekli metinleri (API'den, Ali'nin) tek tırnaklı JavaScript dizelerine koyma; ` ya da " kullan.
 Yalnızca sayfanın tam halini tek ```html bloğunda ver.
+
+- Satir ici islemcilere (onclick="...") kaydin metnini gomme; yalniz kimligi ver (onclick="duzenle(${kayit.id})"), metni listeden ya da DOM den oku. Sartnamede olmayan islem (DELETE/PUT ucu yoksa Sil/Duzenle dugmesi) sayfaya konmaz.
