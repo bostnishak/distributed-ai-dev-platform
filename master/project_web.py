@@ -202,7 +202,7 @@ class _Run:
             if not gaps and not faults:
                 self.backend_ok = True
                 break
-            if gaps and (len(gaps) * 2 >= len(self.spec.get("api_endpoints", [])) or not build_clock.allows(600)):  # most of the API is missing: no model call, the platform writes it
+            if gaps and ((self.ai_tried and len(gaps) * 2 >= len(self.spec.get("api_endpoints", []))) or not build_clock.allows(600)):  # the model had its try and most of the API is still missing: the platform writes it
                 self.job["stage"] = "Arka uç şartnameden platform tarafından yazılıyor"
                 url = await self.platform_backend()
                 continue
@@ -210,7 +210,10 @@ class _Run:
                 self.job["notes"] = [*self.job.get("notes", []), "Süre sınırı (20 dk): arka ucun kalan onarımları yapılmadı; \"Düzelt\" alanından isteyebilirsin."]
                 break
             self.job["stage"] = f"Entegrasyon ajanı arka ucu tamamlıyor ({len(gaps)} eksik uç, {len(faults)} hata)"
-            if not await self.fixed(faults, gaps):
+            self.ai_tried = True
+            if not await self.fixed(faults, gaps):  # the model gave nothing usable in its time: the platform's backend, if the API is largely missing
+                if gaps and len(gaps) * 2 >= len(self.spec.get("api_endpoints", [])):
+                    url = await self.platform_backend()
                 break
             url = await self.started()
         return url
@@ -284,9 +287,9 @@ class _Run:
 
 async def _build(project_id: int) -> None:
     job = JOBS[project_id]
-    job["ends_at"] = build_clock.start()
     project = db.get_project(project_id) or {}
     spec = _spec(project)
+    job["ends_at"] = build_clock.start(build_clock.budget_for(spec))
     job["team"] = ai_team.roster(("backend", "frontend"))
     job["stage"] = "Ajanların çıktıları birleştiriliyor"
     files, notes = await assemble(project_id)
@@ -307,7 +310,10 @@ async def _build(project_id: int) -> None:
     notes += job.get("notes", [])
     if spec.get("pages"):
         drafts = {p: files[p] for p in files if p.endswith(".html") and p != "index.html"}
-        written = await project_integrate.write_pages(ws_dir, spec, drafts, lambda line: job.update(stage=line))
+        fallen: list[str] = []
+        written = await project_integrate.write_pages(ws_dir, spec, drafts, lambda line: job.update(stage=line), fallen=fallen)
+        if fallen:
+            notes.append(f"Süre ya da model yetmediği için şu sayfaları platform şartnameden şablonla yazdı (yapay zeka yazmadı): {', '.join(fallen)}.")
         if written:
             for stale in (ws_dir / "ui").glob("*.html"):  # an agent's own pages that the specification does not ask for
                 if stale.name != "index.html" and stale.name not in written:

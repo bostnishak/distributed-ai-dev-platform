@@ -317,7 +317,7 @@ def _platform_page(spec: dict[str, Any], page: dict[str, Any], pages: list[dict[
     return crud_page.page(spec, page["name"], page.get("entities") or [], menu)
 
 
-async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str], said: Callable[[str], None], failed: dict[str, str] | None = None) -> list[str]:
+async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str], said: Callable[[str], None], failed: dict[str, str] | None = None, fallen: list[str] | None = None) -> list[str]:
     """Every page of the specification under ui/, calling the API (with `failed`, only those pages, told what went wrong); the names written."""
     pages = [p for p in spec.get("pages", []) if failed is None or page_file(p["name"]) in failed]
     nav = ", ".join(f"{p['name']} -> /ui/{page_file(p['name'])}" for p in pages)
@@ -326,6 +326,8 @@ async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str]
         if failed is None and not build_clock.allows(_PAGE_RESERVE_S):  # out of time: the platform writes the page from the specification, no model call
             (ws_dir / "ui" / page_file(page["name"])).write_text(_platform_page(spec, page, pages), encoding="utf-8", newline="\n")
             written.append(page_file(page["name"]))
+            if fallen is not None:
+                fallen.append(page_file(page["name"]))
             continue
         said(f"Sayfa yazılıyor ({number}/{len(pages)}): {page['name']}")
         related = [e for e in spec.get("api_endpoints", []) if not page.get("entities") or e.get("entity") in page["entities"] or not e.get("entity")]
@@ -349,6 +351,8 @@ async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str]
             ask += f"\n\nÖnceki denemede eksik olanlar: {'; '.join(gaps) if html else 'tam bir HTML dosyası yoktu'}. Bunları ekleyerek baştan yaz."
         if failed is None and not ok:
             html = _platform_page(spec, page, pages)
+            if fallen is not None:
+                fallen.append(page_file(page["name"]))
         if html:
             html = html.replace("</head>", _NARROW + "</head>", 1)
             html = re.sub(r'<input(?![^>]*\bstep=)([^>]*\btype=["\']number["\'])', r'<input step="any"\1', html)
@@ -489,7 +493,7 @@ def failing_pages(notes: list[str]) -> dict[str, str]:
     return {line.split(":", 1)[0]: line.split(":", 1)[1].strip() for line in notes if re.match(r"^[\w-]+\.html:", line)}
 
 
-_PAGE_ASK_S = 120  # the longest one page may take to write
+_PAGE_ASK_S = 170  # the longest one page may take to write
 _REPAIR_S = 180  # the longest one backend repair by the strong model may take
 _PAGE_S = 60  # a page that keeps the browser busy longer than this is broken (an endless loop, a crash)
 _PAGE_RESERVE_S = 330  # a page is written by the model only while this much of the budget is left (its checks still follow)
