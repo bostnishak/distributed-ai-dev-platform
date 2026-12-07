@@ -52,6 +52,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: pip install -r requirements-dev.txt -r requirements.txt pytest-cov
+      - name: Browser for the page tests (Playwright Chromium)
+        run: python -m playwright install --with-deps chromium
       - name: Lint (ruff)
         run: ruff check .
       - name: Unit & integration tests with coverage (OPS-08, OPS-09)
