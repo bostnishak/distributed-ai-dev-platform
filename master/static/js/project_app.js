@@ -1,5 +1,5 @@
 // The application built from a project: started automatically once the analysis is done, shown inside the project page.
-import { api, h } from './util.js';
+import { api, h, reachable } from './util.js';
 
 const POLL_MS = 3000; // how often the build is asked how far it got
 const panels = new Map(); // one panel per project, kept across redraws of the page so the build and the preview are not restarted
@@ -9,7 +9,7 @@ const previews = new Map(); // one frame per address, kept across the progress r
 function preview(url) {
   if (!url) return null;
   if (!previews.has(url)) {
-    const frame = h('iframe', { src: url, title: 'Hazırlanan uygulamanın ön izlemesi', style: { width: '100%', height: '520px', border: '1px dashed var(--border, #ccc)', borderRadius: '8px', background: '#fff' } });
+    const frame = h('iframe', { src: reachable(url), title: 'Hazırlanan uygulamanın ön izlemesi', style: { width: '100%', height: '520px', border: '1px dashed var(--border, #ccc)', borderRadius: '8px', background: '#fff' } });
     previews.set(url, h('div', null,
       h('p', { class: 'small' }, 'Ön izleme: uygulama çalışıyor; sayfalar yazılıp denendikçe güncellenir. ',
         h('button', { class: 'btn', type: 'button', onclick: () => { frame.src = frame.src; } }, 'Ön izlemeyi yenile')),
@@ -43,11 +43,11 @@ function finished(body, job, start, follow) {
   const notes = (job.notes || []).map((note) => h('li', null, note));
   body.replaceChildren(
     h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' } },
-      h('a', { class: 'btn btn-primary', href: job.url, target: '_blank', rel: 'noopener', style: { textDecoration: 'none' } }, 'Uygulamayı yeni sekmede aç'),
+      h('a', { class: 'btn btn-primary', href: reachable(job.url), target: '_blank', rel: 'noopener', style: { textDecoration: 'none' } }, 'Uygulamayı yeni sekmede aç'),
       h('button', { class: 'btn', type: 'button', onclick: () => start(true) }, 'Yeniden oluştur'),
       h('button', { class: 'btn', type: 'button', onclick: (event) => toGithub(event.currentTarget, body.dataset.project) }, "GitHub'a gönder")),
     notes.length ? h('ul', { class: 'small' }, notes) : null,
-    h('iframe', { src: job.url, title: 'Oluşturulan uygulama', style: { width: '100%', height: '620px', border: '1px solid var(--border, #ddd)', borderRadius: '8px', background: '#fff' } }),
+    h('iframe', { src: reachable(job.url), title: 'Oluşturulan uygulama', style: { width: '100%', height: '620px', border: '1px solid var(--border, #ddd)', borderRadius: '8px', background: '#fff' } }),
     reviseForm(body.dataset.project, follow));
 }
 

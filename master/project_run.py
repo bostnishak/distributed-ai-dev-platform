@@ -72,6 +72,20 @@ def lan_address() -> str:
     return "" if address.startswith("127.") else address
 
 
+def tailnet_address() -> str:
+    """This computer's Tailscale address ("" without Tailscale): the apps are also published there, so every member on the
+    tailnet can open and use them while the local network still cannot reach them."""
+    import subprocess
+
+    tool = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
+    try:
+        said = subprocess.run([tool, "ip", "-4"], capture_output=True, text=True, timeout=5, check=False)  # noqa: S603, RUF100  fixed tool, fixed arguments
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    address = said.stdout.strip().splitlines()[0] if said.returncode == 0 and said.stdout.strip() else ""
+    return address if address.startswith("100.") else ""
+
+
 def plan(ws_dir: Path, meta: dict) -> tuple[str, str, str]:
     """(kind, image, command) for the project; ValueError when there is nothing that can be served."""
     if service := meta.get("service"):
@@ -175,7 +189,9 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
             raise OSError(f"Kap açılamadı (imaj yoksa: docker pull {image}): {app.stderr[-300:]}")
         bind = "0.0.0.0" if lan else "127.0.0.1"  # noqa: S104, RUF100  # every address only when the user asks for it
         code = secrets.token_hex(4) if lan else ""
-        gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *_LIMITS, "-e", f"ACCESS_CODE={code}", "-e", f"OLLAMA_PATH={ollama}", "-e", f"STRIP_API={int(kind == 'service')}",
+        tailnet = "" if lan or os.environ.get("RUN_ON_TAILNET", "on") != "on" else tailnet_address()
+        shared = ["-p", f"{tailnet}:{port}:8000"] if tailnet else []
+        gate = _docker("run", "-d", "--name", names["gate"], "--label", label, "--label", f"cm6453.port={port}", "-p", f"{bind}:{port}:8000", *shared, *_LIMITS, "-e", f"ACCESS_CODE={code}", "-e", f"OLLAMA_PATH={ollama}", "-e", f"STRIP_API={int(kind == 'service')}",
                        "-v", f"{forward.resolve()}:/forward.py:ro", *(["-v", f"{interface.resolve()}:/ui:ro"] if interface else []), _WEB_IMAGE,
                        "python", "/forward.py", "app", str(_INSIDE), "8000", *(["/ui"] if interface else []), timeout_s=120)
         if gate.returncode != 0 or _docker("network", "connect", names["net"], names["gate"]).returncode != 0:
@@ -186,7 +202,7 @@ def start(ws_dir: Path, meta: dict, *, lan: bool = False) -> dict[str, str]:
         stop(ws_dir.name)
         raise
     address = lan_address() if lan else ""
-    return {"url": url, "lan_url": f"http://{address}:{port}" if address else "", "kind": kind, "code": code}
+    return {"url": url, "lan_url": f"http://{address}:{port}" if address else "", "tailnet_url": f"http://{tailnet}:{port}" if tailnet else "", "kind": kind, "code": code}
 
 
 def _wait_for(url: str, names: dict[str, str], kind: str, code: str = "") -> None:

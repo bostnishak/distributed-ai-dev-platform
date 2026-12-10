@@ -65,6 +65,15 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function' && !wind
   };
 }
 
+// An app's address as this browser can reach it: the platform runs the apps on its own computer, so a member who opened the
+// platform over Tailscale reaches them at the same address the platform was opened at, on the app's port.
+export function reachable(url) {
+  if (!url || !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(url)) return url;
+  const here = window.location.hostname;
+  if (here === '127.0.0.1' || here === 'localhost') return url;
+  return url.replace(/^(https?:\/\/)(127\.0\.0\.1|localhost)/, `$1${here}`);
+}
+
 export async function api(path, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const headers = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)
