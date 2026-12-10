@@ -195,7 +195,7 @@ function buildDecomposedBody(p, id, ctx, draw) {
   const progressBar = nonReq.length > 0 ? h('div', { class: 'task-progress' },
     h('div', { class: 'task-progress-bar-wrap' }, h('div', { class: 'task-progress-bar', style: { width: `${Math.round(doneCount / nonReq.length * 100)}%` } })),
     h('span', { class: 'task-progress-label' }, `${doneCount}/${nonReq.length} tamamlandı${inProgressCount ? ` · ${inProgressCount} çalışıyor` : ''}${blockedCount ? ` · ${blockedCount} bekliyor` : ''}`)) : null;
-  const downloadBtn = doneCount > 0 ? h('a', { class: 'btn btn-primary', href: `/api/projects/${p.id}/output.zip`, download: '', style: { textDecoration: 'none' } }, '⬇ Çıktıları indir (.zip)') : null;
+  const downloadBtn = doneCount > 0 ? h('a', { class: 'btn btn-primary', href: `/api/projects/${p.id}/output.zip`, download: '', style: { textDecoration: 'none' } }, '⬇ Uygulamayı indir (.zip)') : null;
   const webBtn = (doneCount > 0 || p.spec) ? h('button', { class: 'btn', type: 'button', onclick: async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
