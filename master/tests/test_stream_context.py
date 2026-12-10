@@ -13,6 +13,12 @@ import service_builder
 
 pytestmark = pytest.mark.integration
 
+
+@pytest.fixture(autouse=True)
+def _ollama_up(monkeypatch):
+    """These tests are about the stream itself; whether this machine runs Ollama (CI does not) must not add a line."""
+    monkeypatch.setattr(chat_queue, "_ollama_down", lambda: False)
+
 _VAR: contextvars.ContextVar[str] = contextvars.ContextVar("stream_test", default="")
 
 

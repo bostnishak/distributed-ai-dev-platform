@@ -1,0 +1,43 @@
+"""Starts the app on this computer: python calistir.py  (Python 3.10+). The pages and the API answer at one address and the
+records are kept in data/app.db next to this file."""
+import os
+import subprocess
+import sys
+import threading
+import webbrowser
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UI = os.path.join(HERE, "ui")
+PORT = int(os.environ.get("PORT", "8080"))
+os.chdir(HERE)
+os.environ.setdefault("DATA_DIR", os.path.join(HERE, "data"))
+os.makedirs(os.environ["DATA_DIR"], exist_ok=True)
+sys.path.insert(0, HERE)
+
+try:
+    from backend.main import app as api
+except ImportError:
+    print("Gerekli paketler kuruluyor (bir kez)...")
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-r", os.path.join(HERE, "requirements.txt")])
+    from backend.main import app as api
+import uvicorn
+from starlette.responses import FileResponse
+
+
+async def app(scope, receive, send):
+    """The pages from ui/, everything else to the app's API."""
+    if scope["type"] == "http" and scope["method"] in ("GET", "HEAD"):
+        path = scope["path"]
+        name = "index.html" if path in ("/", "/index.html") else path[4:] if path.startswith("/ui/") else ""
+        file = os.path.normpath(os.path.join(UI, name)) if name else ""
+        if file.startswith(UI + os.sep) and os.path.isfile(file):
+            await FileResponse(file)(scope, receive, send)
+            return
+    await api(scope, receive, send)
+
+
+if __name__ == "__main__":
+    address = f"http://127.0.0.1:{PORT}"
+    print(f"Uygulama açılıyor: {address}  (kapatmak için Ctrl+C)")
+    threading.Timer(1.5, lambda: webbrowser.open(address)).start()
+    uvicorn.run(app, host="127.0.0.1", port=PORT)

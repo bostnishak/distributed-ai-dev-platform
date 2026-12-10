@@ -318,7 +318,20 @@ def _platform_page(spec: dict[str, Any], page: dict[str, Any], pages: list[dict[
     return crud_page.page(spec, page["name"], page.get("entities") or [], menu)
 
 
-async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str], said: Callable[[str], None], failed: dict[str, str] | None = None, fallen: list[str] | None = None) -> list[str]:
+async def _page_html(ask: str, wanted: list, spec: dict[str, Any], page: dict[str, Any], *, strong: bool) -> tuple[str, bool]:
+    """The model's page and whether it has everything it needs; a rewrite (strong) gets a second try."""
+    html, ok = "", False
+    for _try in range(2 if strong else 1):  # a page still wrong after its first try is written by the platform, which is quicker than asking again
+        html = apostrophes(_code(await _ask(load_prompt("integrate_page.txt"), ask, strong=strong), "html"))
+        gaps = page_gaps(html, wanted, sorted({str(e.get("path")) for e in spec.get("api_endpoints", [])})) + wrong_methods(html, spec.get("api_endpoints", [])) + form_gaps(html, wanted, spec, page) if html else []
+        ok = bool(html) and not gaps
+        if ok or (html and not build_clock.allows(240)):  # right, or out of time: the page as it is
+            break
+        ask += f"\n\nÖnceki denemede eksik olanlar: {'; '.join(gaps) if html else 'tam bir HTML dosyası yoktu'}. Bunları ekleyerek baştan yaz."
+    return html, ok
+
+
+async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str], said: Callable[[str], None], failed: dict[str, str] | None = None, fallen: list[str] | None = None) -> list[str]:  # noqa: PLR0913, RUF100
     """Every page of the specification under ui/, calling the API (with `failed`, only those pages, told what went wrong); the names written."""
     pages = [p for p in spec.get("pages", []) if failed is None or page_file(p["name"]) in failed]
     nav = ", ".join(f"{p['name']} -> /ui/{page_file(p['name'])}" for p in pages)
@@ -342,14 +355,7 @@ async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str]
             ask += f"\n\nYukarıdaki taslak sayfanın şu anki hali. Değiştirilmesi gerekenler: {failed[page_file(page['name'])]}. Bunları yap, çalışan kısımları koru ve sayfanın tamamını yaz."
         wanted = needs(page, related)
         ask += "\n\nBu sayfada MUTLAKA olması gerekenler: " + ("; ".join(said for _, said in wanted) or "sayfanın amacına uygun içerik")
-        html, ok = "", False
-        for _try in range(1 if failed is None else 2):  # a page still wrong after its first try is written by the platform, which is quicker than asking again
-            html = apostrophes(_code(await _ask(load_prompt("integrate_page.txt"), ask, strong=failed is not None), "html"))
-            gaps = page_gaps(html, wanted, sorted({str(e.get("path")) for e in spec.get("api_endpoints", [])})) + wrong_methods(html, spec.get("api_endpoints", [])) + form_gaps(html, wanted, spec, page) if html else []
-            ok = bool(html) and not gaps
-            if ok or (html and not build_clock.allows(240)):  # right, or out of time: the page as it is
-                break
-            ask += f"\n\nÖnceki denemede eksik olanlar: {'; '.join(gaps) if html else 'tam bir HTML dosyası yoktu'}. Bunları ekleyerek baştan yaz."
+        html, ok = await _page_html(ask, wanted, spec, page, strong=failed is not None)
         if failed is None and not ok:
             html = _platform_page(spec, page, pages)
             if fallen is not None:

@@ -11,6 +11,12 @@ import chat_queue
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _ollama_up(monkeypatch):
+    """These tests are about the stream itself; whether this machine runs Ollama (CI does not) must not add a line."""
+    monkeypatch.setattr(chat_queue, "_ollama_down", lambda: False)
+
+
 async def _slow(delay: float):
     await asyncio.sleep(delay)
     yield "data: {}\n\n"
