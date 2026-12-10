@@ -115,7 +115,7 @@ def _dropped(body: dict[str, Any], answer: Any) -> list[str]:
     if not any(key in record for key in body):
         return []
     return [f"{key} (yok)" if key not in record else f"{key}: {body[key]!r} gönderildi, {record[key]!r} döndü"
-            for key in body if key not in record or not _same(body[key], record[key])]
+            for key in body if key != "id" and (key not in record or not _same(body[key], record[key]))]  # the server numbers the records itself
 
 
 def _call(client: httpx.Client, spec: dict[str, Any], endpoint: dict[str, Any], made: dict[str, Any]) -> str:

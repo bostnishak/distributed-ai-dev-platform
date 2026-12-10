@@ -145,6 +145,7 @@ class _Run:
     spec: dict[str, Any]
     language: str = ""  # "" for the FastAPI backend, else the key of the language the service is written in
     pages_done: bool = False  # the pages under ui/ are final: starting the app must not put the agents' drafts back
+    platform_written: bool = False  # the backend is the platform's own, written from the specification
     ai_tried: bool = False  # the agents' repair rounds ran at least once, so the platform's own backend may take over
     backend_ok: bool = False  # every endpoint answered in the last check and the backend was not changed since
     seen: list[str] | None = None  # what the browser found in the last page check, while the pages were not rewritten since
@@ -217,6 +218,10 @@ class _Run:
                     url = await self.platform_backend()
                 break
             url = await self.started()
+        if not self.backend_ok and not self.platform_written and self.ai_tried:  # the specification's own fields are still refused or lost: the platform's backend takes exactly them
+            faults = await asyncio.to_thread(project_integrate.called, url, self.spec)
+            if any("şartnamedeki alan" in f or "saklanmıyor" in f or re.search(r": 5\d\d", f) for f in faults):
+                url = await self.platform_backend()
         return url
 
     async def platform_backend(self) -> str:
@@ -226,6 +231,7 @@ class _Run:
         (self.ws_dir / "backend" / "main.py").write_text(crud_backend.source(self.spec), encoding="utf-8", newline="\n")
         self.files["backend/main.py"] = (self.ws_dir / "backend" / "main.py").read_text(encoding="utf-8")
         self.backend_ok = False
+        self.platform_written = True
         self.job["notes"] = [*self.job.get("notes", []), "Arka uç ajanların kodundan tamamlanamadı; platform şartnameden kendi arka ucunu yazdı."]
         return await self.started()
 

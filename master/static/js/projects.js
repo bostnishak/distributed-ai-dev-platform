@@ -1,7 +1,7 @@
 // "Yeni Proje" and "Projeler" views: submit a requirements document and inspect the
 // specification and task graph the master agent produced.
 import { renderDag as _renderDag, renderSpec, renderTaskList as _renderTaskList, sourceDocument } from './projects_dag.js';
-import { api, formatDateTime, formatNumber, formatSeconds, h, isDesktop, loading } from './util.js';
+import { api, formatDateTime, formatNumber, formatSeconds, h, isDesktop, loading, reachable } from './util.js';
 import { showToast } from './chat_enhancements.js';
 import { appPanel } from './project_app.js';
 
@@ -208,7 +208,7 @@ function buildDecomposedBody(p, id, ctx, draw) {
       }
       if (job.error) throw new Error(job.error);
       if (job.notes && job.notes.length) showToast(job.notes.join(' / '), 'info', 12000);
-      window.open(job.url, '_blank');
+      window.open(reachable(job.url), '_blank');
     } catch (err) { showToast(err.message || String(err), 'error', 8000); }
     finally { button.disabled = false; button.textContent = "Web'de aç"; }
   } }, "Web'de aç") : null;
