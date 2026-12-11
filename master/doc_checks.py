@@ -153,3 +153,20 @@ def checked(spec: Any, document: str, entity_type: Any, endpoint_type: Any = Non
         notes.append(f"Belgede cevabı olan {len(spec.open_questions) - len(kept)} açık soru çıkarıldı.")
     spec.open_questions = kept
     return notes
+
+
+def for_model(document: str, limit: int = 10000) -> str:
+    """The document cut to what a small model can read without losing its API contract: the start (what the app is),
+    the part from the first /api/ path on (status codes, exact messages, response shapes) and the end (the user's latest
+    change requests). The first 3000 characters alone left out section 5 of a real spec, so its rules were never seen."""
+    if len(document) <= limit:
+        return document
+    api = document.find("/api/")
+    if api < 0:
+        return document[: limit - 1500] + "\n...\n" + document[-1500:]
+    head, tail = document[:1500], document[-1200:]
+    start = max(1500, api - 400)
+    line = document.find("\n", start, api)
+    start = line + 1 if line >= 0 else start  # begin at a line start when there is one before the first path
+    middle = document[start: start + limit - len(head) - len(tail)]
+    return f"{head}\n...\n{middle}\n...\n{tail}" if start + len(middle) < len(document) - len(tail) else f"{head}\n...\n{document[start:]}"

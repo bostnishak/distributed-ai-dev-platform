@@ -227,9 +227,10 @@ async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[s
 
     log = project_run.logs(ws_dir.name)[-2500:] if faults else ""
     paths = "; ".join(f"{e.get('method')} {e.get('path')}" for e in spec.get("api_endpoints", []))
+    import doc_checks
     import workspace_builder as wb
 
-    asked = str(wb.load_workspace_meta(ws_dir).get("document") or "")[:3000]
+    asked = doc_checks.for_model(str(wb.load_workspace_meta(ws_dir).get("document") or ""))
     ask = (f"Kullanıcının isteği (istenen kitaplık ve özellikleri buradan al):\n{asked or 'yok'}\n\nVarlıklar: {json.dumps(spec.get('entities', []), ensure_ascii=False)}\nBulunması ZORUNLU uç noktalar (bu yazımla): {paths}\nEksik uç noktalar: {wanted}\nÇalışırken görülen hatalar: {'; '.join(faults) or 'yok'}\n"
            f"Sunucunun hata kaydı:\n{log or 'yok'}\n\n"
            f"Mevcut backend/main.py:\n```python\n{main.read_text(encoding='utf-8')}```")

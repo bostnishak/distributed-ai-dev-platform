@@ -129,3 +129,14 @@ def test_a_route_declared_as_a_list_that_returns_a_dict_is_made_to_answer(tmp_pa
     assert '@app.get("/api/books")\n' in text
     assert '@app.get("/api/books/recent", response_model=List[Book])' in text
     assert not project_live.response_shapes(source)
+
+
+def test_the_model_sees_the_documents_api_contract_even_in_a_long_document():
+    """Live run, 11 Dec: only the first 3000 characters reached the integration agent; section 5 (status codes, exact
+    messages, response shapes) never did, so the rules were never followed."""
+    import doc_checks
+
+    document = "1. Intro\n" + "x" * 9000 + "\n5. Interface\nPOST /api/books\nEmpty title 400 { \"error\": \"Book name cannot be empty.\" }\n" + "y" * 4000 + "\nDüzeltme isteği: son"
+    seen = doc_checks.for_model(document)
+    assert len(seen) <= 10100 and "Book name cannot be empty." in seen and "Düzeltme isteği: son" in seen and seen.startswith("1. Intro")
+    assert doc_checks.for_model("kısa belge") == "kısa belge"

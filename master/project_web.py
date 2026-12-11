@@ -438,7 +438,7 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
     line = f"Kullanıcının düzeltme isteği: {wish}"
     project = {**(db.get_project(project_id) or {})}
     project["document"] = f"{project.get('document') or ''}\n\n{line}"
-    meta.update(document=project["document"][-4000:], revisions=[*meta.get("revisions", []), {"wish": wish, "part": part, "at": datetime.now(UTC).isoformat()}])
+    meta.update(document=project["document"][-40000:], revisions=[*meta.get("revisions", []), {"wish": wish, "part": part, "at": datetime.now(UTC).isoformat()}])
     wb.save_workspace_meta(ws_dir, meta)
     run = _Run(job, ws_dir, {}, project, _spec(project), built.get("language", ""), pages_done=True)
     if part != "pages":
@@ -499,7 +499,7 @@ def _asked(project: dict[str, Any], ws_dir: Path) -> dict[str, Any]:
 
     asked = project_langs.wants(project.get("document") or "")
     meta = wb.load_workspace_meta(ws_dir)
-    meta.update(ollama=config.MASTER_MODEL if asked["ollama"] else "", document=str(project.get("document") or "")[:4000], database="" if asked["language"] else asked["database"])
+    meta.update(ollama=config.MASTER_MODEL if asked["ollama"] else "", document=str(project.get("document") or "")[:40000], database="" if asked["language"] else asked["database"])
     wb.save_workspace_meta(ws_dir, meta)
     return asked
 
