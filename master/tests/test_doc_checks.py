@@ -67,3 +67,11 @@ def test_endpoints_and_pages_the_document_names_are_the_contract():
     doc_checks.checked(spec, _SPEC_TEXT, Entity, Endpoint, Page)
     assert [(e.method, e.path) for e in spec.api_endpoints] == [("POST", "/api/books"), ("GET", "/api/books"), ("GET", "/api/books/recent")]
     assert [p.name for p in spec.pages] == ["Add Book", "Search Books"]  # out-of-scope delete is gone, the two pages stay two
+
+
+def test_a_list_of_allowed_languages_is_not_a_request_for_the_last_one():
+    import project_langs
+
+    offered = "The team may choose the language and framework (for example Node.js/Express, Python/Flask, or Java/Spring Boot)."
+    assert project_langs.wants(offered)["language"] == ""  # python, the platform's own runnable default
+    assert project_langs.wants("Backend Java Spring Boot ile yazılacak.")["language"] == "java"

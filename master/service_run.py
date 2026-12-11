@@ -125,6 +125,14 @@ def refusal(language: str) -> str:
             "Bunlardan birini söyle (örnek: `aynı servisi python ile yaz`), hemen kurayım.")
 
 
+def languages_in(request: str) -> list[str]:
+    """Every language the text names, in the alias order."""
+    import re
+
+    low = re.sub(_REJECTED_RE, " ", request.lower())
+    return [key for key, pattern in _ALIASES if re.search(pattern, low)]
+
+
 def language_of(request: str) -> str:
     import re
 
