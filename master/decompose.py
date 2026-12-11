@@ -16,6 +16,7 @@ from pydantic import BaseModel, ValidationError
 
 import api_paths
 import config
+import doc_checks
 from prompt_loader import load_prompt
 
 # --- Specification schema (also sent to Ollama as the structured-output format) -----------
@@ -329,7 +330,9 @@ async def analyze_document(document: str, chat: ChatFn) -> AnalysisResult:
         user = f"Requirements document:\n\n{chunk}"
         num_ctx = context_window_for(estimate_tokens(system) + estimate_tokens(user))
         specs.append(await _extract_spec(chat, system, user, num_ctx))
-    return AnalysisResult(spec=merge_specs(specs), chunk_count=len(chunks))
+    spec = merge_specs(specs)
+    doc_checks.checked(spec, text, Entity)  # PB-60/PB-61: the document, not the prompt, decides
+    return AnalysisResult(spec=spec, chunk_count=len(chunks))
 
 
 # --- Task graph ---------------------------------------------------------------------------

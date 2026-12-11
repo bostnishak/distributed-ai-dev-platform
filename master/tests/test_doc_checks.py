@@ -1,0 +1,43 @@
+"""PB-60 / PB-61 are checked against the document itself, not left to a rule in the prompt."""
+
+from pathlib import Path
+
+import pytest
+
+import doc_checks
+from decompose import Entity, RequirementsSpec
+
+pytestmark = pytest.mark.unit
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "docs" / "examples"
+
+
+def _doc(name: str) -> str:
+    return (EXAMPLES / f"{name}.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("name", "count"), [("klinik-randevu-sistemi", 8), ("kulup-etkinlik-yonetimi", 12), ("kutuphane-yonetim-sistemi", 7)])
+def test_the_data_list_is_read_from_each_sample(name, count):
+    assert len(doc_checks.data_items(_doc(name))) == count
+
+
+def test_every_data_item_of_the_clinic_becomes_an_entity_with_the_documents_spelling():
+    spec = RequirementsSpec(project_name="k", summary="s", actors=[], api_endpoints=[], pages=[], non_functional=[], open_questions=[],
+                            entities=[Entity(name=n, description="", fields=[]) for n in ("Doktor", "Hasta", "Randevu")])
+    doc_checks.checked(spec, _doc("klinik-randevu-sistemi"), Entity)
+    names = [e.name for e in spec.entities]
+    assert len(names) == 8 and {"Bölümler", "Çalışma saatleri", "İzinler", "Bildirim kayıtları", "Kullanıcı hesapları"} <= set(names)
+
+
+def test_questions_the_document_answers_are_dropped_and_others_kept():
+    spec = RequirementsSpec(project_name="k", summary="s", actors=[], entities=[], api_endpoints=[], pages=[], non_functional=[],
+                            open_questions=["Bir randevu kaç dakikadır?", "Randevu iptali kaç saat önceden yapılabilir?",
+                                            "Randevu hatırlatma SMS ile mi gönderilecek?", "Ödeme sistemi entegrasyonu olacak mı?"])
+    doc_checks.checked(spec, _doc("klinik-randevu-sistemi"), Entity)
+    assert spec.open_questions == ["Randevu hatırlatma SMS ile mi gönderilecek?", "Ödeme sistemi entegrasyonu olacak mı?"]
+
+
+def test_ascii_names_a_real_model_wrote_are_not_added_twice():
+    """qwen3.5 on the clinic sample (11 Dec run) wrote these names; only the two it really missed are added."""
+    real = ["Bolum", "Doktor", "Isin", "Hasta", "Randevu", "KullaniciHesabi", "BildirimKayiti"]
+    assert doc_checks.missing_entities(_doc("klinik-randevu-sistemi"), real) == ["Çalışma saatleri", "İzinler"]
