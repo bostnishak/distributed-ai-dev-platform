@@ -153,7 +153,7 @@ def test_pydantic_1_spellings_are_made_to_work_on_pydantic_2(tmp_path):
                       "        orm_mode = True\ndef one(row):\n    return Book.from_orm(row)\n", encoding="utf-8")
     assert project_live.pydantic_v2(source)
     namespace = {}
-    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)  # noqa: S102
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT 1 AS id, 'Dune' AS title").fetchone()
