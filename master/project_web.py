@@ -180,6 +180,8 @@ class _Run:
     ai_tried: bool = False  # the agents' repair rounds ran at least once, so the platform's own backend may take over
     backend_ok: bool = False  # every endpoint answered in the last check and the backend was not changed since
     seen: list[str] | None = None  # what the browser found in the last page check, while the pages were not rewritten since
+    building: bool = False  # a build: the data is only what its checks wrote, so changed code starts on an empty database
+    code_seen: str = ""  # the backend code the app was last started with
 
     async def fixed(self, faults: list[str], gaps: list[dict[str, Any]] | None = None) -> bool:
         self.backend_ok = False
@@ -213,6 +215,10 @@ class _Run:
 
     async def _start(self, keep_ui: bool) -> str:
         keep_ui = keep_ui or self.pages_done
+        code = "".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted((self.ws_dir / "backend").glob("*.py")))
+        if self.building and self.code_seen and code != self.code_seen:  # an earlier round's tables (other columns, NOT NULL
+            _set_aside(self.ws_dir)  # fields the new code never fills) would refuse every record the new code saves
+        self.code_seen = code
         if not self.language:
             return (await project_live.start(self.ws_dir, self.files, self.project["name"], keep_ui=keep_ui))["url"]
         import workspace_builder as wb
@@ -348,7 +354,7 @@ async def _build(project_id: int) -> None:
         job.update(url=f"/api/studio/workspaces/{ws_dir.name}/preview/index.html", notes=notes)
         return
     asked = _asked(project, ws_dir)
-    run = _Run(job, ws_dir, files, project, spec, asked["language"])
+    run = _Run(job, ws_dir, files, project, spec, asked["language"], building=True)
     job["stage"] = "Arka uç kutuda başlatılıyor"
     url = await run.backend()
     spec = run.spec
@@ -549,10 +555,14 @@ def _set_aside_old_data(project_id: int) -> None:
     does not change them) and the new code fails on them. The old files are moved to .data/onceki/<time>/, not deleted."""
     import workspace_builder as wb
 
-    data = wb.safe_workspace_dir(f"proje-{project_id}") / ".data"
+    _set_aside(wb.safe_workspace_dir(f"proje-{project_id}"))
+
+
+def _set_aside(ws_dir: Path) -> None:
+    data = ws_dir / ".data"
     old = [p for p in data.glob("*") if p.is_file() and p.suffix in (".db", ".sqlite", ".sqlite3")] if data.is_dir() else []
     if old:
-        keep = data / "onceki" / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        keep = data / "onceki" / datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
         keep.mkdir(parents=True, exist_ok=True)
         for path in old:
             path.rename(keep / path.name)

@@ -195,3 +195,29 @@ def test_a_new_build_sets_the_old_database_aside_instead_of_starting_on_it(tmp_p
     project_web._set_aside_old_data(1)
     assert not (ws / ".data" / "app.db").exists() and (ws / ".data" / "keys.json").exists()
     assert [p.read_bytes() for p in (ws / ".data" / "onceki").rglob("app.db")] == [b"eski"]
+
+
+def test_changed_code_in_a_build_starts_on_an_empty_database(tmp_path, monkeypatch):
+    """Live run, 11 Dec: a repair round's table (author, isbn NOT NULL) stayed and the next round's code could save nothing."""
+    import asyncio
+
+    import project_live
+    import project_web
+
+    (tmp_path / "backend").mkdir()
+    (tmp_path / ".data").mkdir()
+    main = tmp_path / "backend" / "main.py"
+
+    async def started(*args, **kwargs):
+        return {"url": "http://app"}
+
+    monkeypatch.setattr(project_live, "start", started)
+    run = project_web._Run({}, tmp_path, {}, {"name": "x"}, {}, building=True)
+    main.write_text("v1", encoding="utf-8")
+    asyncio.run(run._start(False))
+    (tmp_path / ".data" / "bookstore.db").write_bytes(b"v1 tablolari")
+    asyncio.run(run._start(False))  # same code: the data stays
+    assert (tmp_path / ".data" / "bookstore.db").exists()
+    main.write_text("v2", encoding="utf-8")
+    asyncio.run(run._start(False))
+    assert not (tmp_path / ".data" / "bookstore.db").exists()
