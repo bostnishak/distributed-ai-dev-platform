@@ -1,0 +1,135 @@
+{
+ "tables": {
+  "projects": [
+   "id",
+   "name",
+   "description",
+   "created_at"
+  ],
+  "tasks": [
+   "id",
+   "project_id",
+   "title",
+   "status",
+   "priority",
+   "due_date",
+   "created_at"
+  ]
+ },
+ "table_aliases": {
+  "projects": [
+   "project",
+   "projects"
+  ],
+  "tasks": [
+   "task",
+   "tasks"
+  ]
+ },
+ "pages": [
+  {
+   "file": "index.html",
+   "title_words": [
+    "Projects"
+   ],
+   "must_have": [
+    "form",
+    "button"
+   ]
+  },
+  {
+   "file": "board.html",
+   "title_words": [
+    "Board"
+   ],
+   "must_have": [
+    "form",
+    "To do",
+    "In progress",
+    "Done"
+   ]
+  },
+  {
+   "file": "tasks.html",
+   "title_words": [
+    "tasks"
+   ],
+   "must_have": [
+    "table",
+    "select",
+    "input"
+   ]
+  },
+  {
+   "file": "stats.html",
+   "title_words": [
+    "Statistics"
+   ],
+   "must_have": [
+    "stat"
+   ]
+  }
+ ],
+ "palette": [
+  "#2563EB",
+  "#1E40AF",
+  "#F8FAFC",
+  "#FFFFFF",
+  "#0F172A",
+  "#64748B",
+  "#E2E8F0",
+  "#16A34A",
+  "#F59E0B",
+  "#DC2626"
+ ],
+ "fonts": [
+  "Inter"
+ ],
+ "nav_links": [
+  "index.html",
+  "tasks.html",
+  "stats.html"
+ ],
+ "endpoints": [
+  [
+   "GET",
+   "/api/projects"
+  ],
+  [
+   "POST",
+   "/api/projects"
+  ],
+  [
+   "GET",
+   "/api/projects/{id}"
+  ],
+  [
+   "DELETE",
+   "/api/projects/{id}"
+  ],
+  [
+   "GET",
+   "/api/tasks"
+  ],
+  [
+   "POST",
+   "/api/tasks"
+  ],
+  [
+   "GET",
+   "/api/tasks/{id}"
+  ],
+  [
+   "PUT",
+   "/api/tasks/{id}"
+  ],
+  [
+   "DELETE",
+   "/api/tasks/{id}"
+  ],
+  [
+   "GET",
+   "/api/stats"
+  ]
+ ]
+}

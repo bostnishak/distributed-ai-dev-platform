@@ -1,0 +1,131 @@
+{
+ "tables": {
+  "recipes": [
+   "id",
+   "name",
+   "category",
+   "prep_minutes",
+   "servings",
+   "instructions",
+   "created_at"
+  ],
+  "ingredients": [
+   "id",
+   "recipe_id",
+   "name",
+   "quantity"
+  ]
+ },
+ "table_aliases": {
+  "recipes": [
+   "recipe",
+   "recipes"
+  ],
+  "ingredients": [
+   "ingredient",
+   "ingredients"
+  ]
+ },
+ "pages": [
+  {
+   "file": "index.html",
+   "title_words": [
+    "Recipes"
+   ],
+   "must_have": [
+    "input",
+    "select"
+   ]
+  },
+  {
+   "file": "recipe_form.html",
+   "title_words": [
+    "Recipe"
+   ],
+   "must_have": [
+    "form",
+    "input",
+    "button"
+   ]
+  },
+  {
+   "file": "recipe.html",
+   "title_words": [
+    "Recipe"
+   ],
+   "must_have": [
+    "form",
+    "button"
+   ]
+  },
+  {
+   "file": "stats.html",
+   "title_words": [
+    "Summary"
+   ],
+   "must_have": [
+    "average"
+   ]
+  }
+ ],
+ "palette": [
+  "#C2410C",
+  "#9A3412",
+  "#EAB308",
+  "#FFF7ED",
+  "#FFFFFF",
+  "#292524",
+  "#78716C",
+  "#FED7AA",
+  "#15803D",
+  "#B91C1C",
+  "#F59E0B",
+  "#10B981",
+  "#6366F1",
+  "#EC4899",
+  "#8B5CF6"
+ ],
+ "fonts": [
+  "Merriweather",
+  "Source Sans 3"
+ ],
+ "nav_links": [
+  "index.html",
+  "recipe_form.html",
+  "stats.html"
+ ],
+ "endpoints": [
+  [
+   "GET",
+   "/api/recipes"
+  ],
+  [
+   "POST",
+   "/api/recipes"
+  ],
+  [
+   "GET",
+   "/api/recipes/{id}"
+  ],
+  [
+   "PUT",
+   "/api/recipes/{id}"
+  ],
+  [
+   "DELETE",
+   "/api/recipes/{id}"
+  ],
+  [
+   "POST",
+   "/api/recipes/{id}/ingredients"
+  ],
+  [
+   "DELETE",
+   "/api/ingredients/{id}"
+  ],
+  [
+   "GET",
+   "/api/stats"
+  ]
+ ]
+}
