@@ -154,6 +154,10 @@ def _spec(project: dict[str, Any]) -> dict[str, Any]:
         spec = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     except (TypeError, ValueError):
         return {}
+    import doc_checks
+
+    if doc_checks.document_endpoints(str(project.get("document") or "")):
+        return spec  # the document names its endpoints: they are the contract, nothing is renamed or added
     try:
         found = decompose.RequirementsSpec.model_validate(spec)
     except ValueError:

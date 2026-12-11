@@ -100,3 +100,15 @@ def test_the_written_service_keeps_the_documents_english_paths():
     spec = {"entities": [{"name": "Book", "fields": [{"name": "title", "type": "text"}]}],
             "api_endpoints": [{"method": "POST", "path": "/api/books", "entity": "Book"}]}
     assert project_langs.resources(spec)[0]["name"] == "books"
+
+
+def test_the_build_does_not_re_tidy_endpoints_the_document_names():
+    import json
+
+    import project_web
+
+    spec = {"project_name": "k", "summary": "s", "actors": [], "entities": [{"name": "Book", "description": "", "fields": []}],
+            "api_endpoints": [{"method": "POST", "path": "/api/books", "description": "", "entity": "Book"}],
+            "pages": [], "non_functional": [], "open_questions": []}
+    got = project_web._spec({"spec": json.dumps(spec), "document": "5.1 Add a book\nPOST /api/books\n"})
+    assert [(e["method"], e["path"]) for e in got["api_endpoints"]] == [("POST", "/api/books")]
