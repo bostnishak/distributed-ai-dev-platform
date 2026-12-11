@@ -522,7 +522,8 @@ async def _guarded(project_id: int, work: Any = _build) -> None:
     try:
         await work(project_id)
     except (OSError, ValueError, httpx.HTTPError, RuntimeError) as exc:
-        JOBS[project_id]["error"] = str(exc)[:400]
+        said = str(exc)
+        JOBS[project_id]["error"] = said if len(said) <= 1200 else f"{said[:300]}\n...\n{said[-900:]}"  # a traceback's cause is at its end
     finally:
         JOBS[project_id]["done"] = True
 
