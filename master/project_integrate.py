@@ -62,13 +62,22 @@ def field_kind(kind: str) -> str:
     return "string"
 
 
+_SERVER_SET = re.compile(r"^(id|created(_at|_on)?|updated(_at|_on)?|(olusturul?ma|kayit|eklenme|guncellenme)_(tarihi|zamani))$", re.IGNORECASE)
+
+
+def server_set(field: str) -> bool:
+    """A field the server fills in itself (id, created_at, kayit_tarihi): a page never sends it, so the check does not either
+    (a backend that demanded it from the client would refuse every real form)."""
+    return bool(_SERVER_SET.match(field.strip()))
+
+
 def sample_body(spec: dict[str, Any], entity: str, resource: str = "", made: dict[str, Any] | None = None) -> dict[str, Any]:
     """A valid record of the entity; endpoints often name no entity, so the path's resource (urunler for Ürün) or the only entity is used."""
     entities = spec.get("entities", [])
     found = (next((e for e in entities if e.get("name") == entity), None)
              or next((e for e in entities if resource and api_paths.plural(str(e.get("name", ""))) == resource), None)
              or (entities[0] if len(entities) == 1 else {}))
-    body = {f["name"]: _SAMPLES[field_kind(str(f.get("type", "string")))] for f in found.get("fields", [])}
+    body = {f["name"]: _SAMPLES[field_kind(str(f.get("type", "string")))] for f in found.get("fields", []) if not server_set(str(f.get("name", "")))}
     for name in body:  # a reference to another record (ogretmen_id) points at one that exists
         stem = name[:-3] if name.endswith("_id") else ""
         if stem and (key := next((k for k in (made or {}) if k == api_paths.plural(stem) or k.startswith(stem)), None)):

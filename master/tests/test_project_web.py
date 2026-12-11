@@ -112,3 +112,23 @@ def test_the_build_does_not_re_tidy_endpoints_the_document_names():
             "pages": [], "non_functional": [], "open_questions": []}
     got = project_web._spec({"spec": json.dumps(spec), "document": "5.1 Add a book\nPOST /api/books\n"})
     assert [(e["method"], e["path"]) for e in got["api_endpoints"]] == [("POST", "/api/books")]
+
+
+def test_the_endpoint_check_does_not_send_fields_the_server_fills_in():
+    """Live run, 11 Dec: the check sent created_at and wanted it back, so the agent made the client send it and every form failed."""
+    import project_integrate
+
+    spec = {"entities": [{"name": "Book", "fields": [{"name": "id", "type": "int"}, {"name": "title", "type": "string"},
+                                                     {"name": "created_at", "type": "datetime"}]}]}
+    assert set(project_integrate.sample_body(spec, "Book")) == {"title"}
+
+
+def test_the_template_page_uses_the_documents_path_and_leaves_server_fields_out():
+    import crud_page
+
+    spec = {"entities": [{"name": "Book", "fields": [{"name": "id", "type": "int"}, {"name": "title", "type": "string"},
+                                                     {"name": "created_at", "type": "datetime"}]}],
+            "api_endpoints": [{"method": "POST", "path": "/api/books", "entity": "Book"}]}
+    section = crud_page._section(spec, spec["entities"][0])
+    assert section["list"] == "/api/books"
+    assert [f["name"] for f in section["fields"]] == ["title"]
