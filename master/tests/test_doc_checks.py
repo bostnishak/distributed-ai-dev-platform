@@ -41,3 +41,28 @@ def test_ascii_names_a_real_model_wrote_are_not_added_twice():
     """qwen3.5 on the clinic sample (11 Dec run) wrote these names; only the two it really missed are added."""
     real = ["Bolum", "Doktor", "Isin", "Hasta", "Randevu", "KullaniciHesabi", "BildirimKayiti"]
     assert doc_checks.missing_entities(_doc("klinik-randevu-sistemi"), real) == ["Çalışma saatleri", "İzinler"]
+
+
+_SPEC_TEXT = """3.2 Page 1: Add Book
+Goal: the user types a book name and saves it.
+3.3 Page 2: Search Books
+Goal: the user finds saved books.
+5.1 Add a book
+POST /api/books
+5.2 Search books
+GET /api/books?search=<text>
+5.3 Recent books
+GET /api/books/recent
+"""
+
+
+def test_endpoints_and_pages_the_document_names_are_the_contract():
+    from decompose import Endpoint, Page
+
+    model = [Endpoint(method="POST", path="/api/booklar", description="ekle", entity="Book"),
+             Endpoint(method="DELETE", path="/api/booklar/{id}", description="sil", entity="Book")]
+    spec = RequirementsSpec(project_name="k", summary="s", actors=[], entities=[Entity(name="Book", description="", fields=[])],
+                            api_endpoints=model, pages=[Page(name="Book Yönetimi", description="", entities=["Book"])], non_functional=[], open_questions=[])
+    doc_checks.checked(spec, _SPEC_TEXT, Entity, Endpoint, Page)
+    assert [(e.method, e.path) for e in spec.api_endpoints] == [("POST", "/api/books"), ("GET", "/api/books"), ("GET", "/api/books/recent")]
+    assert [p.name for p in spec.pages] == ["Add Book", "Search Books"]  # out-of-scope delete is gone, the two pages stay two

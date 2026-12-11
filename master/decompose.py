@@ -331,7 +331,7 @@ async def analyze_document(document: str, chat: ChatFn) -> AnalysisResult:
         num_ctx = context_window_for(estimate_tokens(system) + estimate_tokens(user))
         specs.append(await _extract_spec(chat, system, user, num_ctx))
     spec = merge_specs(specs)
-    doc_checks.checked(spec, text, Entity)  # PB-60/PB-61: the document, not the prompt, decides
+    doc_checks.checked(spec, text, Entity, Endpoint, Page)  # PB-60/PB-61: the document, not the prompt, decides
     return AnalysisResult(spec=spec, chunk_count=len(chunks))
 
 

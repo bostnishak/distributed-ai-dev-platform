@@ -99,9 +99,50 @@ def answered(question: str, document: str) -> bool:
     return False
 
 
-def checked(spec: Any, document: str, entity_type: Any) -> list[str]:
-    """Apply both checks to `spec` in place; returns notes on what changed."""
+_ENDPOINT = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/api/[A-Za-z0-9_\-/{}<>.]*[A-Za-z0-9_}>])")
+_PAGE = re.compile(r"^\s*(?:#{1,6}\s*)?(?:\d+(?:\.\d+)*\.?\s*)?(?:Page|Sayfa)\s+\d+\s*[:\-\u2013]\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+
+
+def document_endpoints(document: str) -> list[tuple[str, str]]:
+    """The REST endpoints the document itself writes ("POST /api/books"), in order, query strings dropped. When the
+    document names its endpoints they are the contract: nothing is renamed and nothing the document leaves out is added."""
+    found: dict[tuple[str, str], None] = {}
+    for method, path in _ENDPOINT.findall(document):
+        clean = re.sub(r"<([^>]+)>", r"{\1}", path.split("?")[0]).rstrip("/") or path
+        found.setdefault((method.upper(), clean), None)
+    return list(found)
+
+
+def document_pages(document: str) -> list[tuple[str, str]]:
+    """Pages the document names one by one ("Page 1: Add Book", "Sayfa 2: Arama") with the line after each heading."""
+    pages: dict[str, str] = {}
+    for match in _PAGE.finditer(document):
+        name = match[1].strip(" .:")
+        rest = document[match.end():].strip().splitlines()
+        pages.setdefault(name, rest[0].strip() if rest else "")
+    return list(pages.items())
+
+
+def _contract(spec: Any, document: str, endpoint_type: Any, page_type: Any) -> list[str]:
     notes = []
+    named = document_endpoints(document)
+    if named and endpoint_type is not None:
+        by_key = {(e.method, e.path.split("?")[0].rstrip("/")): e for e in spec.api_endpoints}
+        entity = spec.entities[0].name if spec.entities else ""
+        spec.api_endpoints = [by_key.get((m, p)) or endpoint_type(method=m, path=p, description=f"Belgede tanımlı: {m} {p}", entity=entity)
+                              for m, p in named]
+        notes.append("Uç noktalar belgede yazıldığı gibi alındı: " + ", ".join(f"{m} {p}" for m, p in named) + ".")
+    pages = document_pages(document)
+    if len(pages) > 1 and page_type is not None:
+        entities = [e.name for e in spec.entities]
+        spec.pages = [page_type(name=name, description=text, entities=entities) for name, text in pages]
+        notes.append("Sayfalar belgede adlandırıldığı gibi ayrı tutuldu: " + ", ".join(n for n, _ in pages) + ".")
+    return notes
+
+
+def checked(spec: Any, document: str, entity_type: Any, endpoint_type: Any = None, page_type: Any = None) -> list[str]:
+    """Apply the checks to `spec` in place; returns notes on what changed."""
+    notes = _contract(spec, document, endpoint_type, page_type)
     added = missing_entities(document, [e.name for e in spec.entities])
     for name in added:
         spec.entities.append(entity_type(name=name, description=f"Belgenin veri listesinde geçiyor: {name}.", fields=[]))
