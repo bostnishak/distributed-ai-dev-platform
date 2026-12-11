@@ -78,7 +78,7 @@ def next_task(
     # First: check if there's already a task assigned to this agent
     task = db.get_next_task_for_agent(agent_id)
     if task:
-        return task
+        return _with_question(task)
 
     # Auto-assign: find an unassigned task and run selection
     unassigned = db.list_unassigned_planned_tasks()
@@ -97,22 +97,58 @@ def next_task(
     # Try each unassigned task until one can be assigned
     for candidate_task in unassigned:
         task_type = candidate_task.get("type", "")
-        # PB-43: review tasks must not go to the task's original author
-        exclude = candidate_task.get("performed_by") if task_type == "review" else None
-        selected_id, reason = select_agent(
-            task_type=task_type,
-            task_context_tokens=0,
-            available_agents=all_agents,
-            all_scores=all_scores,
-            exclude_agent_id=exclude,
-        )
+        tokens = context_tokens(candidate_task)
+        author, failed = _excluded(candidate_task)
+        selected_id, reason = select_agent(task_type=task_type, task_context_tokens=tokens, available_agents=all_agents,
+                                           all_scores=all_scores, exclude_agent_id={*author, *failed})
+        if selected_id is None and failed:  # nobody else can take it: the agents that failed it may try again
+            selected_id, reason = select_agent(task_type=task_type, task_context_tokens=tokens, available_agents=all_agents,
+                                               all_scores=all_scores, exclude_agent_id=author)
         if selected_id == agent_id:
             db.assign_task(candidate_task["id"], agent_id, reason)
             db.log_event("task_assigned", project_id=candidate_task.get("project_id"), agent_id=agent_id,
-                         payload={"task_id": candidate_task["id"], "task_type": task_type})
-            return db.get_task(candidate_task["id"])
+                         payload={"task_id": candidate_task["id"], "task_type": task_type, "summary": reason.get("summary", "")})
+            return _with_question(db.get_task(candidate_task["id"]) or candidate_task)
 
     return Response(status_code=204)
+
+
+_CHARS_PER_TOKEN = 3.5  # Turkish and code text with the models' tokenizers, measured roughly
+_PROMPT_FRAME_TOKENS = 300  # the role and instruction lines the agent wraps around the task
+_ANSWER_TOKENS = 2048  # room the answer needs in the same window
+
+
+def context_tokens(task: dict) -> int:
+    """About how many tokens the task fills in the model's window: what the agent is sent (title, description with any
+    code to review, the specification parts in details) plus the frame around it and room for the answer."""
+    import json
+
+    sent = f"{task.get('title', '')}\n{task.get('description', '')}\n{json.dumps(task.get('details') or {}, ensure_ascii=False)}"
+    return int(len(sent) / _CHARS_PER_TOKEN) + _PROMPT_FRAME_TOKENS + _ANSWER_TOKENS
+
+
+def _excluded(task: dict) -> tuple[set[str], set[str]]:
+    """(the author a review must not go to, the agents that already failed this task)."""
+    details = task.get("details") or {}
+    author: set[str] = set()
+    if task.get("type") == "review":  # PB-43: the code's author never reviews it
+        who = details.get("exclude_agent_id")
+        if not who and details.get("reviewed_task_id"):
+            who = (db.get_task(int(details["reviewed_task_id"])) or {}).get("performed_by")
+        author = {who} if who else set()
+    return author, {a for a in details.get("failed_agents", []) if a}
+
+
+def _with_question(task: dict) -> dict:
+    """A benchmark task carries its question, so the agent needs nothing from the master's code to run it."""
+    if task.get("type") != "benchmark":
+        return task
+    details = dict(task.get("details") or {})
+    ids = details.get("benchmark_ids") or ([details["benchmark_id"]] if details.get("benchmark_id") else [])
+    found = BENCHMARK_BY_ID.get(ids[0]) if ids else None
+    if found and not details.get("question"):
+        details["question"] = found["question"]
+    return {**task, "details": details}
 
 
 # Endpoint: task result submission
@@ -126,7 +162,8 @@ class TaskResultRequest(BaseModel):
     status: str  # "done" | "failed"
     output: str
     files: list[FileResult] | None = None
-    tokens_per_second: float | None = None
+    tokens_per_second: float | None = None  # Ollama's own measure; None when it did not report one
+    generation_ms: int | None = None  # the model's own generation time, apart from the time since assignment
 
 
 def _verify_task_ownership(task_id: int, task: dict, caller_agent_id: str | None) -> None:
@@ -154,6 +191,7 @@ def _postprocess_completed_task(
     db.update_task_validation(task_id, "ok" if ok else "failed", msg)
     if not ok:
         log.warning("Task %d validation failed (%s): %s — requeuing.", task_id, task_type, msg)
+        db.record_failure(task_id, task.get("assigned_to"))
         outcome = db.requeue_task(task_id)
         db.log_event("task_validation_failed", project_id=task.get("project_id"),
                      agent_id=task.get("assigned_to"),
@@ -175,6 +213,8 @@ def _postprocess_completed_task(
     full_task = db.get_task(task_id)
     if full_task:
         review_scheduler.schedule_review(full_task)
+        if task_type == "review":  # PB-42: the review's critical findings become fix tasks, which are reviewed again
+            review_scheduler.schedule_fix_tasks(full_task, review_scheduler.critical_findings(output))
     return {"ok": True, "validation": "ok"}
 
 
@@ -195,21 +235,29 @@ def submit_result(
     if not files and request.status == "done" and task_type != "benchmark":
         files = val_module.extract_files_from_output(task_type, request.output) or None
 
+    status = request.status if request.status in ("done", "failed") else "failed"
+    agent = db.get_agent(task.get("assigned_to") or "") or {}
     db.submit_task_result_with_files(
         task_id=task_id,
-        status=request.status,
+        status=status,
         output=request.output,
         files=files,
         tokens_per_second=request.tokens_per_second,
         performed_by=task.get("assigned_to"),
+        generation_ms=request.generation_ms,
+        performed_model=agent.get("model"),
     )
 
+    if status == "failed":  # the agent could not run it (model down, empty answer): another try, by another agent if any
+        failed_by = db.record_failure(task_id, task.get("assigned_to"))
+        outcome = db.requeue_task(task_id)
+        db.log_event("task_failed", project_id=task.get("project_id"), agent_id=task.get("assigned_to"),
+                     payload={"task_id": task_id, "outcome": outcome, "failed_agents": failed_by, "message": request.output[:300]})
+        return {"ok": True, "validation": "failed", "requeue_outcome": outcome}
     if task_type == "benchmark":
         _score_benchmark_task(task, request.output, request.tokens_per_second)
         return {"ok": True}
-    if request.status == "done":
-        return _postprocess_completed_task(task_id, task, task_type, request.output, files)
-    return {"ok": True, "validation": "skipped"}
+    return _postprocess_completed_task(task_id, task, task_type, request.output, files)
 
 
 class FixTaskRequest(BaseModel):

@@ -94,7 +94,7 @@ def select_agent(
     task_context_tokens: int,
     available_agents: list[dict],
     all_scores: dict[str, dict[str, float]],
-    exclude_agent_id: str | None = None,
+    exclude_agent_id: str | set[str] | list[str] | None = None,
 ) -> tuple[str | None, dict]:
     """
     Select the best agent for a task.
@@ -110,10 +110,18 @@ def select_agent(
     """
     # Filter to online agents only; optionally exclude the task's original author (PB-43)
     online = [a for a in available_agents if _is_online(a)]
-    if exclude_agent_id:
-        online = [a for a in online if a["agent_id"] != exclude_agent_id]
+    excluded = {exclude_agent_id} if isinstance(exclude_agent_id, str) else set(exclude_agent_id or ())
+    if excluded:
+        online = [a for a in online if a["agent_id"] not in excluded]
     if not online:
-        return None, {"reason": "No online agents", "candidates": []}
+        return None, {"reason": "No online agents", "candidates": [], "excluded": sorted(excluded),
+                      "summary": "Uygun çevrimiçi ajan yok" + (f" ({', '.join(sorted(excluded))} hariç tutuldu)" if excluded else "") + "; görev bekliyor."}
+    too_small = [a for a in online if task_context_tokens > 0 and (a.get("context_length") or 0) and task_context_tokens > a["context_length"]]
+    online = [a for a in online if a not in too_small]  # a model that cannot hold the task is never given it
+    if not online:
+        return None, {"reason": "Context too large", "candidates": [], "task_context_tokens": task_context_tokens,
+                      "summary": f"Görev yaklaşık {task_context_tokens} token; çevrimiçi ajanların bağlam penceresi yetmiyor "
+                                 f"({', '.join(f'{a['agent_id']}: {a.get('context_length')}' for a in too_small)}); görev bekliyor."}
 
     candidates = []
     for agent in online:
@@ -141,12 +149,24 @@ def select_agent(
 
     best_score, best_agent_id, best_breakdown = candidates[0]
 
+    chosen = next(a for a in online if a["agent_id"] == best_agent_id)
     reason = {
         "selected_agent": best_agent_id,
         "score": best_score,
         "breakdown": best_breakdown,
+        "task_context_tokens": task_context_tokens,
         "all_candidates": [
             {"agent_id": c[1], "score": c[0]} for c in candidates
         ],
+        "skipped_for_context": [a["agent_id"] for a in too_small],
+        "summary": _summary(best_agent_id, best_breakdown, task_context_tokens, chosen.get("context_length") or 0, len(candidates)),
     }
     return best_agent_id, reason
+
+
+def _summary(agent_id: str, breakdown: dict, tokens: int, window: int, count: int) -> str:
+    """Why this agent, in one readable line: capability, context fit and load."""
+    fit = f"bağlam {tokens}/{window} token, sığıyor" if window and tokens else "bağlam penceresi bilinmiyor" if tokens else "bağlam ölçülmedi"
+    load = "meşgul (yük cezası)" if breakdown.get("load_penalty") else "boşta"
+    return (f"{agent_id} seçildi ({count} aday): yetenek puanı {breakdown.get('weighted_capability', 0)}, {fit}, "
+            f"{load}, toplam {breakdown.get('final_score', 0)}.")

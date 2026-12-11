@@ -21,12 +21,47 @@ def _validate_python_output(output: str, files: list[dict] | None) -> tuple[bool
     return True, ""
 
 
+def _python_sources(output: str, files: list[dict] | None) -> list[str]:
+    return [f["content"] for f in files or () if f.get("path", "").endswith(".py")] or _extract_python(output)
+
+
+def _check_type(task_type: str, output: str, files: list[dict] | None) -> str:
+    """What the task's output lacks for its type ("" when it has what it must)."""
+    paths = [f.get("path", "") for f in files or ()]
+    if task_type == "backend":
+        sources = _python_sources(output, files)
+        if not sources:
+            return "Arka uç görevi Python kodu içermiyor (```python bloğu ya da .py dosyası yok)."
+        if not any(re.search(r"^\s*(?:async\s+)?def \w+|@\w+\.(?:get|post|put|patch|delete)\(", s, re.MULTILINE) for s in sources):
+            return "Arka uç kodunda hiç fonksiyon ya da uç nokta yok."
+    elif task_type == "testing":
+        if not any(re.search(r"^\s*(?:async\s+)?def test_\w+", s, re.MULTILINE) for s in _python_sources(output, files)):
+            return "Test görevi hiç test fonksiyonu (def test_...) içermiyor."
+    elif task_type == "frontend":
+        if not any(p.endswith(".html") for p in paths) and not re.search(r"<(?:!doctype|html|body)\b", output, re.IGNORECASE):
+            return "Arayüz görevi HTML sayfası içermiyor."
+    elif task_type in ("database", "database_schema"):
+        if not re.search(r"\bCREATE\s+TABLE\b", output + "".join(f.get("content", "") for f in files or ()), re.IGNORECASE):
+            return "Veritabanı görevi CREATE TABLE içermiyor."
+    elif task_type == "review" and not re.search(r"^\s*(?:[-*]|\d+[.)])\s+\S", output, re.MULTILINE):
+        return "İnceleme bulguları liste olarak yazılmamış."
+    return ""
+
+
 def validate_result(task_type: str, output: str, files: list[dict] | None = None) -> tuple[bool, str]:
-    """Returns (ok, error_message). An empty error_message means validation passed."""
+    """Returns (ok, error_message). An empty error_message means validation passed.
+
+    Length alone is never enough: the output must hold what its task type produces (code with functions, tests, a page,
+    a schema, listed findings), Python must parse, and an error the agent wrote instead of a result fails.
+    """
     if not output or not output.strip():
         return False, "Boş çıktı."
     if len(output.strip()) < 20:
         return False, "Çıktı çok kısa (< 20 karakter)."
+    if re.match(r"\s*(HATA|ERROR)\s*:", output):
+        return False, f"Ajan sonuç yerine hata gönderdi: {output.strip()[:160]}"
+    if missing := _check_type(task_type, output, files):
+        return False, missing
     if task_type in ("backend", "testing"):
         return _validate_python_output(output, files)
     return True, ""

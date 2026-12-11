@@ -107,6 +107,8 @@ def submit_task_result_with_files(
 ) -> None:
     """Submit task result including optional files list. Records perf_ms from assignment."""
     performed_by: str | None = options.get("performed_by")
+    generation_ms: int | None = options.get("generation_ms")
+    performed_model: str | None = options.get("performed_model")
     with _connect() as conn:
         row = conn.execute("SELECT assigned_at FROM tasks WHERE id = ?", (task_id,)).fetchone()
         perf_ms: int | None = None
@@ -120,7 +122,8 @@ def submit_task_result_with_files(
                 pass
         conn.execute(
             "UPDATE tasks SET status = ?, result = ?, result_at = ?, tokens_per_second = ?, "
-            "files = ?, attempt = attempt + 1, perf_ms = ?, performed_by = COALESCE(?, performed_by) WHERE id = ?",
+            "files = ?, attempt = attempt + 1, perf_ms = ?, performed_by = COALESCE(?, performed_by), "
+            "generation_ms = ?, performed_model = COALESCE(?, performed_model) WHERE id = ?",
             (
                 status,
                 output,
@@ -129,6 +132,8 @@ def submit_task_result_with_files(
                 json.dumps(files, ensure_ascii=False) if files else None,
                 perf_ms,
                 performed_by,
+                generation_ms,
+                performed_model,
                 task_id,
             ),
         )
@@ -165,6 +170,36 @@ def requeue_task(task_id: int, max_attempts: int = MAX_ATTEMPTS) -> str:
             (task_id,),
         )
         return "requeued"
+
+
+def record_failure(task_id: int, agent_id: str | None) -> list[str]:
+    """One more failure for the task; the agent that failed it is kept so the retry goes to another one. The agents that
+    failed it so far."""
+    with _connect() as conn:
+        row = conn.execute("SELECT details FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        details = json.loads(row["details"] or "{}") if row else {}
+        failed = [a for a in details.get("failed_agents", []) if a]
+        if agent_id and agent_id not in failed:
+            failed.append(agent_id)
+        details["failed_agents"] = failed
+        conn.execute("UPDATE tasks SET failures = failures + 1, details = ? WHERE id = ?", (json.dumps(details, ensure_ascii=False), task_id))
+    return failed
+
+
+def save_project_check(project_id: int, kind: str, **result: Any) -> int:
+    """One run of the built app's checks (tests, endpoints, pages) with its exit code and summary."""
+    with _connect() as conn:
+        cursor = conn.execute(
+            "INSERT INTO project_checks (project_id, kind, round, exit_code, passed, failed, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (project_id, kind, int(result.get("round", 1)), result.get("exit_code"), int(result.get("passed", 0)), int(result.get("failed", 0)),
+             str(result.get("summary", ""))[:4000], _utc_now()),
+        )
+        return cursor.lastrowid or 0
+
+
+def list_project_checks(project_id: int) -> list[dict]:
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM project_checks WHERE project_id = ? ORDER BY id", (project_id,)).fetchall()]
 
 
 def release_all_ready_tasks() -> int:
