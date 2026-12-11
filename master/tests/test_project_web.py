@@ -221,3 +221,18 @@ def test_changed_code_in_a_build_starts_on_an_empty_database(tmp_path, monkeypat
     main.write_text("v2", encoding="utf-8")
     asyncio.run(run._start(False))
     assert not (tmp_path / ".data" / "bookstore.db").exists()
+
+
+def test_definitions_a_merge_dropped_are_taken_back_from_the_agents_versions():
+    """Live run, 11 Dec (Task Manager): merging two agents' main.py lost the Pydantic models one of them wrote."""
+    import ast
+
+    import project_web
+
+    first = "from pydantic import BaseModel\n\nclass ProjectCreate(BaseModel):\n    name: str\n\nLIMIT = 100\n"
+    second = "from fastapi import FastAPI\napp = FastAPI()\n\n@app.post('/p')\ndef p(body: ProjectCreate):\n    return body.name[:LIMIT]\n"
+    merged = project_web._restore_missing(second, [("T3", first), ("T4", second)])
+    compile(merged, "main.py", "exec")
+    assert not project_web._undefined(ast.parse(merged))
+    assert "class ProjectCreate" in merged and "from pydantic import BaseModel" in merged and "LIMIT = 100" in merged
+    assert project_web._restore_missing(merged, [("T3", first)]) == merged

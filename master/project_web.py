@@ -82,6 +82,61 @@ async def _merged_python(path: str, versions: list[tuple[str, str]]) -> tuple[st
     return code, bool(code.strip())
 
 
+def _undefined(tree) -> set[str]:
+    import ast
+    import builtins
+
+    known = set(dir(builtins))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            known.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            known |= {(a.asname or a.name).split(".")[0] for a in node.names}
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            known.add(node.id)
+        elif isinstance(node, ast.arg):
+            known.add(node.arg)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            known.add(node.name)
+    return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - known
+
+
+def _restore_missing(code: str, versions: list[tuple[str, str]]) -> str:
+    """A merge that drops definitions (the Pydantic models one agent wrote, used by the other's routes) leaves code that
+    stops at start with NameError. Each name used but defined nowhere is taken back from the agent's version that defines
+    it, with that version's import lines it needs, and put after the imports."""
+    import ast
+
+    for _ in range(4):
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return code
+        missing = _undefined(tree)
+        if not missing:
+            return code
+        adds, imports = [], []
+        for _key, text in versions:
+            try:
+                other = ast.parse(text)
+            except SyntaxError:
+                continue
+            for node in other.body:
+                name = getattr(node, "name", None) or (node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else None)
+                if name in missing:
+                    adds.append(ast.get_source_segment(text, node) or "")
+                    missing.discard(name)
+                    imports += [ast.get_source_segment(text, n) or "" for n in other.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+        if not adds:
+            return code
+        lines = code.splitlines(keepends=True)
+        after = max((n.end_lineno for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))), default=0)
+        new_imports = [line + "\n" for line in dict.fromkeys(imports) if line and line not in code]
+        block = "".join(new_imports) + "\n\n" + "\n\n\n".join(adds) + "\n\n\n"
+        code = "".join(lines[:after]) + block + "".join(lines[after:])
+    return code
+
+
 def _side_by_side(path: str, versions: list[tuple[str, str]]) -> dict[str, str]:
     pure = PurePosixPath(path)
     return {path: versions[0][1], **{str(pure.with_name(f"{pure.stem}-{key}{pure.suffix}")): text for key, text in versions[1:]}}
@@ -104,6 +159,7 @@ async def assemble(project_id: int) -> tuple[dict[str, str], list[str]]:
             files[path] = versions[0][1]
         elif path.endswith(".py"):
             files[path], merged = await _merged_python(path, versions)
+            files[path] = _restore_missing(files[path], versions)
             notes.append(f"{path}: {len(versions)} ajanın sürümü model tarafından birleştirildi." if merged else f"{path}: birleştirme derlenmedi; son sürüm kullanıldı.")
             resolved[path] = "model birleştirdi" if merged else "birleştirme derlenmedi, son sürüm alındı"
         elif path.endswith(".sql"):
