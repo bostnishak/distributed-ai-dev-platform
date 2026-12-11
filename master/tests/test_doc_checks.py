@@ -251,3 +251,23 @@ def test_an_undefined_setup_call_and_a_misnamed_path_hole_are_mended(tmp_path):
     exec(compile(text, "main.py", "exec"), namespace)
     assert namespace["CALLS"] == [1]
     assert not project_live.known_calls(source) and not project_live.path_names(source)
+
+
+def test_a_context_manager_connection_used_plainly_and_a_missing_dependency_are_wired(tmp_path):
+    """Live run, 11 Dec (Task Manager): conn = get_db_connection() on a @contextmanager stopped the app, and the routes
+    used Depends(get_db) that was never defined."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "import sqlite3\nfrom contextlib import contextmanager\nfrom fastapi import Depends, FastAPI\napp = FastAPI()\n"
+        "@contextmanager\ndef get_db_connection():\n    conn = sqlite3.connect(':memory:')\n    yield conn\n    conn.close()\n\n"
+        "def setup():\n    conn = get_db_connection()\n    return conn.cursor().execute('SELECT 1').fetchone()\n\n"
+        "@app.get('/x')\ndef x(db=Depends(get_db)):\n    return db.execute('SELECT 2').fetchone()\n", encoding="utf-8")
+    assert project_live.db_helpers(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["setup"]() == (1,)
+    dependency = namespace["get_db"]()
+    assert next(dependency).execute("SELECT 2").fetchone() == (2,)
+    assert not project_live.db_helpers(source)

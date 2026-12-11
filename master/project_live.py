@@ -311,6 +311,55 @@ def known_calls(source: Path) -> bool:
     return changed
 
 
+_CONN_NAME = re.compile(r"^(?:get_|open_|create_)?(?:db|database|sqlite)?_?(?:conn|connection|db|database)$")
+
+
+def db_helpers(source: Path) -> bool:
+    """Two ways small models wire the connection wrong: `conn = get_db_connection()` on a @contextmanager function hands
+    back the manager, not the connection ('has no attribute cursor'); and `Depends(get_db)` names a dependency that
+    was never written (NameError). The first becomes `get_db_connection().__enter__()`; for the second a get_db that
+    yields the file's own connection is added. Whether the file changed."""
+    import ast
+
+    text = source.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    managers = {name for name, n in funcs.items() if any(getattr(d, "id", getattr(d, "attr", "")) == "contextmanager" for d in n.decorator_list)}
+    lines = text.splitlines(keepends=True)
+    changed = False
+    in_with = {id(item.context_expr) for n in ast.walk(tree) if isinstance(n, (ast.With, ast.AsyncWith)) for item in n.items}
+    for n in ast.walk(tree):
+        if (isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+                and n.value.func.id in managers and id(n.value) not in in_with and n.lineno == n.end_lineno):
+            row = lines[n.lineno - 1]
+            call = f"{n.value.func.id}("
+            at = row.find(call)
+            end = row.find(")", at) + 1
+            if at >= 0 and end > 0 and ".__enter__()" not in row:
+                lines[n.lineno - 1] = row[:end] + ".__enter__()" + row[end:]
+                changed = True
+    text = "".join(lines)
+    stored = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+    imported = {(a.asname or a.name) for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    wanted = sorted({m[1] for m in re.finditer(r"Depends\(\s*(\w+)\s*\)", text)} - set(funcs) - stored - imported)
+    makers = [name for name in funcs if _CONN_NAME.match(name) and name not in wanted]
+    if wanted and makers:
+        maker = makers[0]
+        body = (f"    with {maker}() as conn:\n        yield conn\n" if maker in managers
+                else f"    conn = {maker}()\n    try:\n        yield conn\n    finally:\n        conn.close()\n")
+        block = "".join(f"def {name}():  # platform: the dependency the routes name\n{body}\n\n" for name in wanted)
+        first = re.search(r"^@\w+\.(?:get|post|put|patch|delete|on_event|middleware)\b", text, re.MULTILINE)
+        at = first.start() if first else len(text)
+        text = text[:at] + block + text[at:]
+        changed = True
+    if changed:
+        source.write_text(text, encoding="utf-8", newline="\n")
+    return changed
+
+
 _PATH_ROUTE = re.compile(r"(@\w+\.(?:get|post|put|patch|delete)\(\s*[\"'])([^\"']*)([\"'][^\n]*\)\n(?:@[^\n]*\n)*(?:async\s+)?def\s+\w+\()([^)]*)\)")
 
 
@@ -413,6 +462,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         closing_cursors(source)
         sqlite_words(source)
         known_calls(source)
+        db_helpers(source)
         path_names(source)
         schema_applied(ws_dir, source)
         no_sample_rows(source)
