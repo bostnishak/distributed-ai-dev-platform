@@ -9,6 +9,7 @@ opened in a real browser; what still fails is said, not hidden.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import html as html_lib
 import json
 import os
@@ -198,8 +199,13 @@ def _code(answer: str, kind: str) -> str:
 def _repair_model() -> str:
     """Repairs favour speed over polish: the small coder model that also writes the pages fits the graphics card whole, so the
     machine neither swaps models nor offloads layers (the 35B model took five minutes for one repair)."""
+    have = ai_team.installed()
+    if REQUESTED.get():  # a change the user asked for and waits for: the larger coder model when it is installed
+        wanted = os.environ.get("TEAM_REVISE_MODEL", "qwen2.5-coder:14b")
+        if wanted in have:
+            return wanted
     chosen = os.environ.get("TEAM_REPAIR_MODEL", "qwen2.5-coder:7b")
-    return chosen if chosen in ai_team.installed() else ai_team.model("backend")
+    return chosen if chosen in have else ai_team.model("backend")
 
 
 async def _ask(system: str, user: str, strong: bool = False) -> str:
@@ -228,7 +234,12 @@ async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[s
     ask = (f"Kullanıcının isteği (istenen kitaplık ve özellikleri buradan al):\n{asked or 'yok'}\n\nVarlıklar: {json.dumps(spec.get('entities', []), ensure_ascii=False)}\nBulunması ZORUNLU uç noktalar (bu yazımla): {paths}\nEksik uç noktalar: {wanted}\nÇalışırken görülen hatalar: {'; '.join(faults) or 'yok'}\n"
            f"Sunucunun hata kaydı:\n{log or 'yok'}\n\n"
            f"Mevcut backend/main.py:\n```python\n{main.read_text(encoding='utf-8')}```")
-    limit = max(90.0, min(float(_REPAIR_S), build_clock.left() - 450))  # one repair may not use the time the pages and their checks need
+    # one repair in a build may not use the time the pages and their checks need; a change the user asked for ("Düzelt") is
+    # what the user waits for, so the model gets longer (a 14B model on an 8 GB card needs about five minutes)
+    if REQUESTED.get():
+        limit = max(90.0, min(float(_REVISE_S), build_clock.left() - 120))
+    else:
+        limit = max(90.0, min(float(_REPAIR_S), build_clock.left() - 450))
     try:
         answer = await asyncio.wait_for(_ask(load_prompt("integrate_backend.txt"), ask, strong=True), limit)
     except TimeoutError:
@@ -511,6 +522,8 @@ def failing_pages(notes: list[str]) -> dict[str, str]:
 
 _PAGE_ASK_S = 170  # the longest one page may take to write
 _REPAIR_S = 180  # the longest one backend repair by the strong model may take
+_REVISE_S = int(os.environ.get("TEAM_REVISE_S", "600"))  # the longest a requested change may take
+REQUESTED: contextvars.ContextVar[bool] = contextvars.ContextVar("requested_change", default=False)  # set while a "Düzelt" request runs
 _PAGE_S = 60  # a page that keeps the browser busy longer than this is broken (an endless loop, a crash)
 _PAGE_RESERVE_S = 330  # a page is written by the model only while this much of the budget is left (its checks still follow)
 _ONE_PAGE = "import craft_check, json, sys; print('\\n' + json.dumps(craft_check.problems(sys.argv[1], 'app')))"

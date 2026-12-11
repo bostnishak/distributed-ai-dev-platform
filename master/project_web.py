@@ -431,6 +431,7 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
 
     job = JOBS[project_id]
     job["ends_at"] = build_clock.start()
+    project_integrate.REQUESTED.set(True)
     ws_dir = wb.safe_workspace_dir(f"proje-{project_id}")
     meta = wb.load_workspace_meta(ws_dir)
     built = meta.get("built") or {"language": (meta.get("service") or {}).get("language", "")}

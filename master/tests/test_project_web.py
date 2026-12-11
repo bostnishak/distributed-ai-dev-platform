@@ -132,3 +132,17 @@ def test_the_template_page_uses_the_documents_path_and_leaves_server_fields_out(
     section = crud_page._section(spec, spec["entities"][0])
     assert section["list"] == "/api/books"
     assert [f["name"] for f in section["fields"]] == ["title"]
+
+
+def test_a_requested_change_gets_the_larger_model_and_more_time(monkeypatch):
+    """Live run, 11 Dec: the 7B model broke the search while applying a change and the 14B one ran out of its 3 minutes."""
+    import ai_team
+    import project_integrate
+
+    monkeypatch.setattr(ai_team, "installed", lambda: ["qwen2.5-coder:7b", "qwen2.5-coder:14b"])
+    assert project_integrate._repair_model() == "qwen2.5-coder:7b"
+    token = project_integrate.REQUESTED.set(True)
+    try:
+        assert project_integrate._repair_model() == "qwen2.5-coder:14b"
+    finally:
+        project_integrate.REQUESTED.reset(token)
