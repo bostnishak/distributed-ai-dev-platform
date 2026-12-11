@@ -537,9 +537,25 @@ async def open_in_web(project_id: int, rebuild: bool = False) -> dict[str, Any]:
     if known and (not known.get("done") or (not rebuild and known.get("url") and not known.get("error"))):
         return known
     again = not rebuild and not known and _built_before(project_id)
+    if not again:
+        _set_aside_old_data(project_id)
     JOBS[project_id] = {"stage": "Daha önce oluşturulan uygulama başlatılıyor" if again else "Başlıyor", "done": False, "notes": []}
     asyncio.get_running_loop().create_task(_guarded(project_id, _reopen if again else _build))
     return JOBS[project_id]
+
+
+def _set_aside_old_data(project_id: int) -> None:
+    """A new build writes new code: a database left by the earlier build keeps its old tables (CREATE TABLE IF NOT EXISTS
+    does not change them) and the new code fails on them. The old files are moved to .data/onceki/<time>/, not deleted."""
+    import workspace_builder as wb
+
+    data = wb.safe_workspace_dir(f"proje-{project_id}") / ".data"
+    old = [p for p in data.glob("*") if p.is_file() and p.suffix in (".db", ".sqlite", ".sqlite3")] if data.is_dir() else []
+    if old:
+        keep = data / "onceki" / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        keep.mkdir(parents=True, exist_ok=True)
+        for path in old:
+            path.rename(keep / path.name)
 
 
 _PARTS = {"pages", "backend", "both"}

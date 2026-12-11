@@ -180,3 +180,18 @@ def test_a_requested_change_that_breaks_working_endpoints_is_undone(tmp_path, mo
     asyncio.run(project_web._changed_backend(Run(), tmp_path, "istek", job))
     assert main.read_text(encoding="utf-8") == "ESKI"
     assert "geri alındı" in job["notes"][-1]
+
+
+def test_a_new_build_sets_the_old_database_aside_instead_of_starting_on_it(tmp_path, monkeypatch):
+    """Live run, 11 Dec: the old app.db kept a NOT NULL created_at column and the rebuilt code crashed inserting into it."""
+    import project_web
+    import workspace_builder as wb
+
+    ws = tmp_path / "proje-1"
+    (ws / ".data").mkdir(parents=True)
+    (ws / ".data" / "app.db").write_bytes(b"eski")
+    (ws / ".data" / "keys.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(wb, "safe_workspace_dir", lambda name: tmp_path / name)
+    project_web._set_aside_old_data(1)
+    assert not (ws / ".data" / "app.db").exists() and (ws / ".data" / "keys.json").exists()
+    assert [p.read_bytes() for p in (ws / ".data" / "onceki").rglob("app.db")] == [b"eski"]
