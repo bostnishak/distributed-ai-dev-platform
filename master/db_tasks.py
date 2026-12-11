@@ -355,11 +355,11 @@ def get_perf_stats(project_id: int | None = None) -> dict:
     network) and the model's own generation time (generation_ms, measured by Ollama). Tokens/s is only Ollama's own
     measure; when no task reported one the value is None, shown as "ölçülmedi".
     """
-    where, params = ("WHERE project_id = ?", [project_id]) if project_id is not None else ("", [])
+    columns = ("SELECT type, status, assigned_to, performed_by, performed_model, perf_ms, generation_ms, tokens_per_second, "
+               "COALESCE(failures, 0) AS failures FROM tasks")
     with _connect() as conn:
-        rows = [dict(r) for r in conn.execute(
-            f"SELECT type, status, assigned_to, performed_by, performed_model, perf_ms, generation_ms, tokens_per_second, "
-            f"COALESCE(failures, 0) AS failures FROM tasks {where}", params).fetchall()]
+        found = conn.execute(columns + " WHERE project_id = ?", (project_id,)) if project_id is not None else conn.execute(columns)
+        rows = [dict(r) for r in found.fetchall()]
     done = [r for r in rows if r["status"] == "done"]
     ended = [r for r in rows if r["status"] in ("done", "failed")]
     groups: dict[tuple, list[dict]] = {}

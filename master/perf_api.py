@@ -65,6 +65,12 @@ def resolve_conflict(project_id: int, conflict_id: int, resolution: str = "manua
     return {"ok": ok}
 
 
+@router.get("/api/projects/{project_id}/checks")
+def project_checks(project_id: int):
+    """Every real run of the project's own tests: round, exit code, passed/failed counts and the end of the output."""
+    return db.list_project_checks(project_id)
+
+
 @router.get("/api/events")
 def list_events(limit: int = 50, project_id: int | None = None):
     """Return recent platform events (task assignments, completions, conflicts)."""

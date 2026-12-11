@@ -61,14 +61,14 @@ async def _installed() -> set[str]:
     return names | {name.removesuffix(":latest") for name in names}
 
 
-async def _run(model: str, task: dict[str, Any]) -> tuple[str, float | None]:
-    """The member's own model, through the gateway like every other model call of the master."""
+async def _run(model: str, task: dict[str, Any]) -> tuple[str, float | None, int | None]:
+    """The member's own model, through the gateway like every other model call of the master: (text, tokens/s, ms)."""
     import gateway
 
     result = await gateway.default_client.chat([{"role": "user", "content": _prompt_for(task)}], model=model, profile="code", num_predict=8000,
                                                timeout_s=900.0, feature="local_standin", max_retries=0)
-    seconds = (getattr(result, "latency_ms", 0) or 0) / 1000
-    return result.content, (getattr(result, "tokens_out", 0) / seconds if seconds else None)
+    latency = int(getattr(result, "latency_ms", 0) or 0)
+    return result.content, (getattr(result, "tokens_out", 0) / (latency / 1000) if latency else None), latency or None
 
 
 async def step() -> bool:
@@ -90,11 +90,11 @@ async def step() -> bool:
             log.info("[yerel yedek] %s (%s) görev #%s %s aldı; ajanı bağlı değil, bu bilgisayarda çalışıyor", agent["member_name"], agent["model"], task["id"], task.get("type"))
             db.update_heartbeat(agent["agent_id"], "busy")
             try:
-                output, speed = await _run(agent["model"], task)
-                status = "done"
-            except (httpx.HTTPError, OSError, ValueError) as exc:
-                output, speed, status = f"HATA: Görev yürütülemedi — {exc}", None, "failed"
-            await asyncio.to_thread(tasks_api.submit_result, task["id"], tasks_api.TaskResultRequest(status=status, output=output, tokens_per_second=speed), None)
+                output, speed, took = await _run(agent["model"], task)
+                status = "done" if output.strip() else "failed"
+            except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
+                output, speed, took, status = f"HATA: Görev yürütülemedi — {exc}", None, None, "failed"
+            await asyncio.to_thread(tasks_api.submit_result, task["id"], tasks_api.TaskResultRequest(status=status, output=output, tokens_per_second=speed, generation_ms=took), None)
             db.update_heartbeat(agent["agent_id"], "idle")
             log.info("[yerel yedek] %s görev #%s bitti (%s)", agent["member_name"], task["id"], status)
             return True

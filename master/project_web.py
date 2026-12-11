@@ -11,6 +11,7 @@ import asyncio
 import html
 import json
 import re
+import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,6 +30,7 @@ import project_integrate
 import project_langs
 import project_live
 import project_run
+import project_tests
 import service_run
 from prompt_loader import load_prompt
 
@@ -87,18 +89,34 @@ async def assemble(project_id: int) -> tuple[dict[str, str], list[str]]:
     """(files, notes) of the whole project."""
     files: dict[str, str] = {}
     notes: list[str] = []
+    resolved: dict[str, str] = {}
     for path, versions in collected(project_id).items():
         if len(versions) == 1:
             files[path] = versions[0][1]
         elif path.endswith(".py"):
             files[path], merged = await _merged_python(path, versions)
             notes.append(f"{path}: {len(versions)} ajanın sürümü model tarafından birleştirildi." if merged else f"{path}: birleştirme derlenmedi; son sürüm kullanıldı.")
+            resolved[path] = "model birleştirdi" if merged else "birleştirme derlenmedi, son sürüm alındı"
         elif path.endswith(".sql"):
             files[path] = "\n\n".join(f"-- {key}\n{text}" for key, text in versions)
+            resolved[path] = "şemalar art arda eklendi"
         else:
             files.update(_side_by_side(path, versions))
             notes.append(f"{path}: {len(versions)} ajanın sürümü yan yana kondu.")
+            resolved[path] = "sürümler yan yana kondu"
+    if resolved:
+        _close_conflicts(project_id, resolved)
     return files, notes
+
+
+def _close_conflicts(project_id: int, resolved: dict[str, str]) -> None:
+    """A conflict is closed only by the content the final project now has; how it was resolved is recorded."""
+    try:
+        open_ones = [c for c in db.list_conflicts(project_id) if not c.get("resolved_at") and c.get("file_path") in resolved]
+    except sqlite3.Error:
+        return
+    for conflict in open_ones:
+        db.resolve_conflict(conflict["id"], resolved[conflict["file_path"]])
 
 
 def _workspace(project: dict[str, Any], files: dict[str, str]) -> Path:
@@ -328,6 +346,8 @@ async def _build(project_id: int) -> None:
             (ws_dir / "ui" / "index.html").write_text(_index([f"/ui/{name}" for name in written], project["name"]), encoding="utf-8", newline="\n")
         job["stage"] = "Uygulama son haliyle başlatılıyor"
         url = await run.pages_checked(await run.started(keep_ui=True), drafts)
+    said, url = await _agent_tests(run, project_id, url)
+    notes += said
     job["stage"] = "Uç noktalar ve sayfalar deneniyor"
     faults = [] if run.backend_ok else await asyncio.to_thread(project_integrate.called, url, spec)
     notes.append("Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]))
@@ -336,6 +356,21 @@ async def _build(project_id: int) -> None:
     notes += await asyncio.to_thread(_delivery, ws_dir, asked)
     job.update(url=url, running=True, notes=[*notes, *seen, "Denemede eklenen kayıtlar silindi; uygulama boş veritabanıyla açıldı."])
     _remember(ws_dir, asked["language"], job["notes"])
+
+
+async def _agent_tests(run: _Run, project_id: int, url: str) -> tuple[list[str], str]:
+    """The agents' own tests run in the sandbox; failures go back to the integration agent while there is time (two runs
+    at most). (notes, the address of the app after any repair)."""
+    fixed_url: list[str] = []
+
+    async def repair(faults: list[str]) -> bool:
+        if run.platform_written or not build_clock.allows(400) or not await run.fixed(faults):
+            return False
+        fixed_url.append(await run.started(keep_ui=True))
+        return True
+
+    notes = await project_tests.checked(project_id, run.ws_dir, repair, lambda line: run.job.update(stage=line))
+    return notes, fixed_url[-1] if fixed_url else url
 
 
 async def _seen(run: _Run, url: str, ws_dir: Path) -> list[str]:

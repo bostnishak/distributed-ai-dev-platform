@@ -25,27 +25,41 @@ def _python_sources(output: str, files: list[dict] | None) -> list[str]:
     return [f["content"] for f in files or () if f.get("path", "").endswith(".py")] or _extract_python(output)
 
 
+def _backend(output: str, files: list[dict] | None) -> str:
+    sources = _python_sources(output, files)
+    if not sources:
+        return "Arka uç görevi Python kodu içermiyor (```python bloğu ya da .py dosyası yok)."
+    if not any(re.search(r"^\s*(?:async\s+)?def \w+|@\w+\.(?:get|post|put|patch|delete)\(", s, re.MULTILINE) for s in sources):
+        return "Arka uç kodunda hiç fonksiyon ya da uç nokta yok."
+    return ""
+
+
+def _testing(output: str, files: list[dict] | None) -> str:
+    has_test = any(re.search(r"^\s*(?:async\s+)?def test_\w+", s, re.MULTILINE) for s in _python_sources(output, files))
+    return "" if has_test else "Test görevi hiç test fonksiyonu (def test_...) içermiyor."
+
+
+def _frontend(output: str, files: list[dict] | None) -> str:
+    has_page = any(f.get("path", "").endswith(".html") for f in files or ()) or re.search(r"<(?:!doctype|html|body)\b", output, re.IGNORECASE)
+    return "" if has_page else "Arayüz görevi HTML sayfası içermiyor."
+
+
+def _database(output: str, files: list[dict] | None) -> str:
+    text = output + "".join(f.get("content", "") for f in files or ())
+    return "" if re.search(r"\bCREATE\s+TABLE\b", text, re.IGNORECASE) else "Veritabanı görevi CREATE TABLE içermiyor."
+
+
+def _review(output: str, _files: list[dict] | None) -> str:
+    return "" if re.search(r"^\s*(?:[-*]|\d+[.)])\s+\S", output, re.MULTILINE) else "İnceleme bulguları liste olarak yazılmamış."
+
+
+_CHECKS = {"backend": _backend, "testing": _testing, "frontend": _frontend, "database": _database, "database_schema": _database, "review": _review}
+
+
 def _check_type(task_type: str, output: str, files: list[dict] | None) -> str:
     """What the task's output lacks for its type ("" when it has what it must)."""
-    paths = [f.get("path", "") for f in files or ()]
-    if task_type == "backend":
-        sources = _python_sources(output, files)
-        if not sources:
-            return "Arka uç görevi Python kodu içermiyor (```python bloğu ya da .py dosyası yok)."
-        if not any(re.search(r"^\s*(?:async\s+)?def \w+|@\w+\.(?:get|post|put|patch|delete)\(", s, re.MULTILINE) for s in sources):
-            return "Arka uç kodunda hiç fonksiyon ya da uç nokta yok."
-    elif task_type == "testing":
-        if not any(re.search(r"^\s*(?:async\s+)?def test_\w+", s, re.MULTILINE) for s in _python_sources(output, files)):
-            return "Test görevi hiç test fonksiyonu (def test_...) içermiyor."
-    elif task_type == "frontend":
-        if not any(p.endswith(".html") for p in paths) and not re.search(r"<(?:!doctype|html|body)\b", output, re.IGNORECASE):
-            return "Arayüz görevi HTML sayfası içermiyor."
-    elif task_type in ("database", "database_schema"):
-        if not re.search(r"\bCREATE\s+TABLE\b", output + "".join(f.get("content", "") for f in files or ()), re.IGNORECASE):
-            return "Veritabanı görevi CREATE TABLE içermiyor."
-    elif task_type == "review" and not re.search(r"^\s*(?:[-*]|\d+[.)])\s+\S", output, re.MULTILINE):
-        return "İnceleme bulguları liste olarak yazılmamış."
-    return ""
+    check = _CHECKS.get(task_type)
+    return check(output, files) if check else ""
 
 
 def validate_result(task_type: str, output: str, files: list[dict] | None = None) -> tuple[bool, str]:
