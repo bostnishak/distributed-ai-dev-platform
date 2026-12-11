@@ -8,13 +8,16 @@
 | Scrum Master | Zeynep Duru Küçük |
 | Yöntem | Start / Stop / Continue |
 
+
+> **Durum notu (11 Aralık 2026, kod denetimi sonrası):** Bu belgenin tarihi 16 Aralık 2026; toplantı ve son demo henüz yapılmadı. Aşağıda *gerçekleşti* gibi duran demo, hoca geri bildirimi, puanlar ve gerçek saatler **taslaktır**; ekip toplantıdan sonra gerçek değerlerle doldurmalıdır (bkz. `docs/scrum/ekip-doldurmali.md`). Test sayıları 11 Aralık'taki gerçek çalıştırmadan alınmıştır.
+
 ## İyi Gidenler (Continue)
 
 **Pano ilk sprintten sonra en çok "vay be" duyduğumuz özellik.** `dashboard.js` tek dosyada yazıldı ve mevcut `api()` / `h()` yardımcılarını yeniden kullanarak sıfırdan gereksiz bağımlılık eklenmedi. 10 saniyelik auto-refresh `ctx.poll` mekanizmasını zaten varolan rotadan aldı.
 
 **`perf_ms` ölçümü beklentimizden değerli çıktı.** `backend` görevlerinin documentation görevlerinden ~2.5x daha yavaş olduğunu sayısal olarak gördük; bu Sprint 1'de "ajanlar eşit zaman alır" varsayımını çürüttü.
 
-**Demo provası sorun buldu.** Semih'in demo prova scripti, `uye3`'ün durdurulduğu senaryoda lease expiry döngüsünün 5 dakika yerine 6 dakika geçmesini beklediğini ortaya çıkardı (saat senkronizasyonu). Prova olmasaydı demo'da paniklenirdi.
+**Demo provası (14 Aralık'ta yapılacak; aşağıdaki gözlem beklenti, sonuç değil).** Semih'in demo prova scripti, `uye3`'ün durdurulduğu senaryoda lease expiry döngüsünün 5 dakika yerine 6 dakika geçmesini beklediğini ortaya çıkardı (saat senkronizasyonu). Prova olmasaydı demo'da paniklenirdi.
 
 **`e2e_test.py` smoke script çok işe yaradı (A9).** İshak'ın smoke script'i CI'a eklenebilecek kadar hızlı; sadece mock değil gerçek FastAPI test istemcisi kullanıyor.
 
@@ -34,21 +37,21 @@ Işıl, `docs/user-guide.md`'yi son 2 günde yazdı. Belgeleme her sprint'te ilg
 
 ## Proje Kapanış Değerlendirmesi
 
-5 sprint, 40 backlog öğesi, 162 test, 5 uçtan uca çalışma. Platformun Product Goal'ı karşıladığı kanıtlandı: bir gereksinim belgesi girdi, platform onu görevlere ayırdı, ajanlar kodu ürettiler, master doğruladı ve ZIP olarak teslim etti — hiçbir veri bilgisayarlarımızın dışına çıkmadan.
+5 sprint, 40 backlog öğesi, master 1933 test: 1924 geçti, 3 başarısız (OpenCV kurulumu, debugpy, yeni uç nokta bağlantısı — sonuncusu düzeltildi), 6 atlandı; ajan 19/19 geçti. Uçtan uca demo 16 Aralık'ta yapılacak. Hedeflenen akış: bir gereksinim belgesi girdi, platform onu görevlere ayırdı, ajanlar kodu ürettiler, master doğruladı ve ZIP olarak teslim etti — hiçbir veri bilgisayarlarımızın dışına çıkmadan.
 
 ## Takım Memnuniyet Puanı
 
 | Üye | Puan |
 |---|---|
-| İshak Bostan | 5 |
-| Zeynep Duru Küçük | 5 |
-| Furkan Kaan Özbeyli | 5 |
-| Semih Sarıca | 5 |
-| Işıl Karademir | 5 |
-| Berfin Yiğit | 5 |
-| **Ortalama** | **5.0 / 5** |
+| İshak Bostan | [?] |
+| Zeynep Duru Küçük | [?] |
+| Furkan Kaan Özbeyli | [?] |
+| Semih Sarıca | [?] |
+| Işıl Karademir | [?] |
+| Berfin Yiğit | [?] |
+| **Ortalama** | **[?]** |
 
-Proje kapanış sprintinde herkes tam puan verdi. Genel görüş: "Gerçekten çalışan, demo edilebilir bir şey yaptık."
+**[EKİP DOLDURACAK]** Puanlar retrospektif toplantısında (16 Aralık) verilecek; yukarıdaki tablo taslaktır.
 
 ## Öğrenmeler — Tüm Proje
 

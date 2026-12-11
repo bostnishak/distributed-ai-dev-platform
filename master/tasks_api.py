@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+import subprocess
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 
 import conflict_detector
 import db
+import project_repo
 import review_scheduler
 import scheduler
 import validation as val_module
@@ -180,6 +182,18 @@ def _verify_task_ownership(task_id: int, task: dict, caller_agent_id: str | None
         )
 
 
+def _commit_to_repo(project_id: int, task: dict, files: list[dict]) -> None:
+    """PB-32: an accepted result goes into the project's shared git repository under the agent's name."""
+    try:
+        project = db.get_project(project_id) or {}
+        sha = project_repo.commit_task(project_id, project.get("name", ""), task, files)
+    except (OSError, subprocess.SubprocessError, sqlite3.Error) as exc:
+        log.warning("Task %s could not be committed to the project repository: %s", task.get("id"), exc)
+        return
+    if sha:
+        db.log_event("repo_commit", project_id=project_id, agent_id=task.get("assigned_to"), payload={"task_id": task.get("id"), "commit": sha})
+
+
 def _postprocess_completed_task(
     task_id: int,
     task: dict,
@@ -200,6 +214,7 @@ def _postprocess_completed_task(
 
     project_id = task.get("project_id")
     if files and project_id:
+        _commit_to_repo(project_id, task, files)
         conflicts = conflict_detector.detect_and_save(project_id, task_id, files)
         if conflicts:
             db.log_event("conflict_detected", project_id=project_id,
@@ -287,12 +302,15 @@ def create_fix_tasks(task_id: int, request: FixTaskRequest):
     return {"ok": True, "created": new_ids}
 
 
-@router.post("/api/tasks/{task_id}/cancel", dependencies=[Depends(require_agent_token)])
-def cancel_task(task_id: int):
-    """Agent cancels a task it can no longer complete; task is requeued."""
+@router.post("/api/tasks/{task_id}/cancel")
+def cancel_task(task_id: int, caller_agent_id: str | None = Depends(require_agent_auth)):
+    """The agent a task is assigned to gives it back; it is requeued for another agent. Nobody else can cancel it."""
     task = db.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Görev bulunamadı.")
+    if task.get("assigned_to") and caller_agent_id is None:
+        raise HTTPException(status_code=403, detail="Görevi iptal eden ajan kendini bildirmeli (X-Agent-Id).")
+    _verify_task_ownership(task_id, task, caller_agent_id)
     db.requeue_task(task_id)
     log.info("Task %d cancelled and requeued.", task_id)
     return {"ok": True}

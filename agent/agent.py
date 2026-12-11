@@ -50,6 +50,11 @@ class Settings:
     mode: str
 
 
+
+def _auth(settings: Settings) -> dict[str, str]:
+    """Every call names the agent, so the master can check a task belongs to the one that reports or cancels it."""
+    return {"Authorization": f"Bearer {settings.agent_token}", "X-Agent-Id": settings.agent_id}
+
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     missing = [name for name in REQUIRED_SETTINGS if not env.get(name, "").strip()]
     if missing:
@@ -104,7 +109,7 @@ async def register(client: httpx.AsyncClient, settings: Settings, payload: dict)
     resp = await client.post(
         f"{settings.master_url}/api/agents/register",
         json=payload,
-        headers={"Authorization": f"Bearer {settings.agent_token}"},
+        headers=_auth(settings),
     )
     if resp.status_code == 401:
         raise FatalError(
@@ -172,7 +177,7 @@ async def heartbeat_loop(
                 resp = await client.post(
                     f"{settings.master_url}/api/agents/{settings.agent_id}/heartbeat",
                     json={"status": "idle", **tele},
-                    headers={"Authorization": f"Bearer {settings.agent_token}"},
+                    headers=_auth(settings),
                 )
                 if resp.status_code not in (200, 204):
                     log.warning("Heartbeat rejected: HTTP %s", resp.status_code)
@@ -274,7 +279,7 @@ async def task_pull_loop(
             try:
                 resp = await client.get(
                     f"{settings.master_url}/api/agents/{settings.agent_id}/tasks/next",
-                    headers={"Authorization": f"Bearer {settings.agent_token}"},
+                    headers=_auth(settings),
                 )
                 if resp.status_code == 204:
                     pass  # No task available
@@ -288,7 +293,7 @@ async def task_pull_loop(
                         await client.post(
                             f"{settings.master_url}/api/agents/{settings.agent_id}/heartbeat",
                             json={"status": "busy"},
-                            headers={"Authorization": f"Bearer {settings.agent_token}"},
+                            headers=_auth(settings),
                         )
                     except Exception:
                         pass
@@ -306,7 +311,7 @@ async def task_pull_loop(
                                 "tokens_per_second": outcome.tokens_per_second,
                                 "generation_ms": outcome.generation_ms,
                             },
-                            headers={"Authorization": f"Bearer {settings.agent_token}"},
+                            headers=_auth(settings),
                         )
                         if result_resp.status_code == 200:
                             log.info("Task %s result submitted.", task_id)
@@ -320,7 +325,7 @@ async def task_pull_loop(
                         await client.post(
                             f"{settings.master_url}/api/agents/{settings.agent_id}/heartbeat",
                             json={"status": "idle"},
-                            headers={"Authorization": f"Bearer {settings.agent_token}"},
+                            headers=_auth(settings),
                         )
                     except Exception:
                         pass

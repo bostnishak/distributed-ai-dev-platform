@@ -1,7 +1,7 @@
 # Architecture
 
-**Distributed AI Software Development Platform** — team6. Version for Sprint 1 (27 September 2026).
-Sections marked *(planned)* describe the target design for later sprints; they are proposals the team refines at each Sprint Planning.
+**Distributed AI Software Development Platform** — team6. Version 2 (11 December 2026; Sprint 1 version: 27 September 2026).
+Section 10 describes the system as it runs now; sections 4–7 keep the Sprint 1 design for the record, with notes where the code differs.
 
 ## 1. Overview
 
@@ -75,7 +75,7 @@ The chat assistant from before the pivot stays as a secondary tab. It reaches th
 - **Runtime reporting.** Agents report `runtime=docker` or `native`. For Docker agents, the RAM/CPU/OS values describe the Docker VM, and the UI says so.
 - **Docker Desktop on the master computer.** Docker Desktop left undeletable socket files after unclean shutdowns and then crashed on start. `scripts/start-docker.ps1` moves those folders aside and starts Docker.
 
-## 4. Data model (SQLite, schema version 2)
+## 4. Data model (SQLite) — Sprint 1 design; today numbered SQL migrations in `master/migrations/platform/` (0001–0020)
 
 ```
 agents(agent_id PK, member_name, model, mode, runtime, hostname, os, cpu_count, ram_gb,
@@ -113,11 +113,11 @@ POST /api/agents/register
 → 401 wrong token · 422 invalid data · 503 master has no AGENT_TOKEN configured
 ```
 
-### 5.2 Heartbeat (Sprint 2, planned)
+### 5.2 Heartbeat (implemented in Sprint 2)
 
 `POST /api/agents/{id}/heartbeat {status: idle|busy, current_task}` every ~10 s. The master marks an agent offline after ~3 missed heartbeats.
 
-### 5.3 Task pull and result (Sprint 3, planned)
+### 5.3 Task pull and result (implemented; see section 10)
 
 - `GET /api/agents/{id}/tasks/next?wait=25`: long poll. The response is either a task with a lease deadline or `204` when there is no work.
 - `POST /api/tasks/{task_id}/result {status, files[], log, tokens_per_second}`
@@ -145,7 +145,7 @@ POST /api/agents/register
    - Integration, then documentation.
    - Each task's `stage` is its longest-path layer, used for the graph layout and to show which tasks can run in parallel.
 
-## 7. Capability evaluation and agent selection *(planned, Sprint 2)*
+## 7. Capability evaluation and agent selection (implemented; see section 10)
 
 - **Benchmarks.** Each dimension is normalised to 0–100 and stored with history:
   - **coding:** small programming problems whose generated code is checked by unit tests in the sandbox
@@ -188,3 +188,29 @@ POST /api/agents/register
 | D7 | SQLite, stdlib `sqlite3`, versioned migrations | One master process; no extra services |
 | D8 | Vanilla JS UI without CDN | Works fully offline; no build tooling to maintain |
 | D9 | Staging profile with explicit `mode=staging` labels | Demo and development before members connect, without misrepresenting where agents run |
+
+
+## 10. The system as it runs (11 December 2026)
+
+**Task flow.** The master decomposes the document (`decompose.py`), then checks the model's specification against the
+document (`doc_checks.py`: every item of the data list becomes an entity, open questions the document answers are dropped).
+Agents pull tasks (`GET /api/agents/{id}/tasks/next`), sending `X-Agent-Id` with the shared token. Selection
+(`selection.py`) scores capability with the task type's weights (`task_weights.py`; `review` uses the code-review weights),
+skips models whose context window cannot hold the task (estimated from the description and the dependent outputs) and
+records capability, context fit and load as the reason.
+
+**Results and recovery.** An agent reports `done` or `failed`; a model error is `failed`, never `done`. The result is
+validated by task type (`validation.py`: code for backend, `def test_` for testing, HTML for frontend, `CREATE TABLE` for
+database). A failed or invalid result, or an expired lease, counts as a try: the agent is added to `failed_agents` and left
+out of the next assignment; after 3 tries the task fails for good. Only the assigned agent can report or cancel a task.
+
+**Repository, review and tests.** Every accepted result is committed to the project's git repository
+(`data/repos/project-<id>`, `project_repo.py`) under the agent's name. A review task carries the real code and never goes to
+its author; it waits if the author is the only agent. `- KRİTİK:` findings become fix tasks of the reviewed type, reviewed
+again, at most two rounds. During the build, the agents' tests run in the Docker sandbox (`project_tests.py`); each run is
+stored in `project_checks` with exit code and counts, and a failing run goes back to the integration agent at most twice.
+
+**Measurement.** `GET /api/perf/stats` counts each task once (done, failed, in progress, retried), defines the success rate
+as done / (done + failed for good), keeps assignment-to-result time apart from the model's generation time, and reports
+tokens/s only from Ollama's own counters ("ölçülmedi" otherwise). The dashboard, the Agents tab model comparison and
+`/api/perf/stats.csv` read the same rows.

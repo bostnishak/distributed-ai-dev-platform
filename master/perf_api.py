@@ -71,6 +71,14 @@ def project_checks(project_id: int):
     return db.list_project_checks(project_id)
 
 
+@router.get("/api/projects/{project_id}/repo")
+def project_repository(project_id: int):
+    """PB-32: the shared project repository's history: which agent committed which files, newest first."""
+    import project_repo
+
+    return {"path": str(project_repo.repo_dir(project_id)), "commits": project_repo.history(project_id)}
+
+
 @router.get("/api/events")
 def list_events(limit: int = 50, project_id: int | None = None):
     """Return recent platform events (task assignments, completions, conflicts)."""

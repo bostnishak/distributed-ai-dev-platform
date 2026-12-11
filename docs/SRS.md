@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Version | 1.1 (Sprint 1; the team approves it at the Sprint Review) |
-| Date | 4 October 2026 (1.0: 27 September 2026) |
+| Version | 1.2 (status updated from the code on 11 December 2026; the team confirms it at the 16 December Sprint Review) |
+| Date | 11 December 2026 (1.1: 4 October 2026, 1.0: 27 September 2026) |
 | Source | Course term project document (`term project_updated.pdf`) and decisions of the team |
 
 ## 1. Introduction
@@ -69,7 +69,7 @@ Status: **Done** = implemented and demonstrable, **Planned** = in the Product Ba
 | FR-2 | The user can list projects and open a project to see its specification, task graph and status. | 1 | Done |
 | FR-3 | The user can see the registered agents with their models and capabilities. | 1 | Done |
 | FR-4 | The interface works on desktop, tablet and mobile browsers. | 1 | Done |
-| FR-5 | A dashboard shows live progress, agent status and performance measurements. | 5 | Planned |
+| FR-5 | A dashboard shows live progress, agent status and performance measurements. | 5 | Done — Pano tab: agents, events, performance; `dashboard.js` |
 
 ### 3.2 Master agent: analysis and decomposition
 
@@ -79,38 +79,38 @@ Status: **Done** = implemented and demonstrable, **Planned** = in the Product Ba
 | FR-7 | Ambiguous or missing information is reported as open questions rather than filled in by guessing. | 1 | Done |
 | FR-8 | Documents that do not fit the model's context window are analysed in parts and the partial specifications are merged. | 1 | Done |
 | FR-9 | The master decomposes the specification into tasks of the types requirements analysis, database, backend, frontend, testing, code review, integration and documentation, with dependencies forming an acyclic graph. | 1 | Done |
-| FR-10 | Each task is classified by the capabilities it needs (for example coding-heavy or context-heavy). | 2 | Planned |
+| FR-10 | Each task is classified by the capabilities it needs (for example coding-heavy or context-heavy). | 2 | Done — weight vector per task type; `task_weights.py` |
 
 ### 3.3 Agents and capability evaluation
 
 | ID | Requirement | Sprint | Status |
 |---|---|---|---|
 | FR-11 | An agent registers with the master, reporting its member, model, context window, capabilities (vision, thinking, tools) and hardware. Registration requires the shared agent token. | 1 | Done |
-| FR-12 | The master tracks agent status (online, busy, offline) through heartbeats. | 2 | Planned |
-| FR-13 | The master evaluates every model with a benchmark set and stores a capability profile (coding, reasoning, context capacity, speed, structured-output reliability, vision). | 2 | Planned |
-| FR-14 | The master assigns each task to the most suitable available agent using a documented scoring algorithm, never randomly, and records the reason for every assignment. | 2 | Planned |
+| FR-12 | The master tracks agent status (online, busy, offline) through heartbeats. | 2 | Done — heartbeats; `agents_api.py` |
+| FR-13 | The master evaluates every model with a benchmark set and stores a capability profile (coding, reasoning, context capacity, speed, structured-output reliability, vision). | 2 | Done — exam set and capability history; `benchmarks.py`, Agents tab |
+| FR-14 | The master assigns each task to the most suitable available agent using a documented scoring algorithm, never randomly, and records the reason for every assignment. | 2 | Done — weighted score with context fit and load, reason stored and shown; `selection.py`, `task_weights.py` |
 
 ### 3.4 Execution, integration and quality
 
 | ID | Requirement | Sprint | Status |
 |---|---|---|---|
-| FR-15 | Agents fetch assigned tasks from the master, generate code or documents with their model and return the results. | 3 | Planned |
-| FR-16 | Results are collected in a shared repository per project, with each agent's contribution committed under its name. | 3 | Planned |
-| FR-17 | Tasks start only when their dependencies are done; independent tasks run in parallel. | 3 | Planned |
-| FR-18 | The master integrates the results and checks that the frontend calls the endpoints the backend provides. | 4 | Planned |
-| FR-19 | Generated tests run automatically in an isolated sandbox without network access. | 4 | Planned |
-| FR-20 | A code-review agent, different from the author, reviews generated code; findings become fix tasks. | 4 | Planned |
-| FR-21 | Failures (timeout, offline agent, invalid output) are detected; failed tasks are retried and reassigned to the next suitable agent. | 4 | Planned |
-| FR-22 | Conflicting results (for example two agents writing the same file) are detected and resolved. | 4 | Planned |
-| FR-23 | The end-to-end workflow produces a working web application and its documentation, downloadable as an archive. | 5 | Planned |
-| FR-24 | The platform measures task durations, success rates and speed, and compares agents and models. | 5 | Planned |
+| FR-15 | Agents fetch assigned tasks from the master, generate code or documents with their model and return the results. | 3 | Done — pull with lease; `agent/agent.py`, `tasks_api.py` |
+| FR-16 | Results are collected in a shared repository per project, with each agent's contribution committed under its name. | 3 | Done (11 Dec) — git repository per project, one commit per accepted result under the agent's name; `project_repo.py` |
+| FR-17 | Tasks start only when their dependencies are done; independent tasks run in parallel. | 3 | Done — DAG; `decompose.build_task_plan` |
+| FR-18 | The master integrates the results and checks that the frontend calls the endpoints the backend provides. | 4 | Done — merge of agent files, endpoint/page checks; `project_web.py`, `project_integrate.py` |
+| FR-19 | Generated tests run automatically in an isolated sandbox without network access. | 4 | Done (11 Dec) — agents' tests run in the Docker sandbox, each run recorded with exit code; `project_tests.py` |
+| FR-20 | A code-review agent, different from the author, reviews generated code; findings become fix tasks. | 4 | Done (11 Dec) — reviewer is never the author; critical findings become fix tasks, at most two rounds; `review_scheduler.py` |
+| FR-21 | Failures (timeout, offline agent, invalid output) are detected; failed tasks are retried and reassigned to the next suitable agent. | 4 | Done (11 Dec) — failed, invalid or timed-out tasks count as a try, the failing agent is left out, limit 3 tries |
+| FR-22 | Conflicting results (for example two agents writing the same file) are detected and resolved. | 4 | Done — conflicts detected; merged content closes them; `conflict_detector.py`, `project_web.assemble` |
+| FR-23 | The end-to-end workflow produces a working web application and its documentation, downloadable as an archive. | 5 | Done — runnable ZIP with code, database and start script; live demo on 16 Dec |
+| FR-24 | The platform measures task durations, success rates and speed, and compares agents and models. | 5 | Done (11 Dec) — success/failure/retry apart, Ollama-measured speed, model comparison on real task results; dashboard, Agents tab, CSV |
 
 ### 3.5 Assistant (secondary feature)
 
 | ID | Requirement | Sprint | Status |
 |---|---|---|---|
 | FR-25 | A chat assistant answers questions and writes code, routing each message automatically to a suitable model, blocking insulting messages and reading attached PDF/DOCX/TXT/CSV/XLSX files. | 1 | Done |
-| FR-26 | The assistant uses the agent infrastructure and vision-capable agents analyse attached images. | 3 | Planned |
+| FR-26 | The assistant uses the agent infrastructure and vision-capable agents analyse attached images. | 3 | Done — vision routing in the assistant (team to confirm in the demo) |
 | FR-27 | A pure arithmetic question is answered by a built-in calculator without calling a model. | 1 | Done |
 | FR-28 | Python code in an answer can be run with a "Run" button. The feature is off unless the master's owner enables it (`CODE_RUN_ENABLED`). | 1 | Done |
 

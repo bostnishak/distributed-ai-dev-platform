@@ -130,3 +130,53 @@ def test_performance_counts_each_task_once_and_does_not_invent_speed(client, aut
     assert row["avg_generation_ms"] == 1200 and row["model"] == "qwen2.5-coder:7b"
     csv_text = client.get(f"/api/perf/stats.csv?project_id={project_id}").text
     assert "ölçülmedi" in csv_text and "olcen" in csv_text
+
+
+def test_review_tasks_use_the_code_review_weights():
+    from task_weights import WEIGHTS, get_weights
+
+    assert get_weights("review") == WEIGHTS["code_review"] and get_weights("database") == WEIGHTS["database_schema"]
+
+
+def test_only_the_assigned_agent_can_cancel_its_task(client, auth_headers):
+    _agent(client, auth_headers, "sahip")
+    _agent(client, auth_headers, "baska")
+    _project_id, task_id = _task()
+    db.assign_task(task_id, "sahip", {"reason": "test"})
+    other = {**auth_headers, "X-Agent-Id": "baska"}
+    assert client.post(f"/api/tasks/{task_id}/cancel", headers=other).status_code == 403
+    assert client.post(f"/api/tasks/{task_id}/cancel", headers=auth_headers).status_code == 403  # an unnamed caller cannot either
+    assert db.get_task(task_id)["assigned_to"] == "sahip"
+    assert client.post(f"/api/tasks/{task_id}/cancel", headers={**auth_headers, "X-Agent-Id": "sahip"}).status_code == 200
+    assert db.get_task(task_id)["assigned_to"] is None
+
+
+def test_an_expired_lease_counts_as_a_try_and_leaves_the_silent_agent_out(client, auth_headers):
+    _agent(client, auth_headers, "sessiz")
+    _agent(client, auth_headers, "diger")
+    _project_id, task_id = _task()
+    for attempt in range(1, db.MAX_ATTEMPTS + 1):
+        db.assign_task(task_id, "sessiz", {"reason": "test"}, lease_minutes=-1)
+        assert db.expire_stale_leases() == 1
+        task = db.get_task(task_id)
+        assert task["attempt"] == attempt and task["details"]["failed_agents"] == ["sessiz"]
+        if attempt == 1:
+            assert client.get("/api/agents/sessiz/tasks/next", headers=auth_headers).status_code == 204  # the silent agent is skipped
+    assert db.get_task(task_id)["status"] == "failed"  # it does not circle forever
+
+
+def test_accepted_results_are_committed_to_the_shared_repository_under_the_agents_name(client, auth_headers):
+    import shutil
+
+    import project_repo
+
+    if not shutil.which("git"):
+        pytest.skip("git yok")
+    _agent(client, auth_headers, "yazar-git")
+    project_id, task_id = _task()
+    db.assign_task(task_id, "yazar-git", {"reason": "test"})
+    files = [{"path": "backend/main.py", "content": "from fastapi import FastAPI\napp = FastAPI()\n\n@app.get('/x')\ndef x():\n    return []\n"}]
+    client.post(f"/api/tasks/{task_id}/result", json={"status": "done", "output": CODE, "files": files}, headers=auth_headers)
+    log = project_repo.history(project_id)
+    assert log[0]["agent"] == "yazar-git" and log[0]["files"] == ["backend/main.py"]
+    assert client.get(f"/api/projects/{project_id}/repo").json()["commits"][0]["agent"] == "yazar-git"

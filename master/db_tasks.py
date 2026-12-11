@@ -72,16 +72,25 @@ def submit_task_result(task_id: int, status: str, output: str, tokens_per_second
 
 
 def expire_stale_leases() -> int:
-    """Reset tasks whose lease has expired back to planned (unassigned)."""
+    """A task whose lease ran out counts as a try: its attempt grows, the silent agent is left out of the next
+    assignment, and after MAX_ATTEMPTS tries the task is failed for good instead of circling forever."""
     now = _utc_now()
     with _connect() as conn:
-        cursor = conn.execute(
-            "UPDATE tasks SET assigned_to = NULL, assigned_at = NULL, lease_expires_at = NULL, "
-            "assignment_reason = NULL WHERE status = 'planned' AND lease_expires_at IS NOT NULL "
-            "AND lease_expires_at < ?",
-            (now,),
-        )
-        return cursor.rowcount
+        rows = conn.execute(
+            "SELECT id, assigned_to, details, COALESCE(attempt, 0) AS attempt FROM tasks WHERE status = 'planned' "
+            "AND lease_expires_at IS NOT NULL AND lease_expires_at < ?", (now,)).fetchall()
+        for row in rows:
+            details = json.loads(row["details"] or "{}")
+            failed = [a for a in details.get("failed_agents", []) if a]
+            if row["assigned_to"] and row["assigned_to"] not in failed:
+                failed.append(row["assigned_to"])
+            details["failed_agents"] = failed
+            status = "failed" if row["attempt"] + 1 >= MAX_ATTEMPTS else "planned"
+            conn.execute(
+                "UPDATE tasks SET status = ?, attempt = attempt + 1, failures = COALESCE(failures, 0) + 1, details = ?, "
+                "assigned_to = NULL, assigned_at = NULL, lease_expires_at = NULL, assignment_reason = NULL WHERE id = ?",
+                (status, json.dumps(details, ensure_ascii=False), row["id"]))
+        return len(rows)
 
 
 def list_unassigned_planned_tasks() -> list[dict]:
