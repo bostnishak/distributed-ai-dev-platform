@@ -129,8 +129,8 @@ def _contract(spec: Any, document: str, endpoint_type: Any, page_type: Any) -> l
     if named and endpoint_type is not None:
         by_key = {(e.method, e.path.split("?")[0].rstrip("/")): e for e in spec.api_endpoints}
         entity = spec.entities[0].name if spec.entities else ""
-        spec.api_endpoints = [by_key.get((m, p)) or endpoint_type(method=m, path=p, description=f"Belgede tanımlı: {m} {p}", entity=entity)
-                              for m, p in named]
+        spec.api_endpoints = [by_key[(m, p)].model_copy(update={"path": p}) if (m, p) in by_key
+                              else endpoint_type(method=m, path=p, description=f"Belgede tanımlı: {m} {p}", entity=entity) for m, p in named]
         notes.append("Uç noktalar belgede yazıldığı gibi alındı: " + ", ".join(f"{m} {p}" for m, p in named) + ".")
     pages = document_pages(document)
     if len(pages) > 1 and page_type is not None:

@@ -88,7 +88,8 @@ def next_task(
         return Response(status_code=204)
 
     # Build scores for all agents
-    all_agents = db.list_agents()
+    load = db.open_task_counts()
+    all_agents = [{**a, "open_tasks": load.get(a["agent_id"], 0)} for a in db.list_agents()]
     all_scores: dict[str, dict[str, float]] = {}
     for a in all_agents:
         scores_data = db.get_agent_scores(a["agent_id"])

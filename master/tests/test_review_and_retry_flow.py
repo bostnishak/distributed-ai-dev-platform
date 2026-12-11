@@ -180,3 +180,15 @@ def test_accepted_results_are_committed_to_the_shared_repository_under_the_agent
     log = project_repo.history(project_id)
     assert log[0]["agent"] == "yazar-git" and log[0]["files"] == ["backend/main.py"]
     assert client.get(f"/api/projects/{project_id}/repo").json()["commits"][0]["agent"] == "yazar-git"
+
+
+def test_work_spreads_to_an_idle_agent_and_an_unexamined_agent_is_not_left_out():
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC).isoformat()
+    agents = [{"agent_id": "dolu", "context_length": 32768, "last_seen_at": now, "open_tasks": 2},
+              {"agent_id": "yeni", "context_length": 32768, "last_seen_at": now, "open_tasks": 0}]
+    chosen, reason = select_agent("backend", 1000, agents, {"dolu": {"coding": 80, "reasoning": 80, "context": 80, "structured_output": 80}, "yeni": {}})
+    assert chosen == "yeni" and "nötr 50" in reason["summary"]
+    agents[0]["open_tasks"] = 0
+    assert select_agent("backend", 1000, agents, {"dolu": {"coding": 80, "reasoning": 80, "context": 80, "structured_output": 80}, "yeni": {}})[0] == "dolu"

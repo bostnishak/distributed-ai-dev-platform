@@ -60,6 +60,7 @@ def test_endpoints_and_pages_the_document_names_are_the_contract():
     from decompose import Endpoint, Page
 
     model = [Endpoint(method="POST", path="/api/booklar", description="ekle", entity="Book"),
+             Endpoint(method="GET", path="/api/books?search=<text>", description="ara", entity="Book"),
              Endpoint(method="DELETE", path="/api/booklar/{id}", description="sil", entity="Book")]
     spec = RequirementsSpec(project_name="k", summary="s", actors=[], entities=[Entity(name="Book", description="", fields=[])],
                             api_endpoints=model, pages=[Page(name="Book Yönetimi", description="", entities=["Book"])], non_functional=[], open_questions=[])

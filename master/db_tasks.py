@@ -93,6 +93,14 @@ def expire_stale_leases() -> int:
         return len(rows)
 
 
+def open_task_counts() -> dict[str, int]:
+    """How many unfinished tasks each agent holds right now (its load)."""
+    with _connect() as conn:
+        rows = conn.execute("SELECT assigned_to, COUNT(*) AS n FROM tasks WHERE assigned_to IS NOT NULL "
+                            "AND status NOT IN ('done', 'failed') GROUP BY assigned_to").fetchall()
+    return {r["assigned_to"]: int(r["n"]) for r in rows}
+
+
 def list_unassigned_planned_tasks() -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(

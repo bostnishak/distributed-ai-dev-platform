@@ -15,6 +15,7 @@ from task_weights import get_weights
 
 # Penalty applied when the agent is busy (heartbeat_status == 'busy')
 LOAD_PENALTY = 20.0
+UNSCORED_PRIOR = 50.0  # an agent that has not taken the exam yet: a neutral middle score, never 0 (it would never get work)
 
 # Penalty multiplier when task context tokens exceed agent context_length.
 # Score reduced proportionally to how much the agent is over its limit.
@@ -55,6 +56,9 @@ def score_agent(
     """
     weights = get_weights(task_type)
     breakdown: dict = {}
+    if not scores_by_dim:
+        scores_by_dim = dict.fromkeys(weights, UNSCORED_PRIOR)
+        breakdown["unscored_prior"] = UNSCORED_PRIOR
 
     # Weighted capability score
     weighted = 0.0
@@ -78,10 +82,14 @@ def score_agent(
     breakdown["context_penalty"] = round(context_penalty, 3)
 
     # Load penalty: agent is busy
-    load_penalty = 0.0
-    heartbeat_status = agent.get("heartbeat_status", "idle")
-    if heartbeat_status == "busy":
-        load_penalty = LOAD_PENALTY
+    # Load penalty: one step per task the agent already holds (in-process stand-ins never report "busy" in a
+    # heartbeat, so the open tasks are counted); the heartbeat is used when no count is given.
+    open_tasks = agent.get("open_tasks")
+    if open_tasks is not None:
+        load_penalty = LOAD_PENALTY * int(open_tasks)
+    else:
+        load_penalty = LOAD_PENALTY if agent.get("heartbeat_status", "idle") == "busy" else 0.0
+    breakdown["open_tasks"] = open_tasks
     breakdown["load_penalty"] = round(load_penalty, 3)
 
     score = weighted - context_penalty - load_penalty
@@ -167,6 +175,8 @@ def select_agent(
 def _summary(agent_id: str, breakdown: dict, tokens: int, window: int, count: int) -> str:
     """Why this agent, in one readable line: capability, context fit and load."""
     fit = f"bağlam {tokens}/{window} token, sığıyor" if window and tokens else "bağlam penceresi bilinmiyor" if tokens else "bağlam ölçülmedi"
-    load = "meşgul (yük cezası)" if breakdown.get("load_penalty") else "boşta"
-    return (f"{agent_id} seçildi ({count} aday): yetenek puanı {breakdown.get('weighted_capability', 0)}, {fit}, "
+    held = breakdown.get("open_tasks")
+    load = f"elinde {held} açık görev (yük cezası)" if breakdown.get("load_penalty") else "boşta"
+    exam = " (sınava girmedi: nötr 50 puan)" if "unscored_prior" in breakdown else ""
+    return (f"{agent_id} seçildi ({count} aday): yetenek puanı {breakdown.get('weighted_capability', 0)}{exam}, {fit}, "
             f"{load}, toplam {breakdown.get('final_score', 0)}.")
