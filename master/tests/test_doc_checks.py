@@ -399,3 +399,12 @@ def test_the_documents_contract_is_read_and_probed_against_the_running_app():
     assert contract_probe.faults(app(True), contract, spec, project_integrate.sample_body) == []
     found = contract_probe.faults(app(False), contract, spec, project_integrate.sample_body)
     assert any("düz liste" in line for line in found) and any("cannot be empty" in line for line in found) and any("already exists" in line for line in found)
+
+
+def test_a_fault_is_traced_to_the_function_that_serves_the_route():
+    import project_web
+
+    routes = project_web._route_functions('@app.get("/api/tasks/{task_id}")\ndef one(task_id: int): ...\n@app.post("/api/tasks")\nasync def make(): ...\n')
+    assert project_web._fault_function("GET /api/tasks/{id}: belge 200", routes) == "one"
+    assert project_web._fault_function("POST /api/tasks: 500", routes) == "make"
+    assert project_web._fault_function("DELETE /api/tasks/3: 404", routes) == ""

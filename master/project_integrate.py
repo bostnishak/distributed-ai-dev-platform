@@ -161,7 +161,7 @@ def _call(client: httpx.Client, spec: dict[str, Any], endpoint: dict[str, Any], 
     return ""
 
 
-def called(url: str, spec: dict[str, Any]) -> list[str]:
+def called(url: str, spec: dict[str, Any], contract: bool = False) -> list[str]:
     """Each endpoint called like a page would, creating first so that /{id} calls use a record that exists."""
     entities = spec.get("entities", [])
     by_resource = {api_paths.plural(str(x.get("name", ""))): x for x in entities}
@@ -186,10 +186,10 @@ def called(url: str, spec: dict[str, Any]) -> list[str]:
     made: dict[str, Any] = {}
     with httpx.Client(base_url=url, timeout=15) as client:
         found = [fault for endpoint in endpoints if (fault := _call(client, spec, endpoint, made))]
-        if spec.get("contract") and not found:  # the document's own status codes, keys and messages, once the endpoints answer at all
+        if contract and spec.get("contract"):  # the document's own status codes, keys and messages (Düzelt / conform rounds)
             import contract_probe
 
-            found = contract_probe.faults(client, spec["contract"], spec, sample_body)
+            found += contract_probe.faults(client, spec["contract"], spec, sample_body)
         return found
 
 
