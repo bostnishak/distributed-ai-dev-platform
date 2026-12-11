@@ -349,3 +349,53 @@ def test_the_probe_body_follows_the_path_not_a_wrong_entity_tag():
     spec = {"entities": [{"name": "Project", "fields": [{"name": "name", "type": "string"}]},
                          {"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
     assert set(project_integrate.sample_body(spec, "Project", "tasks")) == {"title"}
+
+
+def test_the_documents_contract_is_read_and_probed_against_the_running_app():
+    """Live run, 11 Dec (Task Manager): the app answered 201 to an empty name and returned a bare list where the document
+    wrote {count, projects}; the platform's probe only asked whether endpoints answer, so nothing told the integrator."""
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+    from fastapi.testclient import TestClient
+
+    import contract_probe
+    import project_integrate
+
+    document = (
+        '## 5. API\n### 5.1 GET /api/projects\n200: {"count": n, "projects": [{"id", "name"}]}\n'
+        '### 5.2 POST /api/projects\nBody: {"name": "Website", "description": "Q1"}\n201: {"id", "name", "created_at"}\nErrors:\n'
+        '- 400 {"error": "Project name cannot be empty."}\n- 409 {"error": "This project already exists."}\n'
+        '### 5.3 GET /api/projects/{id}\n200: the project. 404 {"error": "Project not found."}\n## 6. Pages\n')
+    contract = contract_probe.parse(document)
+    assert [(e["method"], e["path"], e["status"], e["keys"]) for e in contract][:2] == [
+        ("GET", "/api/projects", 200, ["count", "projects"]), ("POST", "/api/projects", 201, ["id", "name", "created_at"])]
+    assert contract[1]["errors"] == [(400, "Project name cannot be empty."), (409, "This project already exists.")]
+
+    def app(strict: bool) -> TestClient:
+        api, rows = FastAPI(), []
+
+        @api.get("/api/projects")
+        def listing():
+            return {"count": len(rows), "projects": rows} if strict else rows
+
+        @api.post("/api/projects")
+        def create(body: dict):
+            name = (body.get("name") or "").strip()
+            if strict and not name:
+                return JSONResponse({"error": "Project name cannot be empty."}, 400)
+            if strict and any(r["name"].lower() == name.lower() for r in rows):
+                return JSONResponse({"error": "This project already exists."}, 409)
+            rows.append({"id": len(rows) + 1, "name": name, "created_at": "now"})
+            return JSONResponse(rows[-1], 201)
+
+        @api.get("/api/projects/{pid}")
+        def one(pid: int):
+            found = [r for r in rows if r["id"] == pid]
+            return found[0] if found else JSONResponse({"error": "Project not found."}, 404)
+
+        return TestClient(api)
+
+    spec = {"entities": [{"name": "Project", "fields": [{"name": "name", "type": "string"}]}]}
+    assert contract_probe.faults(app(True), contract, spec, project_integrate.sample_body) == []
+    found = contract_probe.faults(app(False), contract, spec, project_integrate.sample_body)
+    assert any("düz liste" in line for line in found) and any("cannot be empty" in line for line in found) and any("already exists" in line for line in found)

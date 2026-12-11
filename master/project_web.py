@@ -210,8 +210,11 @@ def _spec(project: dict[str, Any]) -> dict[str, Any]:
         spec = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     except (TypeError, ValueError):
         return {}
+    import contract_probe
     import doc_checks
 
+    if contract := contract_probe.parse(str(project.get("document") or "")):
+        spec = {**spec, "contract": contract}
     if design := doc_checks.design_text(str(project.get("document") or "")):
         spec = {**spec, "design": design}  # the pages are written to the document's palette, fonts and layout
     if doc_checks.document_endpoints(str(project.get("document") or "")):

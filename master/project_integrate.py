@@ -185,7 +185,12 @@ def called(url: str, spec: dict[str, Any]) -> list[str]:
                        if str(e.get("method", "GET")).upper() in order else 9, refs(e) if str(e.get("method", "GET")).upper() == "POST" else 0))
     made: dict[str, Any] = {}
     with httpx.Client(base_url=url, timeout=15) as client:
-        return [fault for endpoint in endpoints if (fault := _call(client, spec, endpoint, made))]
+        found = [fault for endpoint in endpoints if (fault := _call(client, spec, endpoint, made))]
+        if spec.get("contract") and not found:  # the document's own status codes, keys and messages, once the endpoints answer at all
+            import contract_probe
+
+            found = contract_probe.faults(client, spec["contract"], spec, sample_body)
+        return found
 
 
 def _code(answer: str, kind: str) -> str:
