@@ -235,7 +235,7 @@ class _Run:
             if not gaps and not faults:
                 self.backend_ok = True
                 break
-            if gaps and ((self.ai_tried and len(gaps) * 2 >= len(self.spec.get("api_endpoints", []))) or not build_clock.allows(600)):  # the model had its try and most of the API is still missing: the platform writes it
+            if gaps and not self.named_api() and ((self.ai_tried and len(gaps) * 2 >= len(self.spec.get("api_endpoints", []))) or not build_clock.allows(600)):  # the model had its try and most of the API is still missing: the platform writes it
                 self.job["stage"] = "Arka uç şartnameden platform tarafından yazılıyor"
                 url = await self.platform_backend()
                 continue
@@ -245,15 +245,22 @@ class _Run:
             self.job["stage"] = f"Entegrasyon ajanı arka ucu tamamlıyor ({len(gaps)} eksik uç, {len(faults)} hata)"
             self.ai_tried = True
             if not await self.fixed(faults, gaps):  # the model gave nothing usable in its time: the platform's backend, if the API is largely missing
-                if gaps and len(gaps) * 2 >= len(self.spec.get("api_endpoints", [])):
+                if gaps and len(gaps) * 2 >= len(self.spec.get("api_endpoints", [])) and not self.named_api():
                     url = await self.platform_backend()
                 break
             url = await self.started()
-        if not self.backend_ok and not self.platform_written and self.ai_tried:  # the specification's own fields are still refused or lost: the platform's backend takes exactly them
+        if not self.backend_ok and not self.platform_written and self.ai_tried and not self.named_api():  # the specification's own fields are still refused or lost: the platform's backend takes exactly them
             faults = await asyncio.to_thread(project_integrate.called, url, self.spec)
             if any("şartnamedeki alan" in f or "saklanmıyor" in f or re.search(r": 5\d\d", f) for f in faults):
                 url = await self.platform_backend()
         return url
+
+    def named_api(self) -> bool:
+        """The document names its own endpoints (search, recent, ...): the platform's generic CRUD backend cannot stand in
+        for them, so the agents' backend is kept and what still fails is reported instead of replaced."""
+        import doc_checks
+
+        return bool(doc_checks.document_endpoints(str(self.project.get("document") or "")))
 
     async def platform_backend(self) -> str:
         """The backend written from the specification by the platform itself (crud_backend); the app started with it."""
