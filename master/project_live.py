@@ -133,6 +133,19 @@ def unblocked(source: Path) -> bool:
     return fixed != text
 
 
+_ROUTE_BLOCK = re.compile(r"(@\w+\.(?:get|post|put|patch|delete)\([^\n]*?)(,\s*response_model\s*=\s*(?:List|list)\[[^\]\n]*\])([^\n]*\)\n(?:@[^\n]*\n)*(?:async\s+)?def [^\n]*\n)((?:[ \t]+[^\n]*\n|[ \t]*\n)*)")
+
+
+def response_shapes(source: Path) -> bool:
+    """A route declared to answer a list (response_model=List[...]) that returns a dict ({"count": n, "books": [...]})
+    answers 500 on every call; the declaration is dropped so the route answers what it returns. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = _ROUTE_BLOCK.sub(lambda m: m[1] + m[3] + m[4] if re.search(r"^\s+return\s*\{", m[4], re.M) else m[0], text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -203,6 +216,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
     (ws_dir / "backend" / "__init__.py").write_text("", encoding="utf-8")
     for source in (ws_dir / "backend").glob("*.py"):
         thread_safe(source)
+        response_shapes(source)
         unblocked(source)
         inverted(source)
         placeholders(source)

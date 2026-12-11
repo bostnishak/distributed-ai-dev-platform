@@ -115,3 +115,17 @@ def test_a_plain_relative_sqlite_file_is_opened_under_data_dir(tmp_path, monkeyp
     module.db().execute("CREATE TABLE t (x)")
     module.mem().execute("CREATE TABLE t (x)")
     assert (tmp_path / "data" / "app.db").is_file()
+
+
+def test_a_route_declared_as_a_list_that_returns_a_dict_is_made_to_answer(tmp_path):
+    """Live run, 11 Dec: four requested changes left response_model=List[...] on a route returning {count, books}: 500."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text('@app.get("/api/books", response_model=List[Book])\ndef search():\n    return {"count": 0, "books": []}\n\n'
+                      '@app.get("/api/books/recent", response_model=List[Book])\ndef recent():\n    return []\n', encoding="utf-8")
+    assert project_live.response_shapes(source)
+    text = source.read_text(encoding="utf-8")
+    assert '@app.get("/api/books")\n' in text
+    assert '@app.get("/api/books/recent", response_model=List[Book])' in text
+    assert not project_live.response_shapes(source)
