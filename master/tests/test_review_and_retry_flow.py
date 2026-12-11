@@ -202,3 +202,14 @@ def test_stand_ins_share_their_load(client, monkeypatch):
     monkeypatch.setattr(db, "open_task_counts", lambda: {"uye1": 1})
     loads = {a["agent_id"]: a["open_tasks"] for a in tasks_api._with_load([{"agent_id": "uye1"}, {"agent_id": "uye4"}, {"agent_id": "gercek"}])}
     assert loads == {"uye1": 1, "uye4": 1, "gercek": 0}  # uye4 waits behind uye1 on the same GPU
+
+
+def test_a_task_does_not_wait_for_a_busy_stand_in_when_an_agent_is_idle():
+    """Live run, 11 Dec: uye4 (77.5, one open task) kept T3 waiting while two connected agents were idle."""
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC).isoformat()
+    agents = [{"agent_id": "uye4", "context_length": 131072, "last_seen_at": now, "open_tasks": 1},
+              {"agent_id": "canli-a", "context_length": 32768, "last_seen_at": now, "open_tasks": 0}]
+    strong = {"coding": 77.5, "reasoning": 77.5, "context": 77.5, "structured_output": 77.5, "speed": 77.5}
+    assert select_agent("backend", 2500, agents, {"uye4": strong, "canli-a": {}})[0] == "canli-a"

@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from task_weights import get_weights
 
 # Penalty applied when the agent is busy (heartbeat_status == 'busy')
-LOAD_PENALTY = 20.0
+LOAD_PENALTY = 30.0  # per open task: an idle agent within 30 points takes the work instead of it waiting in a queue
 UNSCORED_PRIOR = 50.0  # an agent that has not taken the exam yet: a neutral middle score, never 0 (it would never get work)
 
 # Penalty multiplier when task context tokens exceed agent context_length.
