@@ -328,3 +328,24 @@ def test_tables_and_columns_the_queries_save_into_are_made_to_exist(tmp_path, mo
     cols = [r[1] for r in sqlite3.connect(tmp_path / "app.db").execute("PRAGMA table_info(tasks)")]
     assert {"status", "project_id", "title", "created_at"} <= set(cols)
     assert not project_live.columns_reconciled(source)
+
+
+def test_a_revision_takes_only_the_functions_it_names_from_the_models_answer():
+    """Live run, 11 Dec (Task Manager): a 7B model asked to change create_task rewrote the file and broke the other routes."""
+    import project_integrate
+
+    old = "import os\n\n\ndef list_tasks():\n    return [1]\n\n\n@app.post('/t')\ndef create_task(t):\n    return 1\n"
+    new = "import os\nimport re\n\n\ndef list_tasks():\n    return 'broken'\n\n\n@app.post('/t')\ndef create_task(t):\n    return re.sub('a', 'b', 'a')\n"
+    merged = project_integrate.spliced(old, new, "Yalnızca create_task fonksiyonunu değiştir")
+    assert "return [1]" in merged and "'broken'" not in merged and "re.sub" in merged and "import re" in merged
+    assert project_integrate.spliced(old, new, "bir şey değiştir") == ""
+
+
+def test_the_probe_body_follows_the_path_not_a_wrong_entity_tag():
+    """Live run, 11 Dec (Task Manager): every /api/tasks route was tagged entity Project, so the probe sent a project's fields
+    to POST /api/tasks and a correct revision was rolled back as 'broken'."""
+    import project_integrate
+
+    spec = {"entities": [{"name": "Project", "fields": [{"name": "name", "type": "string"}]},
+                         {"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    assert set(project_integrate.sample_body(spec, "Project", "tasks")) == {"title"}

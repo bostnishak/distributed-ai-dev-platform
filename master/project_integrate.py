@@ -78,8 +78,8 @@ def server_set(field: str) -> bool:
 def sample_body(spec: dict[str, Any], entity: str, resource: str = "", made: dict[str, Any] | None = None) -> dict[str, Any]:
     """A valid record of the entity; endpoints often name no entity, so the path's resource (urunler for Ürün) or the only entity is used."""
     entities = spec.get("entities", [])
-    found = (next((e for e in entities if e.get("name") == entity), None)
-             or next((e for e in entities if resource and api_paths.plural(str(e.get("name", ""))) == resource), None)
+    found = (next((e for e in entities if resource and resource in {api_paths.plural(str(e.get("name", ""))), str(e.get("name", "")).lower() + "s", str(e.get("name", "")).lower() + "es"}), None)  # the path says which record: the analysis tagged every /api/tasks route "Project" in a live run
+             or next((e for e in entities if e.get("name") == entity), None)
              or (entities[0] if len(entities) == 1 else {}))
     body = {f["name"]: _SAMPLES[field_kind(str(f.get("type", "string")))] for f in found.get("fields", []) if not server_set(str(f.get("name", "")))}
     for name in body:  # a reference to another record (ogretmen_id) points at one that exists
@@ -248,9 +248,59 @@ async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[s
     except TimeoutError:
         return False  # the backend as it is stays
     code = _code(answer, "python")
+    if code and REQUESTED.get():
+        code = spliced(main.read_text(encoding="utf-8"), code, " ".join(faults)) or code
     if code:
         main.write_text(code, encoding="utf-8", newline="\n")
     return bool(code)
+
+
+def spliced(old: str, new: str, wish: str) -> str:
+    """A change the user asked for names the functions to change ("create_task fonksiyonunu ..."); a small model rewrites the
+    whole file and breaks what it was not asked to touch. Only the named functions are taken from its answer, together with
+    what they need (imports, models and helpers the old file lacks); everything else stays as it was. Empty when the wish
+    names none, or the result does not compile (the whole answer is then used as before)."""
+    import ast
+
+    try:
+        old_tree, new_tree = ast.parse(old), ast.parse(new)
+    except SyntaxError:
+        return ""
+    old_defs = {n.name: n for n in old_tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
+    new_defs = {n.name: n for n in new_tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
+    named = [n for n in old_defs if n in new_defs and re.search(rf"\b{re.escape(n)}\b", wish)]
+    if not named:
+        return ""
+
+    def span(node: ast.AST, text: str) -> tuple[int, int]:
+        first = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
+        return first - 1, node.end_lineno
+
+    old_lines, new_lines = old.splitlines(keepends=True), new.splitlines(keepends=True)
+    edits = []
+    for name in named:
+        a, b = span(old_defs[name], old)
+        c, d = span(new_defs[name], new)
+        edits.append((a, b, "".join(new_lines[c:d])))
+    out = old_lines[:]
+    for a, b, text in sorted(edits, reverse=True):
+        out[a:b] = [text]
+    merged = "".join(out)
+    old_names = {n.name for n in old_tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
+    extra = [n for n in new_tree.body if isinstance(n, ast.ClassDef) and n.name not in old_names]
+    old_imports = {ast.unparse(n) for n in old_tree.body if isinstance(n, ast.Import | ast.ImportFrom)}
+    imports = [ast.unparse(n) for n in new_tree.body if isinstance(n, ast.Import | ast.ImportFrom) and ast.unparse(n) not in old_imports]
+    if imports or extra:
+        at = max((n.end_lineno for n in old_tree.body if isinstance(n, ast.Import | ast.ImportFrom)), default=0)
+        lines = merged.splitlines(keepends=True)
+        added = [i + "\n" for i in imports] + ["\n" + "".join(new_lines[span(n, new)[0]:span(n, new)[1]]) + "\n" for n in extra]
+        lines[at:at] = added
+        merged = "".join(lines)
+    try:
+        ast.parse(merged)
+    except SyntaxError:
+        return ""
+    return merged
 
 
 def needs(page: dict[str, Any], related: list[dict[str, Any]]) -> list[tuple[str, str]]:
