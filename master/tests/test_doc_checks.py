@@ -191,3 +191,18 @@ def test_a_later_import_no_longer_hides_fastapis_request(tmp_path):
     assert "from fastapi import FastAPI, HTTPException, Request\n" in text
     assert "from urllib.request import urlopen, URLError\n" in text and text.count("Request") == 1
     assert not project_live.unshadowed(source)
+
+
+def test_a_sqlite_cursor_used_as_a_context_manager_works(tmp_path):
+    """Live run, 11 Dec: `with conn.cursor() as cursor:` stopped the app at start on sqlite3."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text("import sqlite3\ndef run(sql):\n    conn = sqlite3.connect(':memory:')\n"
+                      "    with conn.cursor() as cursor:\n        cursor.execute(sql)\n        return cursor.fetchall()\n",
+                      encoding="utf-8")
+    assert project_live.closing_cursors(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["run"]("SELECT 1") == [(1,)]
+    assert not project_live.closing_cursors(source)

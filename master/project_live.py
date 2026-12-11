@@ -217,6 +217,20 @@ def unshadowed(source: Path) -> bool:
     return fixed != text
 
 
+_CURSOR_WITH = re.compile(r"\bwith\s+([\w.]+\.cursor\(\))\s+as\b")
+
+
+def closing_cursors(source: Path) -> bool:
+    """`with conn.cursor() as cur:` is psycopg's way; a sqlite3 cursor is no context manager and the app stops at
+    start (TypeError: 'sqlite3.Cursor' object does not support the context manager protocol). The cursor is wrapped
+    in contextlib.closing, which works for both. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = _CURSOR_WITH.sub(r'with __import__("contextlib").closing(\1) as', text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -290,6 +304,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         response_shapes(source)
         pydantic_v2(source)
         unshadowed(source)
+        closing_cursors(source)
         no_sample_rows(source)
         unblocked(source)
         inverted(source)
