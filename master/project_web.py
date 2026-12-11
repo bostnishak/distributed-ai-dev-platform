@@ -460,7 +460,7 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
     faults = await asyncio.to_thread(project_integrate.called, url, run.spec)
     seen = await _seen(run, url, ws_dir)
     url = await run.clean()
-    notes = [f"İstek uygulandı: {wish[:300]}", "Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]),
+    notes = [f"Model kodu değiştirdi (isteğin tamamının uygulandığı otomatik doğrulanmaz; uygulamada deneyin): {wish[:300]}", "Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]),
              *job.get("notes", []), *seen]
     job.update(url=url, running=True, notes=notes)
     _remember(ws_dir, run.language, notes)
