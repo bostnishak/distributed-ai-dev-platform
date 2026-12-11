@@ -339,31 +339,84 @@ def list_events(limit: int = 50, project_id: int | None = None) -> list[dict]:
     return result
 
 
+_PERF_COLUMNS = ["agent_id", "model", "task_type", "done", "failed", "in_progress", "retried", "success_rate",
+                 "avg_assignment_to_result_ms", "avg_generation_ms", "avg_tokens_per_second"]
+
+
+def _avg(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 1) if values else None
+
+
 def get_perf_stats(project_id: int | None = None) -> dict:
-    """Return aggregate performance metrics for tasks."""
+    """Task performance from the tasks themselves, one count per task (a retried task is still one task).
+
+    success_rate = tasks finished 'done' / tasks that reached an end (done + failed for good); tasks still waiting or
+    running are counted apart. Two times are kept apart: assignment -> result (perf_ms, includes the queue and the
+    network) and the model's own generation time (generation_ms, measured by Ollama). Tokens/s is only Ollama's own
+    measure; when no task reported one the value is None, shown as "ölçülmedi".
+    """
+    where, params = ("WHERE project_id = ?", [project_id]) if project_id is not None else ("", [])
     with _connect() as conn:
-        base = "FROM tasks WHERE perf_ms IS NOT NULL AND status = 'done'"
-        params: list = []
-        if project_id is not None:
-            base += " AND project_id = ?"
-            params.append(project_id)
-        row = conn.execute(
-            f"SELECT COUNT(*) as cnt, AVG(perf_ms) as avg_ms, MIN(perf_ms) as min_ms, MAX(perf_ms) as max_ms {base}",
-            params,
-        ).fetchone()
-        by_type = conn.execute(
-            f"SELECT type, COUNT(*) as cnt, AVG(perf_ms) as avg_ms {base} GROUP BY type ORDER BY avg_ms DESC",
-            params,
-        ).fetchall()
-        by_agent = conn.execute(
-            f"SELECT assigned_to, COUNT(*) as cnt, AVG(perf_ms) as avg_ms {base} GROUP BY assigned_to ORDER BY cnt DESC",
-            params,
-        ).fetchall()
+        rows = [dict(r) for r in conn.execute(
+            f"SELECT type, status, assigned_to, performed_by, performed_model, perf_ms, generation_ms, tokens_per_second, "
+            f"COALESCE(failures, 0) AS failures FROM tasks {where}", params).fetchall()]
+    done = [r for r in rows if r["status"] == "done"]
+    ended = [r for r in rows if r["status"] in ("done", "failed")]
+    groups: dict[tuple, list[dict]] = {}
+    for r in rows:
+        if r["status"] in ("done", "failed") or r["assigned_to"]:
+            groups.setdefault((r["performed_by"] or r["assigned_to"] or "?", r["performed_model"] or "", r["type"]), []).append(r)
+    matrix = []
+    for (agent, model, kind), items in sorted(groups.items()):
+        finished = [r for r in items if r["status"] in ("done", "failed")]
+        speeds = [r["tokens_per_second"] for r in items if r["status"] == "done" and r["tokens_per_second"]]
+        matrix.append({
+            "agent_id": agent, "model": model, "task_type": kind,
+            "done": sum(r["status"] == "done" for r in items), "failed": sum(r["status"] == "failed" for r in items),
+            "in_progress": sum(r["status"] not in ("done", "failed") for r in items), "retried": sum(r["failures"] > 0 for r in items),
+            "success_rate": round(sum(r["status"] == "done" for r in finished) / len(finished), 4) if finished else None,
+            "avg_assignment_to_result_ms": _avg([r["perf_ms"] for r in items if r["status"] == "done" and r["perf_ms"] is not None]),
+            "avg_generation_ms": _avg([r["generation_ms"] for r in items if r["status"] == "done" and r["generation_ms"] is not None]),
+            "avg_tokens_per_second": _avg(speeds),
+        })
+    timed = [r["perf_ms"] for r in done if r["perf_ms"] is not None]
+
+    def by(key: str) -> list[dict]:
+        out: dict[str, list[int]] = {}
+        for r in done:
+            if r["perf_ms"] is not None:
+                out.setdefault(r[key] or "?", []).append(r["perf_ms"])
+        return [{key: k, "cnt": len(v), "avg_ms": round(sum(v) / len(v))} for k, v in sorted(out.items(), key=lambda kv: -len(kv[1]))]
+
+    speeds = [r["tokens_per_second"] for r in done if r["tokens_per_second"]]
     return {
-        "total_tasks": row["cnt"] if row else 0,
-        "avg_ms": round(row["avg_ms"] or 0) if row else 0,
-        "min_ms": row["min_ms"] if row else None,
-        "max_ms": row["max_ms"] if row else None,
-        "by_type": [dict(r) for r in by_type],
-        "by_agent": [dict(r) for r in by_agent],
+        "total_tasks": len(timed),
+        "avg_ms": round(sum(timed) / len(timed)) if timed else 0,
+        "min_ms": min(timed) if timed else None,
+        "max_ms": max(timed) if timed else None,
+        "by_type": by("type"),
+        "by_agent": [{"assigned_to": r["performed_by"], **{k: v for k, v in r.items() if k != "performed_by"}} for r in by("performed_by")],
+        "status": {"done": len(done), "failed": sum(r["status"] == "failed" for r in rows),
+                   "in_progress": sum(r["status"] not in ("done", "failed") and bool(r["assigned_to"]) for r in rows),
+                   "waiting": sum(r["status"] not in ("done", "failed") and not r["assigned_to"] for r in rows),
+                   "retried": sum(r["failures"] > 0 for r in rows)},
+        "success_rate": round(len(done) / len(ended), 4) if ended else None,
+        "success_rate_definition": "bitti / (bitti + kalıcı başarısız); her görev bir kez sayılır, yeniden denemeler ayrı gösterilir",
+        "avg_generation_ms": _avg([r["generation_ms"] for r in done if r["generation_ms"] is not None]),
+        "avg_tokens_per_second": _avg(speeds),
+        "tokens_per_second_measured": bool(speeds),
+        "matrix": matrix,
     }
+
+
+def perf_csv(project_id: int | None = None) -> str:
+    """The same rows as the dashboard's matrix, as CSV; an unmeasured value is written 'ölçülmedi'."""
+    import csv
+    import io
+
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=_PERF_COLUMNS)
+    writer.writeheader()
+    for row in get_perf_stats(project_id)["matrix"]:
+        writer.writerow({k: ("ölçülmedi" if row[k] is None else row[k]) for k in _PERF_COLUMNS})
+    return buf.getvalue()

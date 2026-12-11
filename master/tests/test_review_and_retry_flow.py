@@ -113,3 +113,20 @@ def test_the_task_context_is_estimated_from_what_the_agent_is_sent():
 ])
 def test_long_text_without_the_types_output_fails(task_type, output):
     assert validation.validate_result(task_type, output)[0] is False
+
+
+def test_performance_counts_each_task_once_and_does_not_invent_speed(client, auth_headers):
+    _agent(client, auth_headers, "olcen")
+    project_id, ok_id = _task()
+    db.assign_task(ok_id, "olcen", {"reason": "test"})
+    client.post(f"/api/tasks/{ok_id}/result", json={"status": "failed", "output": "HATA: kapalı"}, headers=auth_headers)
+    db.assign_task(ok_id, "olcen", {"reason": "test"})
+    client.post(f"/api/tasks/{ok_id}/result", json={"status": "done", "output": CODE, "generation_ms": 1200}, headers=auth_headers)
+    stats = db.get_perf_stats(project_id)
+    assert stats["status"]["done"] == 1 and stats["status"]["retried"] == 1 and stats["status"]["failed"] == 0
+    assert stats["success_rate"] == 1.0  # the retried task is one task that finished, not one success and one failure
+    assert stats["avg_tokens_per_second"] is None and not stats["tokens_per_second_measured"]  # no Ollama measure: no number
+    row = next(r for r in stats["matrix"] if r["task_type"] == "backend")
+    assert row["avg_generation_ms"] == 1200 and row["model"] == "qwen2.5-coder:7b"
+    csv_text = client.get(f"/api/perf/stats.csv?project_id={project_id}").text
+    assert "ölçülmedi" in csv_text and "olcen" in csv_text

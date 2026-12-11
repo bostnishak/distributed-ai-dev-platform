@@ -66,23 +66,36 @@ function eventList(events) {
 }
 
 function perfSection(perf) {
-  if (!perf || !perf.total_tasks) return h('p', { class: 'muted' }, 'Henüz tamamlanan görev yok.');
-  const avgSec = perf.avg_ms / 1000;
+  if (!perf || !perf.status || !(perf.status.done + perf.status.failed + perf.status.in_progress)) return h('p', { class: 'muted' }, 'Henüz atanmış görev yok.');
+  const s = perf.status;
+  const rate = perf.success_rate == null ? '—' : `%${Math.round(perf.success_rate * 100)}`;
+  const tps = perf.avg_tokens_per_second == null ? 'ölçülmedi' : `${perf.avg_tokens_per_second} token/sn`;
   const cards = [
-    statCard('Tamamlanan görev', perf.total_tasks),
-    statCard('Ort. süre', formatSeconds(avgSec)),
-    statCard('En hızlı', perf.min_ms != null ? formatSeconds(perf.min_ms / 1000) : '—'),
-    statCard('En yavaş', perf.max_ms != null ? formatSeconds(perf.max_ms / 1000) : '—'),
+    statCard('Başarılı', s.done),
+    statCard('Başarısız', s.failed),
+    statCard('Devam eden', s.in_progress),
+    statCard('Yeniden denenen', s.retried),
+    statCard('Başarı oranı', rate),
+    statCard('Atamadan sonuca ort.', perf.total_tasks ? formatSeconds(perf.avg_ms / 1000) : '—'),
+    statCard('Model üretim süresi ort.', perf.avg_generation_ms == null ? 'ölçülmedi' : formatSeconds(perf.avg_generation_ms / 1000)),
+    statCard('Hız (Ollama ölçümü)', tps),
   ];
-  const byType = (perf.by_type || []).map((r) =>
-    h('div', { class: 'perf-row' },
-      h('span', { class: 'perf-type' }, r.type),
-      h('span', { class: 'muted small' }, ` ${r.cnt} görev · ort. ${formatSeconds(r.avg_ms / 1000)}`),
-    )
-  );
+  const cell = (v, f) => (v == null ? 'ölçülmedi' : f(v));
+  const rows = (perf.matrix || []).map((r) => h('tr', null,
+    h('td', null, r.agent_id), h('td', { class: 'muted small' }, r.model || '—'), h('td', null, r.task_type),
+    h('td', null, `${r.done} / ${r.failed} / ${r.in_progress}`), h('td', null, String(r.retried)),
+    h('td', null, r.success_rate == null ? '—' : `%${Math.round(r.success_rate * 100)}`),
+    h('td', null, cell(r.avg_assignment_to_result_ms, (v) => formatSeconds(v / 1000))),
+    h('td', null, cell(r.avg_generation_ms, (v) => formatSeconds(v / 1000))),
+    h('td', null, cell(r.avg_tokens_per_second, (v) => `${v}`)),
+  ));
   return h('div', null,
     h('div', { class: 'stat-grid' }, ...cards),
-    byType.length ? h('div', { class: 'perf-breakdown' }, h('div', { class: 'section-label' }, 'Görev tipine göre'), ...byType) : null,
+    h('p', { class: 'muted small' }, `Başarı oranı: ${perf.success_rate_definition || ''}.`),
+    rows.length ? h('table', { class: 'dash-table' },
+      h('thead', null, h('tr', null, ...['Ajan', 'Model', 'Tip', 'Başarılı / başarısız / süren', 'Yeniden', 'Başarı', 'Atamadan sonuca', 'Üretim', 'Token/sn'].map((x) => h('th', null, x)))),
+      h('tbody', null, ...rows)) : null,
+    h('a', { class: 'btn btn-ghost', href: '/api/perf/stats.csv', download: '' }, 'CSV indir (aynı veri)'),
   );
 }
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
+from fastapi.responses import Response
 
 import db
 
@@ -13,6 +14,13 @@ router = APIRouter(tags=["performance"])
 def perf_stats(project_id: int | None = None):
     """Return aggregate performance metrics for completed tasks."""
     return db.get_perf_stats(project_id)
+
+
+@router.get("/api/perf/stats.csv")
+def perf_stats_csv(project_id: int | None = None):
+    """The dashboard's agent x model x task-type rows as CSV (same data as /api/perf/stats)."""
+    return Response(content=db.perf_csv(project_id), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="gorev_performansi.csv"'})
 
 
 @router.get("/api/dashboard")

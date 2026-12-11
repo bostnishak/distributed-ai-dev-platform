@@ -248,6 +248,7 @@ def submit_result(
         performed_model=agent.get("model"),
     )
 
+    _log_performance(task, agent, status == "done", request)
     if status == "failed":  # the agent could not run it (model down, empty answer): another try, by another agent if any
         failed_by = db.record_failure(task_id, task.get("assigned_to"))
         outcome = db.requeue_task(task_id)
@@ -258,6 +259,18 @@ def submit_result(
         _score_benchmark_task(task, request.output, request.tokens_per_second)
         return {"ok": True}
     return _postprocess_completed_task(task_id, task, task_type, request.output, files)
+
+
+def _log_performance(task: dict, agent: dict, success: bool, request: TaskResultRequest) -> None:
+    """Every real result also goes to the distributed module's performance log (agent x model x task type)."""
+    try:
+        from distributed import log_agent_performance
+
+        log_agent_performance(agent_id=task.get("assigned_to") or "?", model=agent.get("model") or "", task_type=task.get("type", ""),
+                              success=success, tok_per_sec=request.tokens_per_second or 0.0, latency_ms=request.generation_ms or 0,
+                              retries=int(task.get("failures") or 0))
+    except (ImportError, sqlite3.Error, OSError, ValueError) as exc:
+        log.debug("performance log skipped: %s", exc)
 
 
 class FixTaskRequest(BaseModel):
