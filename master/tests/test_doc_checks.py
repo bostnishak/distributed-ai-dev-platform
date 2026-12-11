@@ -159,3 +159,20 @@ def test_pydantic_1_spellings_are_made_to_work_on_pydantic_2(tmp_path):
     row = conn.execute("SELECT 1 AS id, 'Dune' AS title").fetchone()
     assert namespace["one"](row).title == "Dune"
     assert not project_live.pydantic_v2(source)
+
+
+def test_made_up_records_on_an_empty_database_are_switched_off_but_a_save_is_not(tmp_path):
+    """Live run, 11 Dec: the agents' code put three invented books into every new database and the build stopped on it."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "def init(cur):\n    cur.execute('SELECT COUNT(*) FROM books')\n    count = cur.fetchone()[0]\n    if count == 0:\n"
+        "        rows = [('1984',), ('Dune',)]\n        cur.executemany('INSERT INTO books (title) VALUES (?)', rows)\n    return cur\n\n"
+        "def save(cur, title):\n    existing = cur.execute('SELECT 1 FROM books WHERE title = ?', (title,)).fetchone()\n"
+        "    if not existing:\n        cur.execute('INSERT INTO books (title) VALUES (?)', (title,))\n", encoding="utf-8")
+    assert project_live.no_sample_rows(source)
+    text = source.read_text(encoding="utf-8")
+    compile(text, "main.py", "exec")
+    assert "if False:" in text and "    if not existing:\n" in text  # the save route keeps its insert
+    assert not project_live.no_sample_rows(source)

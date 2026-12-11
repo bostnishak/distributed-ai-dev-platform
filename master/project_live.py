@@ -158,6 +158,37 @@ def pydantic_v2(source: Path) -> bool:
     return fixed != text
 
 
+_EMPTY_CHECK = re.compile(r"^([ \t]*)if\s+(?:not\s+\w+|\w+\s*==\s*0|[^\n:]*fetchone\(\)\s*\[0\]\s*==\s*0)\s*:[ \t]*(#[^\n]*)?\n", re.M)
+
+
+def no_sample_rows(source: Path) -> bool:
+    """`if count == 0: INSERT ...` fills an empty database with made-up records at start: the user's data would sit among
+    invented books. Such a block (an emptiness check whose body inserts) is switched off, the code around it stays.
+    Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    out, pos = [], 0
+    for m in _EMPTY_CHECK.finditer(text):
+        indent = len(m[1].expandtabs())
+        body_end = m.end()
+        for line in re.finditer(r"[^\n]*\n?", text[m.end():]):
+            row = line[0]
+            if row.strip() and len(row) - len(row.lstrip()) <= indent:
+                break
+            body_end += len(row)
+            if not row:
+                break
+        body = text[m.end():body_end]
+        seeds = ("executemany" in body or len(re.findall(r"INSERT\s+INTO", body, re.IGNORECASE)) > 1
+                 or re.search(r"örnek|ornek|sample|seed|demo", body, re.IGNORECASE))  # not the one INSERT of a save route
+        if re.search(r"INSERT\s+INTO", body, re.IGNORECASE) and seeds and "def " not in body:
+            out.append(text[pos:m.start()] + f"{m[1]}if False:  # platform: no made-up records on an empty database\n")
+            pos = m.end()
+    if not out:
+        return False
+    source.write_text("".join(out) + text[pos:], encoding="utf-8", newline="\n")
+    return True
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -230,6 +261,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         thread_safe(source)
         response_shapes(source)
         pydantic_v2(source)
+        no_sample_rows(source)
         unblocked(source)
         inverted(source)
         placeholders(source)
