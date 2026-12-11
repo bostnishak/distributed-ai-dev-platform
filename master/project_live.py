@@ -133,15 +133,34 @@ def unblocked(source: Path) -> bool:
     return fixed != text
 
 
+def _split_first(args: str) -> tuple[str, str, str]:
+    """The first call argument, the comma after it ("" when it is the only one) and the rest."""
+    depth = 0
+    for i, ch in enumerate(args):
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+        if ch == "," and depth == 0:
+            return args[:i], ",", args[i + 1:]
+    return args, "", ""
+
+
 def thread_safe(source: Path) -> bool:
     """A SQLite connection opened in one thread and used by FastAPI in another fails at random, and one closed without commit()
     loses what it wrote; every connect() allows threads and commits each statement by itself (isolation_level=None). The fix
     needs no model: the arguments are added where they are missing. Whether the file changed."""
     text = source.read_text(encoding="utf-8")
 
+    # An SQLAlchemy-style URL handed to sqlite3 opens a file literally named "sqlite:"; the path inside it goes under
+    # DATA_DIR, the folder that survives a restart and goes into the downloaded ZIP (an absolute path stays as it is).
+    url_style = "sqlite:///" in text
+
     def safe(m: re.Match[str]) -> str:
-        extra = [arg for arg in ("check_same_thread=False", "isolation_level=None") if arg.split("=")[0] not in m[1]]
-        return f"sqlite3.connect({', '.join([m[1], *extra])})" if extra else m[0]
+        args = m[1]
+        if url_style and ":///" not in args:
+            first, sep, rest = _split_first(args)
+            args = f'__import__("os").path.join(__import__("os").environ.get("DATA_DIR", "."), str({first}).split(":///", 1)[-1]){sep}{rest}'
+        extra = [arg for arg in ("check_same_thread=False", "isolation_level=None") if arg.split("=")[0] not in args]
+        return f"sqlite3.connect({', '.join([args, *extra])})" if extra or args != m[1] else m[0]
 
     fixed = _CONNECT.sub(safe, text)
     if fixed != text:

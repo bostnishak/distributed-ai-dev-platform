@@ -75,3 +75,22 @@ def test_a_list_of_allowed_languages_is_not_a_request_for_the_last_one():
     offered = "The team may choose the language and framework (for example Node.js/Express, Python/Flask, or Java/Spring Boot)."
     assert project_langs.wants(offered)["language"] == ""  # python, the platform's own runnable default
     assert project_langs.wants("Backend Java Spring Boot ile yazılacak.")["language"] == "java"
+
+
+def test_a_sqlalchemy_url_given_to_sqlite3_is_opened_as_a_file_under_data_dir(tmp_path, monkeypatch):
+    """Live run, 11 Dec (teacher's library spec): the agent wrote sqlite3.connect("sqlite:///app.db") and the app did not start."""
+    import importlib.util
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text('import os, sqlite3\nURL = os.getenv("DATABASE_URL", "sqlite:///app.db")\n'
+                      'def db():\n    return sqlite3.connect(URL, check_same_thread=False)\n', encoding="utf-8")
+    assert project_live.thread_safe(source)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    (tmp_path / "data").mkdir()
+    spec = importlib.util.spec_from_file_location("gen_main", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.db().execute("CREATE TABLE t (x)")
+    assert (tmp_path / "data" / "app.db").is_file()
