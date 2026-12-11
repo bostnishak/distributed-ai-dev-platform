@@ -139,6 +139,15 @@ def _with_load(agents: list[dict]) -> list[dict]:
     return [{**a, "open_tasks": shared if local_standin.is_standin(a["agent_id"]) else load.get(a["agent_id"], 0)} for a in agents]
 
 
+def _last_assignee(task_id: int) -> str | None:
+    """The agent the task was last given to, from the event log."""
+    task = db.get_task(task_id) or {}
+    for event in db.list_events(limit=500, project_id=task.get("project_id")):  # newest first
+        if event.get("event_type") == "task_assigned" and event.get("agent_id") and (event.get("payload") or {}).get("task_id") == task_id:
+            return str(event["agent_id"])
+    return None
+
+
 def _excluded(task: dict) -> tuple[set[str], set[str]]:
     """(the author a review must not go to, the agents that already failed this task)."""
     details = task.get("details") or {}
@@ -261,14 +270,15 @@ def submit_result(
         files = val_module.extract_files_from_output(task_type, request.output) or None
 
     status = request.status if request.status in ("done", "failed") else "failed"
-    agent = db.get_agent(task.get("assigned_to") or "") or {}
+    worker = task.get("assigned_to") or caller_agent_id or _last_assignee(task_id)  # a late result (lease cleared by a restart) keeps its author
+    agent = db.get_agent(worker or "") or {}
     db.submit_task_result_with_files(
         task_id=task_id,
         status=status,
         output=request.output,
         files=files,
         tokens_per_second=request.tokens_per_second,
-        performed_by=task.get("assigned_to"),
+        performed_by=worker,
         generation_ms=request.generation_ms,
         performed_model=agent.get("model"),
     )

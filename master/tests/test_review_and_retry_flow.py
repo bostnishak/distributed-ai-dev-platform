@@ -213,3 +213,15 @@ def test_a_task_does_not_wait_for_a_busy_stand_in_when_an_agent_is_idle():
               {"agent_id": "canli-a", "context_length": 32768, "last_seen_at": now, "open_tasks": 0}]
     strong = {"coding": 77.5, "reasoning": 77.5, "context": 77.5, "structured_output": 77.5, "speed": 77.5}
     assert select_agent("backend", 2500, agents, {"uye4": strong, "canli-a": {}})[0] == "canli-a"
+
+
+def test_a_late_result_keeps_the_agent_that_did_the_work(client, auth_headers):
+    """Live run, 11 Dec: a result that came after a restart cleared assigned_to was stored with no author."""
+    _agent(client, auth_headers, "gec-ajan")
+    project_id, task_id = _task()
+    db.assign_task(task_id, "gec-ajan", {"reason": "test"})
+    db.log_event("task_assigned", project_id=project_id, agent_id="gec-ajan", payload={"task_id": task_id})
+    with db.connect() as conn:
+        conn.execute("UPDATE tasks SET assigned_to = NULL WHERE id = ?", (task_id,))
+    client.post(f"/api/tasks/{task_id}/result", json={"status": "done", "output": CODE}, headers=auth_headers)
+    assert db.get_task(task_id)["performed_by"] == "gec-ajan"
