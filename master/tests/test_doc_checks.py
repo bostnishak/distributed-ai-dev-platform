@@ -206,3 +206,27 @@ def test_a_sqlite_cursor_used_as_a_context_manager_works(tmp_path):
     exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
     assert namespace["run"]("SELECT 1") == [(1,)]
     assert not project_live.closing_cursors(source)
+
+
+def test_the_database_agents_schema_is_run_and_postgres_words_work_on_sqlite(tmp_path, monkeypatch):
+    """Live run, 11 Dec: the backend created no table (database/schema.sql was never run) and used NOW() and ILIKE."""
+    import project_live
+
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "database").mkdir()
+    (tmp_path / "database" / "schema.sql").write_text(
+        "CREATE TABLE Books (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    title TEXT NOT NULL,\n"
+        "    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP\n);", encoding="utf-8")
+    source = tmp_path / "backend" / "main.py"
+    source.write_text(
+        "import os, sqlite3\nfrom fastapi import FastAPI\napp = FastAPI()\n"
+        "def db():\n    return sqlite3.connect(os.environ.get('DATA_DIR', '.') + '/app.db')\n\n"
+        "@app.get('/x')\ndef x(q):\n    c = db()\n    c.execute(\"INSERT INTO books (title, created_at) VALUES (?, NOW())\", ('Dune',))\n"
+        "    return c.execute(\"SELECT title FROM books WHERE title ILIKE ?\", (q,)).fetchall()\n", encoding="utf-8")
+    assert project_live.sqlite_words(source)
+    assert project_live.schema_applied(tmp_path, source)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["x"]("%DUNE%") == [("Dune",)]
+    assert not project_live.schema_applied(tmp_path, source) and not project_live.sqlite_words(source)

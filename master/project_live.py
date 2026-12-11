@@ -231,6 +231,46 @@ def closing_cursors(source: Path) -> bool:
     return fixed != text
 
 
+def sqlite_words(source: Path) -> bool:
+    """Code that connects to SQLite but writes PostgreSQL SQL (`ILIKE`, `NOW()`) answers 500 on every such query. SQLite's
+    LIKE already ignores case for ASCII and CURRENT_TIMESTAMP is its NOW(). Only SQL text is changed. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    if not _CONNECT.search(text):
+        return False
+
+    def mend(m: re.Match) -> str:
+        sql = re.sub(r"\bILIKE\b", "LIKE", m["sql"], flags=re.IGNORECASE)
+        sql = re.sub(r"\bNOW\(\s*\)", "CURRENT_TIMESTAMP", sql, flags=re.IGNORECASE)
+        return m["q"] + sql + m["q"]
+
+    fixed = _SQL_TEXT.sub(mend, text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+def schema_applied(ws_dir: Path, source: Path) -> bool:
+    """The database agent writes the tables to database/*.sql; when the backend creates none itself every query fails
+    with 'no such table'. That schema is run (CREATE ... IF NOT EXISTS) on the backend's own SQLite file when the app
+    starts; a failure there leaves the app as it was. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    schemas = sorted((ws_dir / "database").glob("*.sql")) if (ws_dir / "database").is_dir() else []
+    connect = _CONNECT.search(text)
+    if not schemas or not connect or re.search(r"CREATE\s+TABLE", text, re.IGNORECASE) or "_platform_schema" in text:
+        return False
+    sql = "\n".join(s.read_text(encoding="utf-8", errors="replace") for s in schemas)
+    sql = re.sub(r"CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)", "CREATE TABLE IF NOT EXISTS ", sql, flags=re.IGNORECASE)
+    sql = re.sub(r"CREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS)", r"CREATE \1INDEX IF NOT EXISTS ", sql, flags=re.IGNORECASE)
+    target = _split_first(connect[1])[0]
+    block = (f"\n\ndef _platform_schema():  # platform: the tables from database/*.sql\n    try:\n"
+             f"        with sqlite3.connect({target}) as _conn:\n            _conn.executescript({sql!r})\n"
+             f"    except Exception:\n        pass\n\n\n_platform_schema()\n\n\n")
+    first = re.search(r"^@\w+\.(?:get|post|put|patch|delete|on_event|middleware)\b", text, re.MULTILINE)
+    at = first.start() if first else len(text)
+    source.write_text(text[:at] + block.lstrip("\n") + text[at:], encoding="utf-8", newline="\n")
+    return True
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -305,6 +345,8 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         pydantic_v2(source)
         unshadowed(source)
         closing_cursors(source)
+        sqlite_words(source)
+        schema_applied(ws_dir, source)
         no_sample_rows(source)
         unblocked(source)
         inverted(source)
