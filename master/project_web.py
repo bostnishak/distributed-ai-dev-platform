@@ -441,7 +441,7 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
     wb.save_workspace_meta(ws_dir, meta)
     run = _Run(job, ws_dir, {}, project, _spec(project), built.get("language", ""), pages_done=True)
     if part != "pages":
-        job["stage"] = f"Arka uç geliştirici ({ai_team.model('backend')}) isteği uyguluyor"
+        job["stage"] = f"Arka uç geliştirici ({project_integrate._repair_model()}) isteği uyguluyor"  # the model the change really goes to
         if not run.language and not await run.fixed([line]):
             raise ValueError("Model arka ucu değiştiremedi.")
         url = await run.backend()

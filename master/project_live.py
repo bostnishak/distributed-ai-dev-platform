@@ -150,13 +150,12 @@ def thread_safe(source: Path) -> bool:
     needs no model: the arguments are added where they are missing. Whether the file changed."""
     text = source.read_text(encoding="utf-8")
 
-    # An SQLAlchemy-style URL handed to sqlite3 opens a file literally named "sqlite:"; the path inside it goes under
-    # DATA_DIR, the folder that survives a restart and goes into the downloaded ZIP (an absolute path stays as it is).
-    url_style = "sqlite:///" in text
-
+    # A relative database file ("app.db", or an SQLAlchemy-style "sqlite:///app.db" that sqlite3 would open as a file named
+    # "sqlite:") goes under DATA_DIR, the folder that survives a restart and goes into the downloaded ZIP; an absolute path
+    # stays as it is (os.path.join keeps it).
     def safe(m: re.Match[str]) -> str:
         args = m[1]
-        if url_style and ":///" not in args:
+        if "DATA_DIR" not in args and ":memory:" not in args and ":///" not in args:
             first, sep, rest = _split_first(args)
             args = f'__import__("os").path.join(__import__("os").environ.get("DATA_DIR", "."), str({first}).split(":///", 1)[-1]){sep}{rest}'
         extra = [arg for arg in ("check_same_thread=False", "isolation_level=None") if arg.split("=")[0] not in args]

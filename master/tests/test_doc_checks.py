@@ -94,3 +94,24 @@ def test_a_sqlalchemy_url_given_to_sqlite3_is_opened_as_a_file_under_data_dir(tm
     spec.loader.exec_module(module)
     module.db().execute("CREATE TABLE t (x)")
     assert (tmp_path / "data" / "app.db").is_file()
+
+
+def test_a_plain_relative_sqlite_file_is_opened_under_data_dir(tmp_path, monkeypatch):
+    """Live run, 11 Dec: sqlite3.connect("app.db") wrote into the throw-away copy, so the data was neither kept nor zipped."""
+    import importlib.util
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text('import sqlite3\nNAME = "app.db"\ndef db():\n    return sqlite3.connect(NAME)\n'
+                      'def mem():\n    return sqlite3.connect(":memory:")\n', encoding="utf-8")
+    assert project_live.thread_safe(source)
+    assert not project_live.thread_safe(source)  # a second pass changes nothing
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    (tmp_path / "data").mkdir()
+    spec = importlib.util.spec_from_file_location("gen_main2", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.db().execute("CREATE TABLE t (x)")
+    module.mem().execute("CREATE TABLE t (x)")
+    assert (tmp_path / "data" / "app.db").is_file()
