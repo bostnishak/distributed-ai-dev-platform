@@ -84,3 +84,19 @@ def test_field_kinds_and_failing_pages_are_read():
     assert [project_integrate.field_kind(k) for k in ("ondalıklı sayı", "tam sayı", "float", "tarih", "metin", "boolean")] == ["number", "integer", "number", "date", "string", "boolean"]
     notes = ["randevu.html: konsol hatası: TypeError", "Sayfaların hepsi tarayıcıda hatasız açıldı."]
     assert project_integrate.failing_pages(notes) == {"randevu.html": "konsol hatası: TypeError"}
+
+
+def test_a_review_fix_replaces_the_file_it_fixes_instead_of_conflicting_with_it():
+    """Live run, 11 Dec: three fixes of T4's page were put side by side as four pages."""
+    import project_web
+
+    kept = project_web._latest_fixes([("T4", "a"), ("T4-review-fix1", "b"), ("T4-review-fix3", "c"), ("T7", "d")])
+    assert kept == [("T4-review-fix3", "c"), ("T7", "d")]
+
+
+def test_the_written_service_keeps_the_documents_english_paths():
+    import project_langs
+
+    spec = {"entities": [{"name": "Book", "fields": [{"name": "title", "type": "text"}]}],
+            "api_endpoints": [{"method": "POST", "path": "/api/books", "entity": "Book"}]}
+    assert project_langs.resources(spec)[0]["name"] == "books"

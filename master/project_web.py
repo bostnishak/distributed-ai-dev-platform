@@ -55,7 +55,16 @@ def collected(project_id: int) -> dict[str, list[tuple[str, str]]]:
             continue
         for item in files:
             found[_safe(item.get("path", ""))].append((task["key"], str(item.get("content", ""))))
-    return found
+    return {path: _latest_fixes(versions) for path, versions in found.items()}
+
+
+def _latest_fixes(versions: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """A review's fix task rewrites the file it fixes, so T4-review-fix2 replaces T4 (and an earlier fix of T4) instead of
+    being a second, conflicting version of it; the last one written for the same original task stays."""
+    last: dict[str, tuple[str, str]] = {}
+    for key, text in versions:
+        last[key.split("-review-fix")[0]] = (key, text)
+    return list(last.values())
 
 
 async def _merged_python(path: str, versions: list[tuple[str, str]]) -> tuple[str, bool]:
