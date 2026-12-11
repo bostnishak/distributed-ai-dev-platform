@@ -442,10 +442,7 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
     wb.save_workspace_meta(ws_dir, meta)
     run = _Run(job, ws_dir, {}, project, _spec(project), built.get("language", ""), pages_done=True)
     if part != "pages":
-        job["stage"] = f"Arka uç geliştirici ({project_integrate._repair_model()}) isteği uyguluyor"  # the model the change really goes to
-        if not run.language and not await run.fixed([line]):
-            raise ValueError("Model arka ucu değiştiremedi.")
-        url = await run.backend()
+        url = await _changed_backend(run, ws_dir, line, job)
     else:
         url = await run.started()
     if part != "backend" and run.spec.get("pages"):
@@ -461,6 +458,26 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
              *job.get("notes", []), *seen]
     job.update(url=url, running=True, notes=notes)
     _remember(ws_dir, run.language, notes)
+
+
+async def _changed_backend(run: _Run, ws_dir: Path, line: str, job: dict[str, Any]) -> str:
+    """The requested change applied by the backend developer. A change that leaves more endpoints failing than before
+    (a small model rewrites the whole file and breaks what worked) is undone: the app keeps the code that worked better."""
+    main = ws_dir / "backend" / "main.py"
+    before = main.read_text(encoding="utf-8") if main.is_file() else ""
+    job["stage"] = "Uygulamanın şimdiki hali deneniyor"
+    faults_before = await asyncio.to_thread(project_integrate.called, await run.started(), run.spec) if before else []
+    job["stage"] = f"Arka uç geliştirici ({project_integrate._repair_model()}) isteği uyguluyor"  # the model the change really goes to
+    if not run.language and not await run.fixed([line]):
+        raise ValueError("Model arka ucu değiştiremedi.")
+    url = await run.backend()
+    faults_after = await asyncio.to_thread(project_integrate.called, url, run.spec)
+    if before and len(faults_after) > len(faults_before):
+        main.write_text(before, encoding="utf-8", newline="\n")
+        job["notes"] = [*job.get("notes", []), f"İstek uygulanınca çalışan uç noktalar bozuldu ({'; '.join(faults_after[:3])}); "
+                        "değişiklik geri alındı, önceki kod duruyor. İsteği daha küçük parçalara bölüp tekrar deneyebilirsin."]
+        url = await run.started()
+    return url
 
 
 def _built_before(project_id: int) -> bool:

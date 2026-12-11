@@ -134,15 +134,49 @@ def test_the_template_page_uses_the_documents_path_and_leaves_server_fields_out(
     assert [f["name"] for f in section["fields"]] == ["title"]
 
 
-def test_a_requested_change_gets_the_larger_model_and_more_time(monkeypatch):
-    """Live run, 11 Dec: the 7B model broke the search while applying a change and the 14B one ran out of its 3 minutes."""
+def test_a_requested_change_stays_on_the_model_that_fits_the_card_unless_another_is_named(monkeypatch):
+    """Live run, 11 Dec: a 14B model ran half on the processor (6 of 20 GB on the card) and stalled the master."""
     import ai_team
     import project_integrate
 
     monkeypatch.setattr(ai_team, "installed", lambda: ["qwen2.5-coder:7b", "qwen2.5-coder:14b"])
-    assert project_integrate._repair_model() == "qwen2.5-coder:7b"
+    monkeypatch.delenv("TEAM_REVISE_MODEL", raising=False)
     token = project_integrate.REQUESTED.set(True)
     try:
+        assert project_integrate._repair_model() == "qwen2.5-coder:7b"
+        monkeypatch.setenv("TEAM_REVISE_MODEL", "qwen2.5-coder:14b")
         assert project_integrate._repair_model() == "qwen2.5-coder:14b"
     finally:
         project_integrate.REQUESTED.reset(token)
+
+
+def test_a_requested_change_that_breaks_working_endpoints_is_undone(tmp_path, monkeypatch):
+    """Live run, 11 Dec: the 7B model rewrote the whole backend for a small request and the search began to answer 500."""
+    import asyncio
+
+    import project_integrate
+    import project_web
+
+    (tmp_path / "backend").mkdir()
+    main = tmp_path / "backend" / "main.py"
+    main.write_text("ESKI", encoding="utf-8")
+    rounds = iter([[], ["GET /api/books: 500"]])  # before the change: nothing failing; after it: the search fails
+    monkeypatch.setattr(project_integrate, "called", lambda url, spec: next(rounds))
+
+    class Run:
+        language, spec = "", {}
+
+        async def started(self, keep_ui=False):
+            return "http://app"
+
+        async def fixed(self, faults, gaps=None):
+            main.write_text("YENI", encoding="utf-8")
+            return True
+
+        async def backend(self):
+            return "http://app"
+
+    job = {"notes": []}
+    asyncio.run(project_web._changed_backend(Run(), tmp_path, "istek", job))
+    assert main.read_text(encoding="utf-8") == "ESKI"
+    assert "geri alındı" in job["notes"][-1]

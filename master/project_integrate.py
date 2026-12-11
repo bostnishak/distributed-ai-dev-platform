@@ -200,10 +200,9 @@ def _repair_model() -> str:
     """Repairs favour speed over polish: the small coder model that also writes the pages fits the graphics card whole, so the
     machine neither swaps models nor offloads layers (the 35B model took five minutes for one repair)."""
     have = ai_team.installed()
-    if REQUESTED.get():  # a change the user asked for and waits for: the larger coder model when it is installed
-        wanted = os.environ.get("TEAM_REVISE_MODEL", "qwen2.5-coder:14b")
-        if wanted in have:
-            return wanted
+    wanted = os.environ.get("TEAM_REVISE_MODEL", "") if REQUESTED.get() else ""  # a larger model only when asked for: a 14B
+    if wanted in have:  # model does not fit an 8 GB card, runs half on the processor and stalls the master
+        return wanted
     chosen = os.environ.get("TEAM_REPAIR_MODEL", "qwen2.5-coder:7b")
     return chosen if chosen in have else ai_team.model("backend")
 
