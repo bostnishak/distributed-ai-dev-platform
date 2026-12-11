@@ -88,8 +88,7 @@ def next_task(
         return Response(status_code=204)
 
     # Build scores for all agents
-    load = db.open_task_counts()
-    all_agents = [{**a, "open_tasks": load.get(a["agent_id"], 0)} for a in db.list_agents()]
+    all_agents = _with_load(db.list_agents())
     all_scores: dict[str, dict[str, float]] = {}
     for a in all_agents:
         scores_data = db.get_agent_scores(a["agent_id"])
@@ -128,6 +127,16 @@ def context_tokens(task: dict) -> int:
 
     sent = f"{task.get('title', '')}\n{task.get('description', '')}\n{json.dumps(task.get('details') or {}, ensure_ascii=False)}"
     return int(len(sent) / _CHARS_PER_TOKEN) + _PROMPT_FRAME_TOKENS + _ANSWER_TOKENS
+
+
+def _with_load(agents: list[dict]) -> list[dict]:
+    """Each agent with the number of open tasks it holds. Stand-ins run one after another on this computer's GPU, so a
+    task held by any of them is load for all of them: an idle-looking stand-in would otherwise wait behind the others."""
+    import local_standin
+
+    load = db.open_task_counts()
+    shared = sum(n for agent_id, n in load.items() if local_standin.is_standin(agent_id))
+    return [{**a, "open_tasks": shared if local_standin.is_standin(a["agent_id"]) else load.get(a["agent_id"], 0)} for a in agents]
 
 
 def _excluded(task: dict) -> tuple[set[str], set[str]]:

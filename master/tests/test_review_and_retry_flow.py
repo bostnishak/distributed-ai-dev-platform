@@ -192,3 +192,13 @@ def test_work_spreads_to_an_idle_agent_and_an_unexamined_agent_is_not_left_out()
     assert chosen == "yeni" and "nötr 50" in reason["summary"]
     agents[0]["open_tasks"] = 0
     assert select_agent("backend", 1000, agents, {"dolu": {"coding": 80, "reasoning": 80, "context": 80, "structured_output": 80}, "yeni": {}})[0] == "dolu"
+
+
+def test_stand_ins_share_their_load(client, monkeypatch):
+    import local_standin
+    import tasks_api
+
+    monkeypatch.setattr(local_standin, "_running", {"uye1", "uye4"})
+    monkeypatch.setattr(db, "open_task_counts", lambda: {"uye1": 1})
+    loads = {a["agent_id"]: a["open_tasks"] for a in tasks_api._with_load([{"agent_id": "uye1"}, {"agent_id": "uye4"}, {"agent_id": "gercek"}])}
+    assert loads == {"uye1": 1, "uye4": 1, "gercek": 0}  # uye4 waits behind uye1 on the same GPU
