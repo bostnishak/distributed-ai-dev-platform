@@ -146,6 +146,18 @@ def response_shapes(source: Path) -> bool:
     return fixed != text
 
 
+def pydantic_v2(source: Path) -> bool:
+    """Pydantic 1 spellings small models still write fail on the installed Pydantic 2 at the first request: `.from_orm(row)`
+    needs from_attributes, and `orm_mode = True` is ignored. A sqlite3.Row is a mapping, not an object with attributes, so
+    `.from_orm(x)` becomes `.model_validate(dict(x))`, which works for both. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = re.sub(r"\.from_orm\(([^()\n]*)\)", r".model_validate(dict(\1))", text)
+    fixed = re.sub(r"\borm_mode\s*=\s*True\b", "from_attributes = True", fixed)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -217,6 +229,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
     for source in (ws_dir / "backend").glob("*.py"):
         thread_safe(source)
         response_shapes(source)
+        pydantic_v2(source)
         unblocked(source)
         inverted(source)
         placeholders(source)

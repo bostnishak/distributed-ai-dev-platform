@@ -140,3 +140,22 @@ def test_the_model_sees_the_documents_api_contract_even_in_a_long_document():
     seen = doc_checks.for_model(document)
     assert len(seen) <= 10100 and "Book name cannot be empty." in seen and "Düzeltme isteği: son" in seen and seen.startswith("1. Intro")
     assert doc_checks.for_model("kısa belge") == "kısa belge"
+
+
+def test_pydantic_1_spellings_are_made_to_work_on_pydantic_2(tmp_path):
+    """Live run, 11 Dec: Book.from_orm(row) on a sqlite3.Row answered 500 on every save and list."""
+    import sqlite3
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text("from pydantic import BaseModel\nclass Book(BaseModel):\n    id: int\n    title: str\n    class Config:\n"
+                      "        orm_mode = True\ndef one(row):\n    return Book.from_orm(row)\n", encoding="utf-8")
+    assert project_live.pydantic_v2(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)  # noqa: S102
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT 1 AS id, 'Dune' AS title").fetchone()
+    assert namespace["one"](row).title == "Dune"
+    assert not project_live.pydantic_v2(source)
