@@ -41,6 +41,9 @@ _PURPOSES = (
 
 
 def page_file(name: str) -> str:
+    """The page's file: the one the document names ("Projects (index.html)" -> index.html), else made from its name."""
+    if named := re.search(r"([A-Za-z0-9_-]+)\.html?\b", name):
+        return named[1].lower() + ".html"
     return re.sub(r"[^a-z0-9_]+", "_", name.lower().translate(str.maketrans("çğıöşüâî", "cgiosuai"))).strip("_") + ".html"
 
 

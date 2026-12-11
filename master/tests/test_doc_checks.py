@@ -302,3 +302,29 @@ def test_a_dependency_returning_the_context_manager_yields_the_connection(tmp_pa
     namespace = {}
     exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
     assert next(namespace["get_db"]()).execute("SELECT 3").fetchone() == (3,)
+
+
+def test_tables_and_columns_the_queries_save_into_are_made_to_exist(tmp_path, monkeypatch):
+    """Live run, 11 Dec (Task Manager): the code inserted into `projects`, which it never created, and into tasks columns
+    its own CREATE TABLE left out. The connect call is the platform's DATA_DIR rewrite, nested three parentheses deep."""
+    import sqlite3
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "import sqlite3\nfrom fastapi import FastAPI\nDB = 'app.db'\n"
+        "def conn():\n    return sqlite3.connect(__import__(\"os\").path.join(__import__(\"os\").environ.get(\"DATA_DIR\", \".\"), str(DB)))\n"
+        "with conn() as c:\n    c.execute('CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, status TEXT)')\n"
+        "app = FastAPI()\n"
+        "def add(name):\n    with conn() as c:\n        c.execute(\"INSERT INTO projects (name, description) VALUES (?, ?)\", (name, ''))\n"
+        "        c.execute(\"INSERT INTO tasks (project_id, title, status) VALUES (?, ?, ?)\", (1, 't', 'todo'))\n"
+        "        return c.execute('SELECT name, created_at FROM projects').fetchall()\n", encoding="utf-8")
+    assert project_live.columns_reconciled(source)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["add"]("Website") == [("Website", None)]
+    cols = [r[1] for r in sqlite3.connect(tmp_path / "app.db").execute("PRAGMA table_info(tasks)")]
+    assert {"status", "project_id", "title", "created_at"} <= set(cols)
+    assert not project_live.columns_reconciled(source)

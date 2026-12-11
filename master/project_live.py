@@ -231,11 +231,27 @@ def closing_cursors(source: Path) -> bool:
     return fixed != text
 
 
+def _connect_args(text: str) -> str | None:
+    """The argument text of the first sqlite3.connect(...) call, however deeply its parentheses nest (the platform's own
+    DATA_DIR rewrite nests three deep, more than _CONNECT sees)."""
+    at = text.find("sqlite3.connect(")
+    if at < 0:
+        return None
+    start = at + len("sqlite3.connect(")
+    depth = 1
+    for i in range(start, len(text)):
+        depth += text[i] == "("
+        depth -= text[i] == ")"
+        if depth == 0:
+            return text[start:i]
+    return None
+
+
 def sqlite_words(source: Path) -> bool:
     """Code that connects to SQLite but writes PostgreSQL SQL (`ILIKE`, `NOW()`) answers 500 on every such query. SQLite's
     LIKE already ignores case for ASCII and CURRENT_TIMESTAMP is its NOW(). Only SQL text is changed. Whether the file changed."""
     text = source.read_text(encoding="utf-8")
-    if not _CONNECT.search(text):
+    if _connect_args(text) is None:
         return False
 
     def mend(m: re.Match) -> str:
@@ -255,13 +271,13 @@ def schema_applied(ws_dir: Path, source: Path) -> bool:
     starts; a failure there leaves the app as it was. Whether the file changed."""
     text = source.read_text(encoding="utf-8")
     schemas = sorted((ws_dir / "database").glob("*.sql")) if (ws_dir / "database").is_dir() else []
-    connect = _CONNECT.search(text)
-    if not schemas or not connect or re.search(r"CREATE\s+TABLE", text, re.IGNORECASE) or "_platform_schema" in text:
+    connect = _connect_args(text)
+    if not schemas or connect is None or re.search(r"CREATE\s+TABLE", text, re.IGNORECASE) or "_platform_schema" in text:
         return False
     sql = "\n".join(s.read_text(encoding="utf-8", errors="replace") for s in schemas)
     sql = re.sub(r"CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)", "CREATE TABLE IF NOT EXISTS ", sql, flags=re.IGNORECASE)
     sql = re.sub(r"CREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS)", r"CREATE \1INDEX IF NOT EXISTS ", sql, flags=re.IGNORECASE)
-    target = _split_first(connect[1])[0]
+    target = _split_first(connect)[0]
     block = (f"\n\ndef _platform_schema():  # platform: the tables from database/*.sql\n    try:\n"
              f"        with sqlite3.connect({target}) as _conn:\n            _conn.executescript({sql!r})\n"
              f"    except Exception:\n        pass\n\n\n_platform_schema()\n\n\n")
@@ -397,6 +413,45 @@ def path_names(source: Path) -> bool:
     return fixed != text
 
 
+_INSERT_COLS = re.compile(r"INSERT\s+(?:OR\s+\w+\s+)?INTO\s+[\"'`\[]?(\w+)[\"'`\]]?\s*\(([^()]*)\)", re.IGNORECASE)
+_UPDATE_COLS = re.compile(r"UPDATE\s+[\"'`\[]?(\w+)[\"'`\]]?\s+SET\s+(.+?)(?:\bWHERE\b|[\"']{1,3}\s*[,)])", re.IGNORECASE | re.DOTALL)
+
+
+def columns_reconciled(source: Path) -> bool:
+    """Agents write the tables and the queries separately: a query that saves into a table the code never created, or
+    into a column its CREATE TABLE left out, answers 500 ('no such table', 'no column named'). The tables and columns the
+    code's INSERT and UPDATE statements name are made to exist when the app starts (after its own setup, and once more on
+    startup); nothing is dropped or changed. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    connect = _connect_args(text)
+    app = re.search(r"^(\w+)\s*=\s*FastAPI\(", text, re.MULTILINE)
+    if connect is None or not app or "_platform_columns" in text:
+        return False
+    want: dict[str, list[str]] = {}
+    for table, cols in _INSERT_COLS.findall(text):
+        for col in cols.split(","):
+            col = col.strip().strip("\"'`[]")
+            if re.fullmatch(r"\w+", col):
+                want.setdefault(table.lower(), []).append(col.lower())
+    for table, sets in _UPDATE_COLS.findall(text):
+        for col in re.findall(r"(\w+)\s*=", sets):
+            want.setdefault(table.lower(), []).append(col.lower())
+    stamps = [c for c in ("created_at", "updated_at") if c in text]  # read back by the routes
+    want = {t: sorted(set(c) - {"id"} | set(stamps)) for t, c in want.items() if not t.startswith("sqlite_")}
+    if not want:
+        return False
+    target = _split_first(connect)[0]
+    block = (f"\n\ndef _platform_columns():  # platform: the tables and columns the queries save into\n    try:\n"
+             f"        with sqlite3.connect({target}) as _conn:\n            for _table, _cols in {want!r}.items():\n"
+             "                _conn.execute(f'CREATE TABLE IF NOT EXISTS \"{_table}\" (id INTEGER PRIMARY KEY AUTOINCREMENT)')\n"
+             "                _have = {row[1].lower() for row in _conn.execute(f'PRAGMA table_info(\"{_table}\")')}\n"
+             "                for _col in _cols:\n                    if _col not in _have:\n"
+             "                        _conn.execute(f'ALTER TABLE \"{_table}\" ADD COLUMN \"{_col}\"')\n"
+             f"    except Exception:\n        pass\n\n\n_platform_columns()\ntry:  # once more after the app's own startup setup\n    {app[1]}.router.on_startup.append(_platform_columns)\nexcept Exception:\n    pass\n")
+    source.write_text(text.rstrip("\n") + "\n" + block, encoding="utf-8", newline="\n")
+    return True
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -475,6 +530,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         known_calls(source)
         db_helpers(source)
         path_names(source)
+        columns_reconciled(source)
         schema_applied(ws_dir, source)
         no_sample_rows(source)
         unblocked(source)
