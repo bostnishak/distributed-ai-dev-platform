@@ -230,3 +230,24 @@ def test_the_database_agents_schema_is_run_and_postgres_words_work_on_sqlite(tmp
     exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
     assert namespace["x"]("%DUNE%") == [("Dune",)]
     assert not project_live.schema_applied(tmp_path, source) and not project_live.sqlite_words(source)
+
+
+def test_an_undefined_setup_call_and_a_misnamed_path_hole_are_mended(tmp_path):
+    """Live run, 11 Dec (Task Manager): init_db() was defined as setup_database(), and /api/projects/{id} sat over
+    def get_project(project_id: int), so the app did not start and every single-record call would have answered 422."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "from fastapi import FastAPI\napp = FastAPI()\nCALLS = []\ndef setup_database():\n    CALLS.append(1)\n\ninit_db()\n\n"
+        "@app.get(\"/api/projects/{id}\")\ndef get_project(project_id: int):\n    return {\"id\": project_id}\n\n"
+        "@app.get(\"/api/tasks/{id}\")\ndef get_task(task_id: int, project_id: int = None):\n    return {\"id\": task_id}\n\n"
+        "@app.get(\"/api/stats/{id}\")\ndef stats(id: int):\n    return {}\n", encoding="utf-8")
+    assert project_live.known_calls(source) and project_live.path_names(source)
+    text = source.read_text(encoding="utf-8")
+    assert "\nsetup_database()\n" in text
+    assert '"/api/projects/{project_id}"' in text and '"/api/tasks/{task_id}"' in text and '"/api/stats/{id}"' in text
+    namespace = {}
+    exec(compile(text, "main.py", "exec"), namespace)
+    assert namespace["CALLS"] == [1]
+    assert not project_live.known_calls(source) and not project_live.path_names(source)

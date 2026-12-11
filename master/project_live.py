@@ -271,6 +271,72 @@ def schema_applied(ws_dir: Path, source: Path) -> bool:
     return True
 
 
+_SETUP_NAME = re.compile(r"^(?:init|setup|create|initialize|initialise)_?(?:the_)?(?:db|database|tables|schema)$")
+
+
+def known_calls(source: Path) -> bool:
+    """A module-level `init_db()` whose function the model named otherwise (setup_database) stops the app at start with
+    NameError. The call goes to the one setup function that exists, or is dropped when there is none. Whether the file
+    changed."""
+    import ast
+    import builtins
+
+    text = source.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    defined = set(dir(builtins))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            defined |= {(a.asname or a.name).split(".")[0] for a in node.names}
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            defined.add(node.id)
+    setups = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and _SETUP_NAME.match(n.name)
+              and not n.args.args]
+    lines = text.splitlines(keepends=True)
+    changed = False
+    for node in tree.body:
+        if (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+                and node.value.func.id not in defined and not node.value.args and node.lineno == node.end_lineno):
+            line = lines[node.lineno - 1]
+            name = node.value.func.id
+            lines[node.lineno - 1] = (line.replace(f"{name}(", f"{setups[0]}(", 1) if len(setups) == 1 and _SETUP_NAME.match(name)
+                                      else f"# platform: {name}() is defined nowhere\n")
+            changed = True
+    if changed:
+        source.write_text("".join(lines), encoding="utf-8", newline="\n")
+    return changed
+
+
+_PATH_ROUTE = re.compile(r"(@\w+\.(?:get|post|put|patch|delete)\(\s*[\"'])([^\"']*)([\"'][^\n]*\)\n(?:@[^\n]*\n)*(?:async\s+)?def\s+\w+\()([^)]*)\)")
+
+
+def path_names(source: Path) -> bool:
+    """`@app.get("/api/projects/{id}")` over `def get_project(project_id: int)`: FastAPI takes project_id from the query
+    and every such call answers 422. A path holding one placeholder the function does not name, while the function has
+    exactly one unmatched `*_id`/`id` parameter, gets that parameter's name. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+
+    def mend(m: re.Match) -> str:
+        holes = re.findall(r"\{(\w+)(?::\w+)?\}", m[2])
+        parts = [p.strip() for p in m[4].split(",") if p.strip()]
+        params = [p.split(":")[0].split("=")[0].strip() for p in parts]
+        free = [h for h in holes if h not in params]
+        spare = [p.split(":")[0].strip() for p in parts if "=" not in p and re.match(r"(?:\w+_)?id\s*(?::|$)", p)
+                 and p.split(":")[0].strip() not in holes]  # a parameter with a default is a query, not this hole
+        if len(free) != 1 or len(spare) != 1:
+            return m[0]
+        return m[1] + m[2].replace("{" + free[0], "{" + spare[0], 1) + m[3] + m[4] + ")"
+
+    fixed = _PATH_ROUTE.sub(mend, text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -346,6 +412,8 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         unshadowed(source)
         closing_cursors(source)
         sqlite_words(source)
+        known_calls(source)
+        path_names(source)
         schema_applied(ws_dir, source)
         no_sample_rows(source)
         unblocked(source)
