@@ -341,6 +341,17 @@ def db_helpers(source: Path) -> bool:
             if at >= 0 and end > 0 and ".__enter__()" not in row:
                 lines[n.lineno - 1] = row[:end] + ".__enter__()" + row[end:]
                 changed = True
+    depended = {m[1] for m in re.finditer(r"Depends\(\s*(\w+)\s*\)", text)}
+    for name in depended & set(funcs) - managers:  # def get_db(): return get_db_connection()  ->  the manager, not a connection
+        node = funcs[name]
+        last = node.body[-1]
+        if (isinstance(last, ast.Return) and isinstance(last.value, ast.Call) and isinstance(last.value.func, ast.Name)
+                and last.value.func.id in managers and last.lineno == last.end_lineno):
+            row = lines[last.lineno - 1]
+            pad = row[: len(row) - len(row.lstrip())]
+            call = ast.get_source_segment(text, last.value)
+            lines[last.lineno - 1] = f"{pad}with {call} as _conn:\n{pad}    yield _conn\n"
+            changed = True
     text = "".join(lines)
     stored = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
     imported = {(a.asname or a.name) for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}

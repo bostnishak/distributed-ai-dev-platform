@@ -212,6 +212,8 @@ def _spec(project: dict[str, Any]) -> dict[str, Any]:
         return {}
     import doc_checks
 
+    if design := doc_checks.design_text(str(project.get("document") or "")):
+        spec = {**spec, "design": design}  # the pages are written to the document's palette, fonts and layout
     if doc_checks.document_endpoints(str(project.get("document") or "")):
         return spec  # the document names its endpoints: they are the contract, nothing is renamed or added
     try:

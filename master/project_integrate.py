@@ -330,6 +330,17 @@ def page_gaps(html: str, wanted: list[tuple[str, str]], paths: list[str] | None 
             + (["onclick gibi satır içi işleyicilere kaydın metni gömülmüş ('${...}'); metinde tırnak ya da satır sonu olunca sayfanın betiği bozulur: işleyiciye yalnız kimliği ver, metni listeden/DOM'dan oku"] if inline_text(html) else []))
 
 
+def design_gaps(html: str, spec: dict[str, Any]) -> list[str]:
+    """A page that uses none of the document's colors ignored its design section."""
+    import doc_checks
+
+    colors = doc_checks.palette(spec.get("design", ""))
+    used = [c for c in colors if c.lower() in html.lower()]
+    if colors and len(used) < min(3, len(colors)):
+        return [f"belgedeki renk paleti kullanılmamış (en az şunlar CSS'te olmalı: {', '.join(colors[:6])})"]
+    return []
+
+
 def _platform_page(spec: dict[str, Any], page: dict[str, Any], pages: list[dict[str, Any]]) -> str:
     """The page the platform builds from the specification (form, list, edit, delete); no model is asked."""
     import crud_page
@@ -343,7 +354,7 @@ async def _page_html(ask: str, wanted: list, spec: dict[str, Any], page: dict[st
     html, ok = "", False
     for _try in range(2 if strong else 1):  # a page still wrong after its first try is written by the platform, which is quicker than asking again
         html = apostrophes(_code(await _ask(load_prompt("integrate_page.txt"), ask, strong=strong), "html"))
-        gaps = page_gaps(html, wanted, sorted({str(e.get("path")) for e in spec.get("api_endpoints", [])})) + wrong_methods(html, spec.get("api_endpoints", [])) + form_gaps(html, wanted, spec, page) if html else []
+        gaps = page_gaps(html, wanted, sorted({str(e.get("path")) for e in spec.get("api_endpoints", [])})) + wrong_methods(html, spec.get("api_endpoints", [])) + form_gaps(html, wanted, spec, page) + design_gaps(html, spec) if html else []
         ok = bool(html) and not gaps
         if ok or (html and not build_clock.allows(240)):  # right, or out of time: the page as it is
             break
@@ -373,6 +384,9 @@ async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str]
                f"Menü (her sayfada aynı): {nav}\n\nAjanın taslağı (görünüm için örnek):\n```html\n{draft[:6000]}```")
         if failed:
             ask += f"\n\nYukarıdaki taslak sayfanın şu anki hali. Değiştirilmesi gerekenler: {failed[page_file(page['name'])]}. Bunları yap, çalışan kısımları koru ve sayfanın tamamını yaz."
+        if spec.get("design"):
+            ask += ("\n\nBelgedeki tasarım (renk kodlarını, yazı tipini ve düzeni BİREBİR kullan; CSS'i sayfanın <style> "
+                    f"bölümüne yaz):\n{spec['design']}")
         wanted = needs(page, related)
         ask += "\n\nBu sayfada MUTLAKA olması gerekenler: " + ("; ".join(said for _, said in wanted) or "sayfanın amacına uygun içerik")
         html, ok = await _page_html(ask, wanted, spec, page, strong=failed is not None)

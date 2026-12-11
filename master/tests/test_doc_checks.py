@@ -271,3 +271,34 @@ def test_a_context_manager_connection_used_plainly_and_a_missing_dependency_are_
     dependency = namespace["get_db"]()
     assert next(dependency).execute("SELECT 2").fetchone() == (2,)
     assert not project_live.db_helpers(source)
+
+
+def test_the_design_section_reaches_the_page_writer_and_a_page_without_its_colors_is_sent_back():
+    """Live run, 11 Dec (Task Manager): the pages used none of the document's ten colors; the writer never saw them."""
+    import doc_checks
+    import project_integrate
+
+    document = ("# App\n## 6. Pages\n- P-1 index\n## 7. Design\n- Color palette: primary #2563EB, background #f8fafc, "
+                "text #0F172A, danger #DC2626.\n- Font: \"Inter\".\n## 8. Acceptance Criteria\n- AC-1\n")
+    design = doc_checks.design_text(document)
+    assert design.startswith("## 7. Design") and "Inter" in design and "Acceptance" not in design
+    assert doc_checks.palette(design) == ["#2563EB", "#F8FAFC", "#0F172A", "#DC2626"]
+    spec = {"design": design}
+    assert project_integrate.design_gaps("<style>body{color:#000}</style>", spec)
+    assert not project_integrate.design_gaps("<style>:root{--p:#2563eb;--bg:#F8FAFC;--t:#0f172a}</style>", spec)
+    assert not project_integrate.design_gaps("<p>x</p>", {})
+
+
+def test_a_dependency_returning_the_context_manager_yields_the_connection(tmp_path):
+    """Live run, 11 Dec (Task Manager): def get_db(): return get_db_connection() handed the routes the manager."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "import sqlite3\nfrom contextlib import contextmanager\nfrom fastapi import Depends, FastAPI\napp = FastAPI()\n"
+        "@contextmanager\ndef get_db_connection():\n    conn = sqlite3.connect(':memory:')\n    yield conn\n    conn.close()\n\n"
+        "def get_db():\n    return get_db_connection()\n\n@app.get('/x')\ndef x(db=Depends(get_db)):\n    return 1\n", encoding="utf-8")
+    assert project_live.db_helpers(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert next(namespace["get_db"]()).execute("SELECT 3").fetchone() == (3,)
