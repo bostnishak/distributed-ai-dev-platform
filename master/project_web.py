@@ -11,6 +11,7 @@ import asyncio
 import html
 import json
 import re
+import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,6 +30,7 @@ import project_integrate
 import project_langs
 import project_live
 import project_run
+import project_tests
 import service_run
 from prompt_loader import load_prompt
 
@@ -53,7 +55,16 @@ def collected(project_id: int) -> dict[str, list[tuple[str, str]]]:
             continue
         for item in files:
             found[_safe(item.get("path", ""))].append((task["key"], str(item.get("content", ""))))
-    return found
+    return {path: _latest_fixes(versions) for path, versions in found.items()}
+
+
+def _latest_fixes(versions: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """A review's fix task rewrites the file it fixes, so T4-review-fix2 replaces T4 (and an earlier fix of T4) instead of
+    being a second, conflicting version of it; the last one written for the same original task stays."""
+    last: dict[str, tuple[str, str]] = {}
+    for key, text in versions:
+        last[key.split("-review-fix")[0]] = (key, text)
+    return list(last.values())
 
 
 async def _merged_python(path: str, versions: list[tuple[str, str]]) -> tuple[str, bool]:
@@ -87,18 +98,34 @@ async def assemble(project_id: int) -> tuple[dict[str, str], list[str]]:
     """(files, notes) of the whole project."""
     files: dict[str, str] = {}
     notes: list[str] = []
+    resolved: dict[str, str] = {}
     for path, versions in collected(project_id).items():
         if len(versions) == 1:
             files[path] = versions[0][1]
         elif path.endswith(".py"):
             files[path], merged = await _merged_python(path, versions)
             notes.append(f"{path}: {len(versions)} ajanın sürümü model tarafından birleştirildi." if merged else f"{path}: birleştirme derlenmedi; son sürüm kullanıldı.")
+            resolved[path] = "model birleştirdi" if merged else "birleştirme derlenmedi, son sürüm alındı"
         elif path.endswith(".sql"):
             files[path] = "\n\n".join(f"-- {key}\n{text}" for key, text in versions)
+            resolved[path] = "şemalar art arda eklendi"
         else:
             files.update(_side_by_side(path, versions))
             notes.append(f"{path}: {len(versions)} ajanın sürümü yan yana kondu.")
+            resolved[path] = "sürümler yan yana kondu"
+    if resolved:
+        _close_conflicts(project_id, resolved)
     return files, notes
+
+
+def _close_conflicts(project_id: int, resolved: dict[str, str]) -> None:
+    """A conflict is closed only by the content the final project now has; how it was resolved is recorded."""
+    try:
+        open_ones = [c for c in db.list_conflicts(project_id) if not c.get("resolved_at") and c.get("file_path") in resolved]
+    except sqlite3.Error:
+        return
+    for conflict in open_ones:
+        db.resolve_conflict(conflict["id"], resolved[conflict["file_path"]])
 
 
 def _workspace(project: dict[str, Any], files: dict[str, str]) -> Path:
@@ -127,6 +154,10 @@ def _spec(project: dict[str, Any]) -> dict[str, Any]:
         spec = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     except (TypeError, ValueError):
         return {}
+    import doc_checks
+
+    if doc_checks.document_endpoints(str(project.get("document") or "")):
+        return spec  # the document names its endpoints: they are the contract, nothing is renamed or added
     try:
         found = decompose.RequirementsSpec.model_validate(spec)
     except ValueError:
@@ -149,6 +180,8 @@ class _Run:
     ai_tried: bool = False  # the agents' repair rounds ran at least once, so the platform's own backend may take over
     backend_ok: bool = False  # every endpoint answered in the last check and the backend was not changed since
     seen: list[str] | None = None  # what the browser found in the last page check, while the pages were not rewritten since
+    building: bool = False  # a build: the data is only what its checks wrote, so changed code starts on an empty database
+    code_seen: str = ""  # the backend code the app was last started with
 
     async def fixed(self, faults: list[str], gaps: list[dict[str, Any]] | None = None) -> bool:
         self.backend_ok = False
@@ -182,6 +215,10 @@ class _Run:
 
     async def _start(self, keep_ui: bool) -> str:
         keep_ui = keep_ui or self.pages_done
+        code = "".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted((self.ws_dir / "backend").glob("*.py")))
+        if self.building and self.code_seen and code != self.code_seen:  # an earlier round's tables (other columns, NOT NULL
+            _set_aside(self.ws_dir)  # fields the new code never fills) would refuse every record the new code saves
+        self.code_seen = code
         if not self.language:
             return (await project_live.start(self.ws_dir, self.files, self.project["name"], keep_ui=keep_ui))["url"]
         import workspace_builder as wb
@@ -204,7 +241,7 @@ class _Run:
             if not gaps and not faults:
                 self.backend_ok = True
                 break
-            if gaps and ((self.ai_tried and len(gaps) * 2 >= len(self.spec.get("api_endpoints", []))) or not build_clock.allows(600)):  # the model had its try and most of the API is still missing: the platform writes it
+            if gaps and not self.named_api() and ((self.ai_tried and len(gaps) * 2 >= len(self.spec.get("api_endpoints", []))) or not build_clock.allows(600)):  # the model had its try and most of the API is still missing: the platform writes it
                 self.job["stage"] = "Arka uç şartnameden platform tarafından yazılıyor"
                 url = await self.platform_backend()
                 continue
@@ -214,15 +251,22 @@ class _Run:
             self.job["stage"] = f"Entegrasyon ajanı arka ucu tamamlıyor ({len(gaps)} eksik uç, {len(faults)} hata)"
             self.ai_tried = True
             if not await self.fixed(faults, gaps):  # the model gave nothing usable in its time: the platform's backend, if the API is largely missing
-                if gaps and len(gaps) * 2 >= len(self.spec.get("api_endpoints", [])):
+                if gaps and len(gaps) * 2 >= len(self.spec.get("api_endpoints", [])) and not self.named_api():
                     url = await self.platform_backend()
                 break
             url = await self.started()
-        if not self.backend_ok and not self.platform_written and self.ai_tried:  # the specification's own fields are still refused or lost: the platform's backend takes exactly them
+        if not self.backend_ok and not self.platform_written and self.ai_tried and not self.named_api():  # the specification's own fields are still refused or lost: the platform's backend takes exactly them
             faults = await asyncio.to_thread(project_integrate.called, url, self.spec)
             if any("şartnamedeki alan" in f or "saklanmıyor" in f or re.search(r": 5\d\d", f) for f in faults):
                 url = await self.platform_backend()
         return url
+
+    def named_api(self) -> bool:
+        """The document names its own endpoints (search, recent, ...): the platform's generic CRUD backend cannot stand in
+        for them, so the agents' backend is kept and what still fails is reported instead of replaced."""
+        import doc_checks
+
+        return bool(doc_checks.document_endpoints(str(self.project.get("document") or "")))
 
     async def platform_backend(self) -> str:
         """The backend written from the specification by the platform itself (crud_backend); the app started with it."""
@@ -310,7 +354,7 @@ async def _build(project_id: int) -> None:
         job.update(url=f"/api/studio/workspaces/{ws_dir.name}/preview/index.html", notes=notes)
         return
     asked = _asked(project, ws_dir)
-    run = _Run(job, ws_dir, files, project, spec, asked["language"])
+    run = _Run(job, ws_dir, files, project, spec, asked["language"], building=True)
     job["stage"] = "Arka uç kutuda başlatılıyor"
     url = await run.backend()
     spec = run.spec
@@ -328,6 +372,8 @@ async def _build(project_id: int) -> None:
             (ws_dir / "ui" / "index.html").write_text(_index([f"/ui/{name}" for name in written], project["name"]), encoding="utf-8", newline="\n")
         job["stage"] = "Uygulama son haliyle başlatılıyor"
         url = await run.pages_checked(await run.started(keep_ui=True), drafts)
+    said, url = await _agent_tests(run, project_id, url)
+    notes += said
     job["stage"] = "Uç noktalar ve sayfalar deneniyor"
     faults = [] if run.backend_ok else await asyncio.to_thread(project_integrate.called, url, spec)
     notes.append("Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]))
@@ -336,6 +382,21 @@ async def _build(project_id: int) -> None:
     notes += await asyncio.to_thread(_delivery, ws_dir, asked)
     job.update(url=url, running=True, notes=[*notes, *seen, "Denemede eklenen kayıtlar silindi; uygulama boş veritabanıyla açıldı."])
     _remember(ws_dir, asked["language"], job["notes"])
+
+
+async def _agent_tests(run: _Run, project_id: int, url: str) -> tuple[list[str], str]:
+    """The agents' own tests run in the sandbox; failures go back to the integration agent while there is time (two runs
+    at most). (notes, the address of the app after any repair)."""
+    fixed_url: list[str] = []
+
+    async def repair(faults: list[str]) -> bool:
+        if run.platform_written or not build_clock.allows(400) or not await run.fixed(faults):
+            return False
+        fixed_url.append(await run.started(keep_ui=True))
+        return True
+
+    notes = await project_tests.checked(project_id, run.ws_dir, repair, lambda line: run.job.update(stage=line))
+    return notes, fixed_url[-1] if fixed_url else url
 
 
 async def _seen(run: _Run, url: str, ws_dir: Path) -> list[str]:
@@ -376,20 +437,18 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
 
     job = JOBS[project_id]
     job["ends_at"] = build_clock.start()
+    project_integrate.REQUESTED.set(True)
     ws_dir = wb.safe_workspace_dir(f"proje-{project_id}")
     meta = wb.load_workspace_meta(ws_dir)
     built = meta.get("built") or {"language": (meta.get("service") or {}).get("language", "")}
     line = f"Kullanıcının düzeltme isteği: {wish}"
     project = {**(db.get_project(project_id) or {})}
     project["document"] = f"{project.get('document') or ''}\n\n{line}"
-    meta.update(document=project["document"][-4000:], revisions=[*meta.get("revisions", []), {"wish": wish, "part": part, "at": datetime.now(UTC).isoformat()}])
+    meta.update(document=project["document"][-40000:], revisions=[*meta.get("revisions", []), {"wish": wish, "part": part, "at": datetime.now(UTC).isoformat()}])
     wb.save_workspace_meta(ws_dir, meta)
     run = _Run(job, ws_dir, {}, project, _spec(project), built.get("language", ""), pages_done=True)
     if part != "pages":
-        job["stage"] = f"Arka uç geliştirici ({ai_team.model('backend')}) isteği uyguluyor"
-        if not run.language and not await run.fixed([line]):
-            raise ValueError("Model arka ucu değiştiremedi.")
-        url = await run.backend()
+        url = await _changed_backend(run, ws_dir, line, job)
     else:
         url = await run.started()
     if part != "backend" and run.spec.get("pages"):
@@ -401,10 +460,30 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
     faults = await asyncio.to_thread(project_integrate.called, url, run.spec)
     seen = await _seen(run, url, ws_dir)
     url = await run.clean()
-    notes = [f"İstek uygulandı: {wish[:300]}", "Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]),
+    notes = [f"Model kodu değiştirdi (isteğin tamamının uygulandığı otomatik doğrulanmaz; uygulamada deneyin): {wish[:300]}", "Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]),
              *job.get("notes", []), *seen]
     job.update(url=url, running=True, notes=notes)
     _remember(ws_dir, run.language, notes)
+
+
+async def _changed_backend(run: _Run, ws_dir: Path, line: str, job: dict[str, Any]) -> str:
+    """The requested change applied by the backend developer. A change that leaves more endpoints failing than before
+    (a small model rewrites the whole file and breaks what worked) is undone: the app keeps the code that worked better."""
+    main = ws_dir / "backend" / "main.py"
+    before = main.read_text(encoding="utf-8") if main.is_file() else ""
+    job["stage"] = "Uygulamanın şimdiki hali deneniyor"
+    faults_before = await asyncio.to_thread(project_integrate.called, await run.started(), run.spec) if before else []
+    job["stage"] = f"Arka uç geliştirici ({project_integrate._repair_model()}) isteği uyguluyor"  # the model the change really goes to
+    if not run.language and not await run.fixed([line]):
+        raise ValueError("Model arka ucu değiştiremedi.")
+    url = await run.backend()
+    faults_after = await asyncio.to_thread(project_integrate.called, url, run.spec)
+    if before and len(faults_after) > len(faults_before):
+        main.write_text(before, encoding="utf-8", newline="\n")
+        job["notes"] = [*job.get("notes", []), f"İstek uygulanınca çalışan uç noktalar bozuldu ({'; '.join(faults_after[:3])}); "
+                        "değişiklik geri alındı, önceki kod duruyor. İsteği daha küçük parçalara bölüp tekrar deneyebilirsin."]
+        url = await run.started()
+    return url
 
 
 def _built_before(project_id: int) -> bool:
@@ -426,7 +505,7 @@ def _asked(project: dict[str, Any], ws_dir: Path) -> dict[str, Any]:
 
     asked = project_langs.wants(project.get("document") or "")
     meta = wb.load_workspace_meta(ws_dir)
-    meta.update(ollama=config.MASTER_MODEL if asked["ollama"] else "", document=str(project.get("document") or "")[:4000], database="" if asked["language"] else asked["database"])
+    meta.update(ollama=config.MASTER_MODEL if asked["ollama"] else "", document=str(project.get("document") or "")[:40000], database="" if asked["language"] else asked["database"])
     wb.save_workspace_meta(ws_dir, meta)
     return asked
 
@@ -449,7 +528,8 @@ async def _guarded(project_id: int, work: Any = _build) -> None:
     try:
         await work(project_id)
     except (OSError, ValueError, httpx.HTTPError, RuntimeError) as exc:
-        JOBS[project_id]["error"] = str(exc)[:400]
+        said = str(exc)
+        JOBS[project_id]["error"] = said if len(said) <= 1200 else f"{said[:300]}\n...\n{said[-900:]}"  # a traceback's cause is at its end
     finally:
         JOBS[project_id]["done"] = True
 
@@ -463,9 +543,29 @@ async def open_in_web(project_id: int, rebuild: bool = False) -> dict[str, Any]:
     if known and (not known.get("done") or (not rebuild and known.get("url") and not known.get("error"))):
         return known
     again = not rebuild and not known and _built_before(project_id)
+    if not again:
+        _set_aside_old_data(project_id)
     JOBS[project_id] = {"stage": "Daha önce oluşturulan uygulama başlatılıyor" if again else "Başlıyor", "done": False, "notes": []}
     asyncio.get_running_loop().create_task(_guarded(project_id, _reopen if again else _build))
     return JOBS[project_id]
+
+
+def _set_aside_old_data(project_id: int) -> None:
+    """A new build writes new code: a database left by the earlier build keeps its old tables (CREATE TABLE IF NOT EXISTS
+    does not change them) and the new code fails on them. The old files are moved to .data/onceki/<time>/, not deleted."""
+    import workspace_builder as wb
+
+    _set_aside(wb.safe_workspace_dir(f"proje-{project_id}"))
+
+
+def _set_aside(ws_dir: Path) -> None:
+    data = ws_dir / ".data"
+    old = [p for p in data.glob("*") if p.is_file() and p.suffix in (".db", ".sqlite", ".sqlite3")] if data.is_dir() else []
+    if old:
+        keep = data / "onceki" / datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
+        keep.mkdir(parents=True, exist_ok=True)
+        for path in old:
+            path.rename(keep / path.name)
 
 
 _PARTS = {"pages", "backend", "both"}

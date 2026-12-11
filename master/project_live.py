@@ -133,15 +133,89 @@ def unblocked(source: Path) -> bool:
     return fixed != text
 
 
+_ROUTE_BLOCK = re.compile(r"(@\w+\.(?:get|post|put|patch|delete)\([^\n]*?)(,\s*response_model\s*=\s*(?:List|list)\[[^\]\n]*\])([^\n]*\)\n(?:@[^\n]*\n)*(?:async\s+)?def [^\n]*\n)((?:[ \t]+[^\n]*\n|[ \t]*\n)*)")
+
+
+def response_shapes(source: Path) -> bool:
+    """A route declared to answer a list (response_model=List[...]) that returns a dict ({"count": n, "books": [...]})
+    answers 500 on every call; the declaration is dropped so the route answers what it returns. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = _ROUTE_BLOCK.sub(lambda m: m[1] + m[3] + m[4] if re.search(r"^\s+return\s*\{", m[4], re.M) else m[0], text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+def pydantic_v2(source: Path) -> bool:
+    """Pydantic 1 spellings small models still write fail on the installed Pydantic 2 at the first request: `.from_orm(row)`
+    needs from_attributes, and `orm_mode = True` is ignored. A sqlite3.Row is a mapping, not an object with attributes, so
+    `.from_orm(x)` becomes `.model_validate(dict(x))`, which works for both. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = re.sub(r"\.from_orm\(([^()\n]*)\)", r".model_validate(dict(\1))", text)
+    fixed = re.sub(r"\borm_mode\s*=\s*True\b", "from_attributes = True", fixed)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+_EMPTY_CHECK = re.compile(r"^([ \t]*)if\s+(?:not\s+\w+|\w+\s*==\s*0|[^\n:]*fetchone\(\)\s*\[0\]\s*==\s*0)\s*:[ \t]*(#[^\n]*)?\n", re.M)
+
+
+def no_sample_rows(source: Path) -> bool:
+    """`if count == 0: INSERT ...` fills an empty database with made-up records at start: the user's data would sit among
+    invented books. Such a block (an emptiness check whose body inserts) is switched off, the code around it stays.
+    Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    out, pos = [], 0
+    for m in _EMPTY_CHECK.finditer(text):
+        indent = len(m[1].expandtabs())
+        body_end = m.end()
+        for line in re.finditer(r"[^\n]*\n?", text[m.end():]):
+            row = line[0]
+            if row.strip() and len(row) - len(row.lstrip()) <= indent:
+                break
+            body_end += len(row)
+            if not row:
+                break
+        body = text[m.end():body_end]
+        seeds = ("executemany" in body or len(re.findall(r"INSERT\s+INTO", body, re.IGNORECASE)) > 1
+                 or re.search(r"örnek|ornek|sample|seed|demo", body, re.IGNORECASE))  # not the one INSERT of a save route
+        if re.search(r"INSERT\s+INTO", body, re.IGNORECASE) and seeds and "def " not in body:
+            out.append(text[pos:m.start()] + f"{m[1]}if False:  # platform: no made-up records on an empty database\n")
+            pos = m.end()
+    if not out:
+        return False
+    source.write_text("".join(out) + text[pos:], encoding="utf-8", newline="\n")
+    return True
+
+
+def _split_first(args: str) -> tuple[str, str, str]:
+    """The first call argument, the comma after it ("" when it is the only one) and the rest."""
+    depth = 0
+    for i, ch in enumerate(args):
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+        if ch == "," and depth == 0:
+            return args[:i], ",", args[i + 1:]
+    return args, "", ""
+
+
 def thread_safe(source: Path) -> bool:
     """A SQLite connection opened in one thread and used by FastAPI in another fails at random, and one closed without commit()
     loses what it wrote; every connect() allows threads and commits each statement by itself (isolation_level=None). The fix
     needs no model: the arguments are added where they are missing. Whether the file changed."""
     text = source.read_text(encoding="utf-8")
 
+    # A relative database file ("app.db", or an SQLAlchemy-style "sqlite:///app.db" that sqlite3 would open as a file named
+    # "sqlite:") goes under DATA_DIR, the folder that survives a restart and goes into the downloaded ZIP; an absolute path
+    # stays as it is (os.path.join keeps it).
     def safe(m: re.Match[str]) -> str:
-        extra = [arg for arg in ("check_same_thread=False", "isolation_level=None") if arg.split("=")[0] not in m[1]]
-        return f"sqlite3.connect({', '.join([m[1], *extra])})" if extra else m[0]
+        args = m[1]
+        if "DATA_DIR" not in args and ":memory:" not in args and ":///" not in args:
+            first, sep, rest = _split_first(args)
+            args = f'__import__("os").path.join(__import__("os").environ.get("DATA_DIR", "."), str({first}).split(":///", 1)[-1]){sep}{rest}'
+        extra = [arg for arg in ("check_same_thread=False", "isolation_level=None") if arg.split("=")[0] not in args]
+        return f"sqlite3.connect({', '.join([args, *extra])})" if extra or args != m[1] else m[0]
 
     fixed = _CONNECT.sub(safe, text)
     if fixed != text:
@@ -185,6 +259,9 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
     (ws_dir / "backend" / "__init__.py").write_text("", encoding="utf-8")
     for source in (ws_dir / "backend").glob("*.py"):
         thread_safe(source)
+        response_shapes(source)
+        pydantic_v2(source)
+        no_sample_rows(source)
         unblocked(source)
         inverted(source)
         placeholders(source)

@@ -29,7 +29,7 @@ _README = ("{name}\n\nÇalıştırmak için bilgisayarda Python 3.10 ya da üst�
            "İlk açılışta gerekli paketler kurulur (internet gerekir), ardından tarayıcıda http://127.0.0.1:8080 açılır.\n"
            "Girilen kayıtlar data/app.db veritabanında saklanır; bu dosyayı paylaşırsanız kayıtlar da gider.\n"
            "Ajanların görev görev yazdığı ilk taslaklar ajan_ciktilari/ klasöründedir.\n")
-_SKIP_PARTS = {"__pycache__", ".deps", ".history", ".git", "node_modules"}
+_SKIP_PARTS = {"__pycache__", ".deps", ".history", ".git", "node_modules", "onceki"}  # onceki: databases of earlier builds
 _SECRET_FILES = {"keys.json", ".env"}
 
 

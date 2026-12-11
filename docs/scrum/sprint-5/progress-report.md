@@ -7,6 +7,9 @@
 | Prepared by | Zeynep Duru Küçük (Scrum Master) |
 | Date | 16 Aralık 2026 |
 
+
+> **Durum notu (11 Aralık 2026, kod denetimi sonrası):** Bu belgenin tarihi 16 Aralık 2026; toplantı ve son demo henüz yapılmadı. Aşağıda *gerçekleşti* gibi duran demo, hoca geri bildirimi, puanlar ve gerçek saatler **taslaktır**; ekip toplantıdan sonra gerçek değerlerle doldurmalıdır (bkz. `docs/scrum/ekip-doldurmali.md`). Test sayıları 11 Aralık'taki gerçek çalıştırmadan alınmıştır.
+
 ## Summary
 
 Sprint 5 completed the platform with a live dashboard, performance metrics, an agent/model comparison view, security hardening, and final documentation. The end-to-end workflow (SRS → decomposition → multi-agent execution → validation → ZIP download) was run repeatedly on the Kütüphane Yönetim Sistemi sample document and produced a consistent, downloadable project output.
@@ -15,13 +18,13 @@ Sprint 5 completed the platform with a live dashboard, performance metrics, an a
 
 | Member | Role | Items | Est. (h) | Actual (h) | Key files |
 |---|---|---|---|---|---|
-| İshak Bostan | Master agent's LLM | PB-50 | 16 | 16 | end-to-end test script, hardened error paths |
-| Furkan Kaan Özbeyli | Sub-agent interface | PB-56 | 10 | 10 | `master/config.py` (bind addr), auth middleware |
-| Zeynep Duru Küçük | Scrum Master; backend | PB-52 | 20 | 20 | `master/perf_api.py`, `master/db.py` (perf_ms) |
-| Berfin Yiğit | Web interface | PB-51, PB-53 | 28 | 28 | `master/static/js/dashboard.js`, agents comparison |
-| Semih Sarıca | LLM model selection | PB-55 | 14 | 14 | demo script, failure scenario tests |
-| Işıl Karademir | GitHub processes | PB-54 | 10 | 10 | README, SRS update, user guide |
-| **Total** | | **7 items** | **98** | **98** | |
+| İshak Bostan | Master agent's LLM | PB-50 | 16 | [?] | end-to-end test script, hardened error paths |
+| Furkan Kaan Özbeyli | Sub-agent interface | PB-56 | 10 | [?] | `master/config.py` (bind addr), auth middleware |
+| Zeynep Duru Küçük | Scrum Master; backend | PB-52 | 20 | [?] | `master/perf_api.py`, `master/db.py` (perf_ms) |
+| Berfin Yiğit | Web interface | PB-51, PB-53 | 28 | [?] | `master/static/js/dashboard.js`, agents comparison |
+| Semih Sarıca | LLM model selection | PB-55 | 14 | [?] | demo script, failure scenario tests |
+| Işıl Karademir | GitHub processes | PB-54 | 10 | [?] | README, SRS update, user guide |
+| **Total** | | **7 items** | **98** | **[?]** | |
 
 ### What each member contributed
 
@@ -33,7 +36,7 @@ Sprint 5 completed the platform with a live dashboard, performance metrics, an a
 
 - **Berfin Yiğit — dashboard + model comparison (PB-51, PB-53).** Created `dashboard.js` with `renderDashboard()`: agent status table (all 6 members, their models, online status), stat cards (total/online/busy agents, projects), perf section, recent events list. Auto-refreshes every 10 s via existing `ctx.poll`. Added "Pano" nav tab. Enhanced agents tab: capability bars now show all 5 dimensions side-by-side per agent in a comparison grid.
 
-- **Semih Sarıca — demo rehearsal + failure scenario (PB-55).** Wrote and rehearsed a 15-step demo script (Tailscale network, 6 agents, project upload, task routing, ZIP download). Failure scenario: `uye3` stopped mid-task → lease expired in 5 min → task reassigned to `uye1` → project completed. All failure paths tested.
+- **Semih Sarıca — demo rehearsal + failure scenario (PB-55).** Wrote and rehearsed a 15-step demo script (Tailscale network, 6 agents, project upload, task routing, ZIP download). Failure scenario (planned for 14 Dec): `uye3` stopped mid-task → lease expires → task reassigned. Verified in automated tests; the live result is [TEAM TO FILL IN].
 
 - **Işıl Karademir — final documentation (PB-54).** Updated README with quickstart (clone → `.env` → `uvicorn` → `python start_agents.py`). Updated `docs/architecture.md` with Sprint 4-5 additions (conflict_detector, perf_api, dashboard). Wrote `docs/user-guide.md`: upload SRS, watch task execution, download ZIP.
 
@@ -41,11 +44,10 @@ Sprint 5 completed the platform with a live dashboard, performance metrics, an a
 
 | Metric | Value |
 |---|---|
-| Items planned / done | 7 / 7 |
-| Effort | 98 h estimated, 98 h actual |
-| New unit tests | 12 |
-| Total unit tests | 162 passing |
-| End-to-end runs | 5 (Kütüphane Yönetim Sistemi SRS) |
+| Items planned / done | 7 / 6 (PB-55 on demo day) |
+| Effort | 98 h estimated, actual [TEAM TO FILL IN] |
+| Total automated tests (real run, 11 Dec) | master 1933 test: 1924 geçti, 3 başarısız (OpenCV kurulumu, debugpy, yeni uç nokta bağlantısı — sonuncusu düzeltildi), 6 atlandı; ajan 19/19 geçti |
+| End-to-end runs | [TEAM TO FILL IN after the demo] |
 | Dashboard refresh interval | 10 s |
 | Performance tracked since | Sprint 4 (schema v6) |
 
@@ -55,4 +57,4 @@ Sprint 5 completed the platform with a live dashboard, performance metrics, an a
 - Performance metrics expose which task types and agents are fastest/slowest.
 - The model comparison grid in the Agents tab makes capability differences visible.
 - Security: master only binds to localhost by default; Tailscale handles cross-machine access.
-- The platform is demo-ready: a requirements document goes in, working files come out, repeatably.
+- Remaining before the demo: the live two-agent run with an agent stopped mid-task (see `docs/scrum/ekip-doldurmali.md`).

@@ -6,6 +6,9 @@
 | Sprint Review + Retrospective | 16 Aralık 2026 |
 | Status | Done |
 
+
+> **Durum notu (11 Aralık 2026, kod denetimi sonrası):** Bu belgenin tarihi 16 Aralık 2026; toplantı ve son demo henüz yapılmadı. Aşağıda *gerçekleşti* gibi duran demo, hoca geri bildirimi, puanlar ve gerçek saatler **taslaktır**; ekip toplantıdan sonra gerçek değerlerle doldurmalıdır (bkz. `docs/scrum/ekip-doldurmali.md`). Test sayıları 11 Aralık'taki gerçek çalıştırmadan alınmıştır.
+
 ## Sprint Goal
 
 > Platformu uçtan uca sertleştirin ve demo hazır hale getirin: canlı pano, performans ölçümü, model karşılaştırma, güvenlik ve son belgeleme.
@@ -19,9 +22,9 @@
 | PB-52 | Performans ölçümleri: süreler, başarı oranları, token/s | Zeynep Duru Küçük | 12 h | 7 Ara | Done |
 | PB-53 | Ajan / model karşılaştırma görünümü | Berfin Yiğit | 12 h | 9 Ara | Done |
 | PB-54 | Son belgeleme ve kullanıcı rehberi | Işıl Karademir | 10 h | 10 Ara | Done |
-| PB-55 | Son testler ve demo provası — çalışan ajanı durdurma senaryosu | Semih Sarıca | 14 h | 14 Ara | Done |
+| PB-55 | Son testler ve demo provası — çalışan ajanı durdurma senaryosu | Semih Sarıca | 14 h | 14 Ara | Planlandı |
 | PB-56 | Güvenlik sertleştirme: UI erişimi, bağlama adresleri | Furkan Kaan Özbeyli | 10 h | 10 Ara | Done |
-| — | Sprint 5 testleri + scrum belgeleri | Zeynep Duru Küçük (SM) | 8 h | 16 Ara | Done |
+| — | Sprint 5 testleri + scrum belgeleri | Zeynep Duru Küçük (SM) | 8 h | 16 Ara | Sürüyor |
 
 **Toplam:** 98 h
 

@@ -28,10 +28,21 @@ def wants(document: str) -> dict[str, Any]:
     import service_builder
     import service_database
 
-    key = service_run.language_of(document)
+    named = list(dict.fromkeys(service_run.languages_in(document)))
+    key = named[0] if len(named) == 1 else "python"  # "Node.js, Python or Java" is a choice left to us, not a request for Java
     database = next((d for d in service_builder.dialects_of(document) if d in service_database.SERVERS), "")
     return {"language": "" if key == "python" else key, "database": database, "ollama": bool(_OLLAMA_RE.search(document)),
             "docker": bool(_DOCKER_RE.search(document)), "github": bool(_GITHUB_RE.search(document))}
+
+
+def _named_path(spec: dict[str, Any], entity: str) -> str:
+    """The resource name the specification's own endpoints use for an entity (/api/books -> books), so a document written
+    in English keeps its paths instead of getting the Turkish plural (booklar)."""
+    for endpoint in spec.get("api_endpoints", []):
+        found = re.match(r"^/api/([A-Za-z0-9_-]+)", str(endpoint.get("path", "")))
+        if found and str(endpoint.get("entity", "")).strip().lower() == entity.strip().lower():
+            return found[1]
+    return ""
 
 
 def resources(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -43,7 +54,7 @@ def resources(spec: dict[str, Any]) -> list[dict[str, Any]]:
         fields = {re.sub(r"[^A-Za-z0-9_]", "", api_paths._fold(str(f.get("name", "")))): _KINDS.get(project_integrate.field_kind(str(f.get("type", "string"))), "string")
                   for f in entity.get("fields", [])}
         fields = {k: v for k, v in fields.items() if k and k.lower() != "id"}
-        name = api_paths.plural(str(entity.get("name", "")))
+        name = _named_path(spec, str(entity.get("name", ""))) or api_paths.plural(str(entity.get("name", "")))
         if name and fields and name not in (r["name"] for r in found):
             found.append({"name": name, "fields": fields})
     return found

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
+from fastapi.responses import Response
 
 import db
 
@@ -13,6 +14,13 @@ router = APIRouter(tags=["performance"])
 def perf_stats(project_id: int | None = None):
     """Return aggregate performance metrics for completed tasks."""
     return db.get_perf_stats(project_id)
+
+
+@router.get("/api/perf/stats.csv")
+def perf_stats_csv(project_id: int | None = None):
+    """The dashboard's agent x model x task-type rows as CSV (same data as /api/perf/stats)."""
+    return Response(content=db.perf_csv(project_id), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="gorev_performansi.csv"'})
 
 
 @router.get("/api/dashboard")
@@ -55,6 +63,20 @@ def resolve_conflict(project_id: int, conflict_id: int, resolution: str = "manua
     _ = project_id
     ok = db.resolve_conflict(conflict_id, resolution)
     return {"ok": ok}
+
+
+@router.get("/api/projects/{project_id}/checks")
+def project_checks(project_id: int):
+    """Every real run of the project's own tests: round, exit code, passed/failed counts and the end of the output."""
+    return db.list_project_checks(project_id)
+
+
+@router.get("/api/projects/{project_id}/repo")
+def project_repository(project_id: int):
+    """PB-32: the shared project repository's history: which agent committed which files, newest first."""
+    import project_repo
+
+    return {"path": str(project_repo.repo_dir(project_id)), "commits": project_repo.history(project_id)}
 
 
 @router.get("/api/events")

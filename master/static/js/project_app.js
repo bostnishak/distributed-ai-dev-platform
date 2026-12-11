@@ -47,8 +47,32 @@ function finished(body, job, start, follow) {
       h('button', { class: 'btn', type: 'button', onclick: () => start(true) }, 'Yeniden oluştur'),
       h('button', { class: 'btn', type: 'button', onclick: (event) => toGithub(event.currentTarget, body.dataset.project) }, "GitHub'a gönder")),
     notes.length ? h('ul', { class: 'small' }, notes) : null,
+    testRuns(body.dataset.project),
+    repoHistory(body.dataset.project),
     h('iframe', { src: reachable(job.url), title: 'Oluşturulan uygulama', style: { width: '100%', height: '620px', border: '1px solid var(--border, #ddd)', borderRadius: '8px', background: '#fff' } }),
     reviseForm(body.dataset.project, follow));
+}
+
+function repoHistory(projectId) {
+  // PB-32: the shared project repository; every accepted task result is a commit under the agent's name.
+  const box = h('details', { class: 'small' }, h('summary', null, 'Ortak proje deposu (git geçmişi)'));
+  api(`/api/projects/${projectId}/repo`).then((repo) => {
+    box.append(h('p', { class: 'muted' }, `Depo: ${repo.path}`), repo.commits.length ? h('ul', null, ...repo.commits.map((c) =>
+      h('li', null, h('span', { class: 'mono' }, c.id), ` ${c.agent} — ${c.message} (${c.files.join(', ')})`)))
+      : h('p', { class: 'muted' }, 'Henüz commit yok.'));
+  }).catch((err) => box.append(h('p', { class: 'error' }, err.message || String(err))));
+  return box;
+}
+
+function testRuns(projectId) {
+  // Every real run of the agents' own tests in the sandbox: round, exit code, counts (audit finding 3).
+  const box = h('details', { class: 'small' }, h('summary', null, 'Ajan testlerinin çalıştırma kayıtları'));
+  api(`/api/projects/${projectId}/checks`).then((runs) => {
+    box.append(runs.length ? h('ul', null, ...runs.map((r) => h('li', null,
+      r.exit_code === null ? `Tur ${r.round}: çalıştırılmadı — ${r.summary}` : `Tur ${r.round}: ${r.passed} geçti, ${r.failed} kaldı, çıkış kodu ${r.exit_code}`)))
+      : h('p', { class: 'muted' }, 'Henüz çalıştırma kaydı yok.'));
+  }).catch((err) => box.append(h('p', { class: 'error' }, err.message || String(err))));
+  return box;
 }
 
 async function toGithub(button, projectId) {

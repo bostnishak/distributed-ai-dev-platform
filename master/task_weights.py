@@ -82,6 +82,11 @@ DEFAULT_WEIGHTS: dict[str, float] = {
 }
 
 
+# The task types the planner and the review scheduler create, mapped to the weight table's names: without this a
+# review task ("review") was scored with the default weights instead of the code-review ones.
+ALIASES: dict[str, str] = {"review": "code_review", "database": "database_schema", "docs": "documentation"}
+
+
 def get_weights(task_type: str) -> dict[str, float]:
     """Return weight vector for a task type, falling back to defaults."""
-    return WEIGHTS.get(task_type, DEFAULT_WEIGHTS)
+    return WEIGHTS.get(ALIASES.get(task_type, task_type), DEFAULT_WEIGHTS)

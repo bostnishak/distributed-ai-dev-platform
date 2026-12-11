@@ -8,6 +8,7 @@ import json
 from typing import Any
 
 import api_paths
+import project_integrate
 import project_integrate as pi
 from prompt_loader import load_prompt
 
@@ -24,7 +25,9 @@ _INPUT = {"integer": "number", "number": "number", "boolean": "checkbox", "date"
 
 
 def _section(spec: dict[str, Any], entity: dict[str, Any]) -> dict[str, Any] | None:
-    plural = api_paths.plural(str(entity.get("name", "")))
+    import project_langs
+
+    plural = project_langs._named_path(spec, str(entity.get("name", ""))) or api_paths.plural(str(entity.get("name", "")))
     endpoints = [e for e in spec.get("api_endpoints", []) if str(e.get("path", "")).startswith(f"/api/{plural}")]
     if not endpoints:
         return None
@@ -32,7 +35,7 @@ def _section(spec: dict[str, Any], entity: dict[str, Any]) -> dict[str, Any] | N
     fields = []
     for field in entity.get("fields", []):
         name = str(field.get("name", ""))
-        if name == "id":
+        if project_integrate.server_set(name):  # id, created_at: the server fills them in
             continue
         ref = f"/api/{api_paths.plural(name[:-3])}" if name.endswith("_id") and api_paths.plural(name[:-3]) in names else ""
         fields.append({"name": name, "input": _INPUT.get(pi.field_kind(str(field.get("type", "string"))), "text"), "required": bool(field.get("required", True)), "ref": ref})

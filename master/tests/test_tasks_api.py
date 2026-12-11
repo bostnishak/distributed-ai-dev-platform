@@ -84,7 +84,7 @@ class TestSubmitResult:
         _project_id, task_id = _create_project_and_task()
         db.assign_task(task_id, agent["agent_id"], {"reason": "test"})
 
-        long_output = "Hello world " * 5  # >20 chars so validation passes
+        long_output = "```python\nfrom fastapi import FastAPI\napp = FastAPI()\n\n@app.get('/api/x')\ndef x():\n    return []\n```"  # a backend task must hold code
         resp = client.post(
             f"/api/tasks/{task_id}/result",
             json={"status": "done", "output": long_output, "tokens_per_second": 25.0},
@@ -126,7 +126,25 @@ class TestSubmitResult:
         )
         assert resp.status_code == 200
         task = db.get_task(task_id)
-        assert task["status"] == "failed"
+        assert task["status"] == "planned" and task["assigned_to"] is None  # retried, not recorded as a result
+        assert task["details"]["failed_agents"] == [agent["agent_id"]]  # the retry prefers another agent
+        assert task["failures"] == 1
+
+    def test_a_task_failing_every_try_ends_failed(self, client, auth_headers):
+        agent = _register_agent(client, auth_headers)
+        _project_id, task_id = _create_project_and_task()
+        for _ in range(db.MAX_ATTEMPTS):
+            db.assign_task(task_id, agent["agent_id"], {"reason": "test"})
+            client.post(f"/api/tasks/{task_id}/result", json={"status": "failed", "output": "HATA: Ollama kapalı"}, headers=auth_headers)
+        assert db.get_task(task_id)["status"] == "failed"
+
+    def test_an_error_text_sent_as_done_is_not_a_result(self, client, auth_headers):
+        agent = _register_agent(client, auth_headers)
+        _project_id, task_id = _create_project_and_task()
+        db.assign_task(task_id, agent["agent_id"], {"reason": "test"})
+        resp = client.post(f"/api/tasks/{task_id}/result", json={"status": "done", "output": "HATA: Görev yürütülemedi — connection refused"}, headers=auth_headers)
+        assert resp.json()["validation"] == "failed"
+        assert db.get_task(task_id)["status"] == "planned"
 
 
 class TestLeaseExpiry:

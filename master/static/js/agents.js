@@ -188,6 +188,36 @@ function buildTeamCard(state) {
     h('table', { class: 'table' }, h('thead', null, h('tr', null, h('th', null, 'Rol'), h('th', null, 'Model'), h('th', null, 'Role uygunluk'), h('th', null, 'Sınav puanları'))), h('tbody', null, rows)));
 }
 
+function buildResultComparison() {
+  // PB-53: models compared on the tasks they really did (same data as the dashboard and the CSV), next to their exam scores.
+  const box = h('div', { class: 'card' }, h('h2', null, 'Model karşılaştırması — gerçek görev sonuçları'),
+    h('p', { class: 'muted small' }, 'Her satır bir modelin platformda gerçekten yaptığı görevlerdir: başarılı / başarısız, başarı oranı, modelin kendi üretim süresi ve Ollama\'nın ölçtüğü hız. Ölçülmeyen değer "ölçülmedi" yazar.'));
+  const none = (v) => v === null || v === undefined;
+  api('/api/perf/stats').then((perf) => {
+    const byModel = new Map();
+    for (const r of perf.matrix || []) {
+      const key = r.model || '(model bilinmiyor)';
+      const m = byModel.get(key) || { done: 0, failed: 0, retried: 0, gen: [], tps: [], types: new Set() };
+      m.done += r.done; m.failed += r.failed; m.retried += r.retried; m.types.add(r.task_type);
+      if (!none(r.avg_generation_ms)) m.gen.push(r.avg_generation_ms);
+      if (!none(r.avg_tokens_per_second)) m.tps.push(r.avg_tokens_per_second);
+      byModel.set(key, m);
+    }
+    const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const rows = [...byModel.entries()].sort((a, b) => b[1].done - a[1].done).map(([model, m]) => {
+      const ended = m.done + m.failed;
+      const gen = avg(m.gen);
+      const tps = avg(m.tps);
+      return h('tr', null, h('td', null, h('span', { class: 'mono' }, model)), h('td', null, `${m.done} / ${m.failed}`), h('td', null, String(m.retried)),
+        h('td', null, ended ? `%${Math.round((m.done / ended) * 100)}` : '—'), h('td', null, none(gen) ? 'ölçülmedi' : `${(gen / 1000).toFixed(1)} sn`),
+        h('td', null, none(tps) ? 'ölçülmedi' : `${tps.toFixed(1)}`), h('td', { class: 'small muted' }, [...m.types].join(', ')));
+    });
+    box.append(rows.length ? h('table', { class: 'table' }, h('thead', null, h('tr', null, ...['Model', 'Başarılı / başarısız', 'Yeniden denenen', 'Başarı', 'Üretim süresi ort.', 'Token/sn', 'Görev tipleri'].map((x) => h('th', null, x)))), h('tbody', null, ...rows))
+      : h('p', { class: 'muted' }, 'Henüz bir ajanın bitirdiği görev yok; karşılaştırma görevler yapıldıkça dolar.'));
+  }).catch((err) => box.append(h('p', { class: 'error' }, err.message || String(err))));
+  return box;
+}
+
 function buildMasterCard(status) {
   return h('div', { class: 'card' },
     h('h2', null, 'Master ajan'),
@@ -239,7 +269,7 @@ export async function renderAgents(root, ctx) {
     h('p', { class: 'muted' }, 'Ekip üyelerinin bilgisayarları açıldığında ajanlar burada görünür.'),
     h('p', { class: 'muted' }, 'Kurulum: ', h('code', null, 'agent-node/README.md')));
 
-  root.replaceChildren(h('div', { class: 'page-inner' }, head, buildMasterCard(status), buildTeamCard(exam),
+  root.replaceChildren(h('div', { class: 'page-inner' }, head, buildMasterCard(status), buildTeamCard(exam), buildResultComparison(),
     h('h2', { style: { fontSize: '16px', margin: '6px 0 12px' } }, `Kayıtlı ajanlar (${agents.length})`), listSection));
   for (const agent of agents) {
     const card = await agentCard(agent);

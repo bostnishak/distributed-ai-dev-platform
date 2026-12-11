@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+import subprocess
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 
 import conflict_detector
 import db
+import project_repo
 import review_scheduler
 import scheduler
 import validation as val_module
@@ -78,7 +80,7 @@ def next_task(
     # First: check if there's already a task assigned to this agent
     task = db.get_next_task_for_agent(agent_id)
     if task:
-        return task
+        return _with_question(task)
 
     # Auto-assign: find an unassigned task and run selection
     unassigned = db.list_unassigned_planned_tasks()
@@ -86,7 +88,7 @@ def next_task(
         return Response(status_code=204)
 
     # Build scores for all agents
-    all_agents = db.list_agents()
+    all_agents = _with_load(db.list_agents())
     all_scores: dict[str, dict[str, float]] = {}
     for a in all_agents:
         scores_data = db.get_agent_scores(a["agent_id"])
@@ -97,22 +99,77 @@ def next_task(
     # Try each unassigned task until one can be assigned
     for candidate_task in unassigned:
         task_type = candidate_task.get("type", "")
-        # PB-43: review tasks must not go to the task's original author
-        exclude = candidate_task.get("performed_by") if task_type == "review" else None
-        selected_id, reason = select_agent(
-            task_type=task_type,
-            task_context_tokens=0,
-            available_agents=all_agents,
-            all_scores=all_scores,
-            exclude_agent_id=exclude,
-        )
+        tokens = context_tokens(candidate_task)
+        author, failed = _excluded(candidate_task)
+        selected_id, reason = select_agent(task_type=task_type, task_context_tokens=tokens, available_agents=all_agents,
+                                           all_scores=all_scores, exclude_agent_id={*author, *failed})
+        if selected_id is None and failed:  # nobody else can take it: the agents that failed it may try again
+            selected_id, reason = select_agent(task_type=task_type, task_context_tokens=tokens, available_agents=all_agents,
+                                               all_scores=all_scores, exclude_agent_id=author)
         if selected_id == agent_id:
             db.assign_task(candidate_task["id"], agent_id, reason)
             db.log_event("task_assigned", project_id=candidate_task.get("project_id"), agent_id=agent_id,
-                         payload={"task_id": candidate_task["id"], "task_type": task_type})
-            return db.get_task(candidate_task["id"])
+                         payload={"task_id": candidate_task["id"], "task_type": task_type, "summary": reason.get("summary", "")})
+            return _with_question(db.get_task(candidate_task["id"]) or candidate_task)
 
     return Response(status_code=204)
+
+
+_CHARS_PER_TOKEN = 3.5  # Turkish and code text with the models' tokenizers, measured roughly
+_PROMPT_FRAME_TOKENS = 300  # the role and instruction lines the agent wraps around the task
+_ANSWER_TOKENS = 2048  # room the answer needs in the same window
+
+
+def context_tokens(task: dict) -> int:
+    """About how many tokens the task fills in the model's window: what the agent is sent (title, description with any
+    code to review, the specification parts in details) plus the frame around it and room for the answer."""
+    import json
+
+    sent = f"{task.get('title', '')}\n{task.get('description', '')}\n{json.dumps(task.get('details') or {}, ensure_ascii=False)}"
+    return int(len(sent) / _CHARS_PER_TOKEN) + _PROMPT_FRAME_TOKENS + _ANSWER_TOKENS
+
+
+def _with_load(agents: list[dict]) -> list[dict]:
+    """Each agent with the number of open tasks it holds. Stand-ins run one after another on this computer's GPU, so a
+    task held by any of them is load for all of them: an idle-looking stand-in would otherwise wait behind the others."""
+    import local_standin
+
+    load = db.open_task_counts()
+    shared = sum(n for agent_id, n in load.items() if local_standin.is_standin(agent_id))
+    return [{**a, "open_tasks": shared if local_standin.is_standin(a["agent_id"]) else load.get(a["agent_id"], 0)} for a in agents]
+
+
+def _last_assignee(task_id: int) -> str | None:
+    """The agent the task was last given to, from the event log."""
+    task = db.get_task(task_id) or {}
+    for event in db.list_events(limit=500, project_id=task.get("project_id")):  # newest first
+        if event.get("event_type") == "task_assigned" and event.get("agent_id") and (event.get("payload") or {}).get("task_id") == task_id:
+            return str(event["agent_id"])
+    return None
+
+
+def _excluded(task: dict) -> tuple[set[str], set[str]]:
+    """(the author a review must not go to, the agents that already failed this task)."""
+    details = task.get("details") or {}
+    author: set[str] = set()
+    if task.get("type") == "review":  # PB-43: the code's author never reviews it
+        who = details.get("exclude_agent_id")
+        if not who and details.get("reviewed_task_id"):
+            who = (db.get_task(int(details["reviewed_task_id"])) or {}).get("performed_by")
+        author = {who} if who else set()
+    return author, {a for a in details.get("failed_agents", []) if a}
+
+
+def _with_question(task: dict) -> dict:
+    """A benchmark task carries its question, so the agent needs nothing from the master's code to run it."""
+    if task.get("type") != "benchmark":
+        return task
+    details = dict(task.get("details") or {})
+    ids = details.get("benchmark_ids") or ([details["benchmark_id"]] if details.get("benchmark_id") else [])
+    found = BENCHMARK_BY_ID.get(ids[0]) if ids else None
+    if found and not details.get("question"):
+        details["question"] = found["question"]
+    return {**task, "details": details}
 
 
 # Endpoint: task result submission
@@ -126,7 +183,8 @@ class TaskResultRequest(BaseModel):
     status: str  # "done" | "failed"
     output: str
     files: list[FileResult] | None = None
-    tokens_per_second: float | None = None
+    tokens_per_second: float | None = None  # Ollama's own measure; None when it did not report one
+    generation_ms: int | None = None  # the model's own generation time, apart from the time since assignment
 
 
 def _verify_task_ownership(task_id: int, task: dict, caller_agent_id: str | None) -> None:
@@ -143,6 +201,18 @@ def _verify_task_ownership(task_id: int, task: dict, caller_agent_id: str | None
         )
 
 
+def _commit_to_repo(project_id: int, task: dict, files: list[dict]) -> None:
+    """PB-32: an accepted result goes into the project's shared git repository under the agent's name."""
+    try:
+        project = db.get_project(project_id) or {}
+        sha = project_repo.commit_task(project_id, project.get("name", ""), task, files)
+    except (OSError, subprocess.SubprocessError, sqlite3.Error) as exc:
+        log.warning("Task %s could not be committed to the project repository: %s", task.get("id"), exc)
+        return
+    if sha:
+        db.log_event("repo_commit", project_id=project_id, agent_id=task.get("assigned_to"), payload={"task_id": task.get("id"), "commit": sha})
+
+
 def _postprocess_completed_task(
     task_id: int,
     task: dict,
@@ -154,6 +224,7 @@ def _postprocess_completed_task(
     db.update_task_validation(task_id, "ok" if ok else "failed", msg)
     if not ok:
         log.warning("Task %d validation failed (%s): %s — requeuing.", task_id, task_type, msg)
+        db.record_failure(task_id, task.get("assigned_to"))
         outcome = db.requeue_task(task_id)
         db.log_event("task_validation_failed", project_id=task.get("project_id"),
                      agent_id=task.get("assigned_to"),
@@ -162,6 +233,7 @@ def _postprocess_completed_task(
 
     project_id = task.get("project_id")
     if files and project_id:
+        _commit_to_repo(project_id, task, files)
         conflicts = conflict_detector.detect_and_save(project_id, task_id, files)
         if conflicts:
             db.log_event("conflict_detected", project_id=project_id,
@@ -175,6 +247,8 @@ def _postprocess_completed_task(
     full_task = db.get_task(task_id)
     if full_task:
         review_scheduler.schedule_review(full_task)
+        if task_type == "review":  # PB-42: the review's critical findings become fix tasks, which are reviewed again
+            review_scheduler.schedule_fix_tasks(full_task, review_scheduler.critical_findings(output))
     return {"ok": True, "validation": "ok"}
 
 
@@ -195,21 +269,43 @@ def submit_result(
     if not files and request.status == "done" and task_type != "benchmark":
         files = val_module.extract_files_from_output(task_type, request.output) or None
 
+    status = request.status if request.status in ("done", "failed") else "failed"
+    worker = task.get("assigned_to") or caller_agent_id or _last_assignee(task_id)  # a late result (lease cleared by a restart) keeps its author
+    agent = db.get_agent(worker or "") or {}
     db.submit_task_result_with_files(
         task_id=task_id,
-        status=request.status,
+        status=status,
         output=request.output,
         files=files,
         tokens_per_second=request.tokens_per_second,
-        performed_by=task.get("assigned_to"),
+        performed_by=worker,
+        generation_ms=request.generation_ms,
+        performed_model=agent.get("model"),
     )
 
+    _log_performance(task, agent, status == "done", request)
+    if status == "failed":  # the agent could not run it (model down, empty answer): another try, by another agent if any
+        failed_by = db.record_failure(task_id, task.get("assigned_to"))
+        outcome = db.requeue_task(task_id)
+        db.log_event("task_failed", project_id=task.get("project_id"), agent_id=task.get("assigned_to"),
+                     payload={"task_id": task_id, "outcome": outcome, "failed_agents": failed_by, "message": request.output[:300]})
+        return {"ok": True, "validation": "failed", "requeue_outcome": outcome}
     if task_type == "benchmark":
         _score_benchmark_task(task, request.output, request.tokens_per_second)
         return {"ok": True}
-    if request.status == "done":
-        return _postprocess_completed_task(task_id, task, task_type, request.output, files)
-    return {"ok": True, "validation": "skipped"}
+    return _postprocess_completed_task(task_id, task, task_type, request.output, files)
+
+
+def _log_performance(task: dict, agent: dict, success: bool, request: TaskResultRequest) -> None:
+    """Every real result also goes to the distributed module's performance log (agent x model x task type)."""
+    try:
+        from distributed import log_agent_performance
+
+        log_agent_performance(agent_id=task.get("assigned_to") or "?", model=agent.get("model") or "", task_type=task.get("type", ""),
+                              success=success, tok_per_sec=request.tokens_per_second or 0.0, latency_ms=request.generation_ms or 0,
+                              retries=int(task.get("failures") or 0))
+    except (ImportError, sqlite3.Error, OSError, ValueError) as exc:
+        log.debug("performance log skipped: %s", exc)
 
 
 class FixTaskRequest(BaseModel):
@@ -226,12 +322,15 @@ def create_fix_tasks(task_id: int, request: FixTaskRequest):
     return {"ok": True, "created": new_ids}
 
 
-@router.post("/api/tasks/{task_id}/cancel", dependencies=[Depends(require_agent_token)])
-def cancel_task(task_id: int):
-    """Agent cancels a task it can no longer complete; task is requeued."""
+@router.post("/api/tasks/{task_id}/cancel")
+def cancel_task(task_id: int, caller_agent_id: str | None = Depends(require_agent_auth)):
+    """The agent a task is assigned to gives it back; it is requeued for another agent. Nobody else can cancel it."""
     task = db.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Görev bulunamadı.")
+    if task.get("assigned_to") and caller_agent_id is None:
+        raise HTTPException(status_code=403, detail="Görevi iptal eden ajan kendini bildirmeli (X-Agent-Id).")
+    _verify_task_ownership(task_id, task, caller_agent_id)
     db.requeue_task(task_id)
     log.info("Task %d cancelled and requeued.", task_id)
     return {"ok": True}

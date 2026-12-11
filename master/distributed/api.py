@@ -71,13 +71,19 @@ async def api_agents_sse_stream():
 
 @router.get("/performance")
 async def api_performance_matrix():
-    return build_performance_matrix()
+    """The agent x model x task-type matrix of the real task flow (the same rows as the dashboard and the CSV)."""
+    import db as platform_db
+
+    stats = platform_db.get_perf_stats()
+    return {"rows": stats["matrix"], "csv": platform_db.perf_csv(), "success_rate_definition": stats["success_rate_definition"],
+            "benchmark_runs": build_performance_matrix()["rows"]}
 
 
 @router.get("/performance.csv")
 async def api_performance_csv():
-    data = build_performance_matrix()
-    return Response(content=data["csv"], media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="agent_performance.csv"'})
+    import db as platform_db
+
+    return Response(content=platform_db.perf_csv(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="agent_performance.csv"'})
 
 
 @router.get("/setup-command")

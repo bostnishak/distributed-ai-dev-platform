@@ -1,0 +1,178 @@
+"""PB-60 / PB-61 are checked against the document itself, not left to a rule in the prompt."""
+
+from pathlib import Path
+
+import pytest
+
+import doc_checks
+from decompose import Entity, RequirementsSpec
+
+pytestmark = pytest.mark.unit
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "docs" / "examples"
+
+
+def _doc(name: str) -> str:
+    return (EXAMPLES / f"{name}.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("name", "count"), [("klinik-randevu-sistemi", 8), ("kulup-etkinlik-yonetimi", 12), ("kutuphane-yonetim-sistemi", 7)])
+def test_the_data_list_is_read_from_each_sample(name, count):
+    assert len(doc_checks.data_items(_doc(name))) == count
+
+
+def test_every_data_item_of_the_clinic_becomes_an_entity_with_the_documents_spelling():
+    spec = RequirementsSpec(project_name="k", summary="s", actors=[], api_endpoints=[], pages=[], non_functional=[], open_questions=[],
+                            entities=[Entity(name=n, description="", fields=[]) for n in ("Doktor", "Hasta", "Randevu")])
+    doc_checks.checked(spec, _doc("klinik-randevu-sistemi"), Entity)
+    names = [e.name for e in spec.entities]
+    assert len(names) == 8 and {"Bölümler", "Çalışma saatleri", "İzinler", "Bildirim kayıtları", "Kullanıcı hesapları"} <= set(names)
+
+
+def test_questions_the_document_answers_are_dropped_and_others_kept():
+    spec = RequirementsSpec(project_name="k", summary="s", actors=[], entities=[], api_endpoints=[], pages=[], non_functional=[],
+                            open_questions=["Bir randevu kaç dakikadır?", "Randevu iptali kaç saat önceden yapılabilir?",
+                                            "Randevu hatırlatma SMS ile mi gönderilecek?", "Ödeme sistemi entegrasyonu olacak mı?"])
+    doc_checks.checked(spec, _doc("klinik-randevu-sistemi"), Entity)
+    assert spec.open_questions == ["Randevu hatırlatma SMS ile mi gönderilecek?", "Ödeme sistemi entegrasyonu olacak mı?"]
+
+
+def test_ascii_names_a_real_model_wrote_are_not_added_twice():
+    """qwen3.5 on the clinic sample (11 Dec run) wrote these names; only the two it really missed are added."""
+    real = ["Bolum", "Doktor", "Isin", "Hasta", "Randevu", "KullaniciHesabi", "BildirimKayiti"]
+    assert doc_checks.missing_entities(_doc("klinik-randevu-sistemi"), real) == ["Çalışma saatleri", "İzinler"]
+
+
+_SPEC_TEXT = """3.2 Page 1: Add Book
+Goal: the user types a book name and saves it.
+3.3 Page 2: Search Books
+Goal: the user finds saved books.
+5.1 Add a book
+POST /api/books
+5.2 Search books
+GET /api/books?search=<text>
+5.3 Recent books
+GET /api/books/recent
+"""
+
+
+def test_endpoints_and_pages_the_document_names_are_the_contract():
+    from decompose import Endpoint, Page
+
+    model = [Endpoint(method="POST", path="/api/booklar", description="ekle", entity="Book"),
+             Endpoint(method="GET", path="/api/books?search=<text>", description="ara", entity="Book"),
+             Endpoint(method="DELETE", path="/api/booklar/{id}", description="sil", entity="Book")]
+    spec = RequirementsSpec(project_name="k", summary="s", actors=[], entities=[Entity(name="Book", description="", fields=[])],
+                            api_endpoints=model, pages=[Page(name="Book Yönetimi", description="", entities=["Book"])], non_functional=[], open_questions=[])
+    doc_checks.checked(spec, _SPEC_TEXT, Entity, Endpoint, Page)
+    assert [(e.method, e.path) for e in spec.api_endpoints] == [("POST", "/api/books"), ("GET", "/api/books"), ("GET", "/api/books/recent")]
+    assert [p.name for p in spec.pages] == ["Add Book", "Search Books"]  # out-of-scope delete is gone, the two pages stay two
+
+
+def test_a_list_of_allowed_languages_is_not_a_request_for_the_last_one():
+    import project_langs
+
+    offered = "The team may choose the language and framework (for example Node.js/Express, Python/Flask, or Java/Spring Boot)."
+    assert project_langs.wants(offered)["language"] == ""  # python, the platform's own runnable default
+    assert project_langs.wants("Backend Java Spring Boot ile yazılacak.")["language"] == "java"
+
+
+def test_a_sqlalchemy_url_given_to_sqlite3_is_opened_as_a_file_under_data_dir(tmp_path, monkeypatch):
+    """Live run, 11 Dec (teacher's library spec): the agent wrote sqlite3.connect("sqlite:///app.db") and the app did not start."""
+    import importlib.util
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text('import os, sqlite3\nURL = os.getenv("DATABASE_URL", "sqlite:///app.db")\n'
+                      'def db():\n    return sqlite3.connect(URL, check_same_thread=False)\n', encoding="utf-8")
+    assert project_live.thread_safe(source)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    (tmp_path / "data").mkdir()
+    spec = importlib.util.spec_from_file_location("gen_main", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.db().execute("CREATE TABLE t (x)")
+    assert (tmp_path / "data" / "app.db").is_file()
+
+
+def test_a_plain_relative_sqlite_file_is_opened_under_data_dir(tmp_path, monkeypatch):
+    """Live run, 11 Dec: sqlite3.connect("app.db") wrote into the throw-away copy, so the data was neither kept nor zipped."""
+    import importlib.util
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text('import sqlite3\nNAME = "app.db"\ndef db():\n    return sqlite3.connect(NAME)\n'
+                      'def mem():\n    return sqlite3.connect(":memory:")\n', encoding="utf-8")
+    assert project_live.thread_safe(source)
+    assert not project_live.thread_safe(source)  # a second pass changes nothing
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    (tmp_path / "data").mkdir()
+    spec = importlib.util.spec_from_file_location("gen_main2", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.db().execute("CREATE TABLE t (x)")
+    module.mem().execute("CREATE TABLE t (x)")
+    assert (tmp_path / "data" / "app.db").is_file()
+
+
+def test_a_route_declared_as_a_list_that_returns_a_dict_is_made_to_answer(tmp_path):
+    """Live run, 11 Dec: four requested changes left response_model=List[...] on a route returning {count, books}: 500."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text('@app.get("/api/books", response_model=List[Book])\ndef search():\n    return {"count": 0, "books": []}\n\n'
+                      '@app.get("/api/books/recent", response_model=List[Book])\ndef recent():\n    return []\n', encoding="utf-8")
+    assert project_live.response_shapes(source)
+    text = source.read_text(encoding="utf-8")
+    assert '@app.get("/api/books")\n' in text
+    assert '@app.get("/api/books/recent", response_model=List[Book])' in text
+    assert not project_live.response_shapes(source)
+
+
+def test_the_model_sees_the_documents_api_contract_even_in_a_long_document():
+    """Live run, 11 Dec: only the first 3000 characters reached the integration agent; section 5 (status codes, exact
+    messages, response shapes) never did, so the rules were never followed."""
+    import doc_checks
+
+    document = "1. Intro\n" + "x" * 9000 + "\n5. Interface\nPOST /api/books\nEmpty title 400 { \"error\": \"Book name cannot be empty.\" }\n" + "y" * 4000 + "\nDüzeltme isteği: son"
+    seen = doc_checks.for_model(document)
+    assert len(seen) <= 10100 and "Book name cannot be empty." in seen and "Düzeltme isteği: son" in seen and seen.startswith("1. Intro")
+    assert doc_checks.for_model("kısa belge") == "kısa belge"
+
+
+def test_pydantic_1_spellings_are_made_to_work_on_pydantic_2(tmp_path):
+    """Live run, 11 Dec: Book.from_orm(row) on a sqlite3.Row answered 500 on every save and list."""
+    import sqlite3
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text("from pydantic import BaseModel\nclass Book(BaseModel):\n    id: int\n    title: str\n    class Config:\n"
+                      "        orm_mode = True\ndef one(row):\n    return Book.from_orm(row)\n", encoding="utf-8")
+    assert project_live.pydantic_v2(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT 1 AS id, 'Dune' AS title").fetchone()
+    assert namespace["one"](row).title == "Dune"
+    assert not project_live.pydantic_v2(source)
+
+
+def test_made_up_records_on_an_empty_database_are_switched_off_but_a_save_is_not(tmp_path):
+    """Live run, 11 Dec: the agents' code put three invented books into every new database and the build stopped on it."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "def init(cur):\n    cur.execute('SELECT COUNT(*) FROM books')\n    count = cur.fetchone()[0]\n    if count == 0:\n"
+        "        rows = [('1984',), ('Dune',)]\n        cur.executemany('INSERT INTO books (title) VALUES (?)', rows)\n    return cur\n\n"
+        "def save(cur, title):\n    existing = cur.execute('SELECT 1 FROM books WHERE title = ?', (title,)).fetchone()\n"
+        "    if not existing:\n        cur.execute('INSERT INTO books (title) VALUES (?)', (title,))\n", encoding="utf-8")
+    assert project_live.no_sample_rows(source)
+    text = source.read_text(encoding="utf-8")
+    compile(text, "main.py", "exec")
+    assert "if False:" in text and "    if not existing:\n" in text  # the save route keeps its insert
+    assert not project_live.no_sample_rows(source)

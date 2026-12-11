@@ -84,3 +84,140 @@ def test_field_kinds_and_failing_pages_are_read():
     assert [project_integrate.field_kind(k) for k in ("ondalıklı sayı", "tam sayı", "float", "tarih", "metin", "boolean")] == ["number", "integer", "number", "date", "string", "boolean"]
     notes = ["randevu.html: konsol hatası: TypeError", "Sayfaların hepsi tarayıcıda hatasız açıldı."]
     assert project_integrate.failing_pages(notes) == {"randevu.html": "konsol hatası: TypeError"}
+
+
+def test_a_review_fix_replaces_the_file_it_fixes_instead_of_conflicting_with_it():
+    """Live run, 11 Dec: three fixes of T4's page were put side by side as four pages."""
+    import project_web
+
+    kept = project_web._latest_fixes([("T4", "a"), ("T4-review-fix1", "b"), ("T4-review-fix3", "c"), ("T7", "d")])
+    assert kept == [("T4-review-fix3", "c"), ("T7", "d")]
+
+
+def test_the_written_service_keeps_the_documents_english_paths():
+    import project_langs
+
+    spec = {"entities": [{"name": "Book", "fields": [{"name": "title", "type": "text"}]}],
+            "api_endpoints": [{"method": "POST", "path": "/api/books", "entity": "Book"}]}
+    assert project_langs.resources(spec)[0]["name"] == "books"
+
+
+def test_the_build_does_not_re_tidy_endpoints_the_document_names():
+    import json
+
+    import project_web
+
+    spec = {"project_name": "k", "summary": "s", "actors": [], "entities": [{"name": "Book", "description": "", "fields": []}],
+            "api_endpoints": [{"method": "POST", "path": "/api/books", "description": "", "entity": "Book"}],
+            "pages": [], "non_functional": [], "open_questions": []}
+    got = project_web._spec({"spec": json.dumps(spec), "document": "5.1 Add a book\nPOST /api/books\n"})
+    assert [(e["method"], e["path"]) for e in got["api_endpoints"]] == [("POST", "/api/books")]
+
+
+def test_the_endpoint_check_does_not_send_fields_the_server_fills_in():
+    """Live run, 11 Dec: the check sent created_at and wanted it back, so the agent made the client send it and every form failed."""
+    import project_integrate
+
+    spec = {"entities": [{"name": "Book", "fields": [{"name": "id", "type": "int"}, {"name": "title", "type": "string"},
+                                                     {"name": "created_at", "type": "datetime"}]}]}
+    assert set(project_integrate.sample_body(spec, "Book")) == {"title"}
+
+
+def test_the_template_page_uses_the_documents_path_and_leaves_server_fields_out():
+    import crud_page
+
+    spec = {"entities": [{"name": "Book", "fields": [{"name": "id", "type": "int"}, {"name": "title", "type": "string"},
+                                                     {"name": "created_at", "type": "datetime"}]}],
+            "api_endpoints": [{"method": "POST", "path": "/api/books", "entity": "Book"}]}
+    section = crud_page._section(spec, spec["entities"][0])
+    assert section["list"] == "/api/books"
+    assert [f["name"] for f in section["fields"]] == ["title"]
+
+
+def test_a_requested_change_stays_on_the_model_that_fits_the_card_unless_another_is_named(monkeypatch):
+    """Live run, 11 Dec: a 14B model ran half on the processor (6 of 20 GB on the card) and stalled the master."""
+    import ai_team
+    import project_integrate
+
+    monkeypatch.setattr(ai_team, "installed", lambda: ["qwen2.5-coder:7b", "qwen2.5-coder:14b"])
+    monkeypatch.delenv("TEAM_REVISE_MODEL", raising=False)
+    token = project_integrate.REQUESTED.set(True)
+    try:
+        assert project_integrate._repair_model() == "qwen2.5-coder:7b"
+        monkeypatch.setenv("TEAM_REVISE_MODEL", "qwen2.5-coder:14b")
+        assert project_integrate._repair_model() == "qwen2.5-coder:14b"
+    finally:
+        project_integrate.REQUESTED.reset(token)
+
+
+def test_a_requested_change_that_breaks_working_endpoints_is_undone(tmp_path, monkeypatch):
+    """Live run, 11 Dec: the 7B model rewrote the whole backend for a small request and the search began to answer 500."""
+    import asyncio
+
+    import project_integrate
+    import project_web
+
+    (tmp_path / "backend").mkdir()
+    main = tmp_path / "backend" / "main.py"
+    main.write_text("ESKI", encoding="utf-8")
+    rounds = iter([[], ["GET /api/books: 500"]])  # before the change: nothing failing; after it: the search fails
+    monkeypatch.setattr(project_integrate, "called", lambda url, spec: next(rounds))
+
+    class Run:
+        language, spec = "", {}
+
+        async def started(self, keep_ui=False):
+            return "http://app"
+
+        async def fixed(self, faults, gaps=None):
+            main.write_text("YENI", encoding="utf-8")
+            return True
+
+        async def backend(self):
+            return "http://app"
+
+    job = {"notes": []}
+    asyncio.run(project_web._changed_backend(Run(), tmp_path, "istek", job))
+    assert main.read_text(encoding="utf-8") == "ESKI"
+    assert "geri alındı" in job["notes"][-1]
+
+
+def test_a_new_build_sets_the_old_database_aside_instead_of_starting_on_it(tmp_path, monkeypatch):
+    """Live run, 11 Dec: the old app.db kept a NOT NULL created_at column and the rebuilt code crashed inserting into it."""
+    import project_web
+    import workspace_builder as wb
+
+    ws = tmp_path / "proje-1"
+    (ws / ".data").mkdir(parents=True)
+    (ws / ".data" / "app.db").write_bytes(b"eski")
+    (ws / ".data" / "keys.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(wb, "safe_workspace_dir", lambda name: tmp_path / name)
+    project_web._set_aside_old_data(1)
+    assert not (ws / ".data" / "app.db").exists() and (ws / ".data" / "keys.json").exists()
+    assert [p.read_bytes() for p in (ws / ".data" / "onceki").rglob("app.db")] == [b"eski"]
+
+
+def test_changed_code_in_a_build_starts_on_an_empty_database(tmp_path, monkeypatch):
+    """Live run, 11 Dec: a repair round's table (author, isbn NOT NULL) stayed and the next round's code could save nothing."""
+    import asyncio
+
+    import project_live
+    import project_web
+
+    (tmp_path / "backend").mkdir()
+    (tmp_path / ".data").mkdir()
+    main = tmp_path / "backend" / "main.py"
+
+    async def started(*args, **kwargs):
+        return {"url": "http://app"}
+
+    monkeypatch.setattr(project_live, "start", started)
+    run = project_web._Run({}, tmp_path, {}, {"name": "x"}, {}, building=True)
+    main.write_text("v1", encoding="utf-8")
+    asyncio.run(run._start(False))
+    (tmp_path / ".data" / "bookstore.db").write_bytes(b"v1 tablolari")
+    asyncio.run(run._start(False))  # same code: the data stays
+    assert (tmp_path / ".data" / "bookstore.db").exists()
+    main.write_text("v2", encoding="utf-8")
+    asyncio.run(run._start(False))
+    assert not (tmp_path / ".data" / "bookstore.db").exists()

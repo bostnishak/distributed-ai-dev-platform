@@ -9,6 +9,7 @@ opened in a real browser; what still fails is said, not hidden.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import html as html_lib
 import json
 import os
@@ -62,13 +63,22 @@ def field_kind(kind: str) -> str:
     return "string"
 
 
+_SERVER_SET = re.compile(r"^(id|created(_at|_on)?|updated(_at|_on)?|(olusturul?ma|kayit|eklenme|guncellenme)_(tarihi|zamani))$", re.IGNORECASE)
+
+
+def server_set(field: str) -> bool:
+    """A field the server fills in itself (id, created_at, kayit_tarihi): a page never sends it, so the check does not either
+    (a backend that demanded it from the client would refuse every real form)."""
+    return bool(_SERVER_SET.match(field.strip()))
+
+
 def sample_body(spec: dict[str, Any], entity: str, resource: str = "", made: dict[str, Any] | None = None) -> dict[str, Any]:
     """A valid record of the entity; endpoints often name no entity, so the path's resource (urunler for Ürün) or the only entity is used."""
     entities = spec.get("entities", [])
     found = (next((e for e in entities if e.get("name") == entity), None)
              or next((e for e in entities if resource and api_paths.plural(str(e.get("name", ""))) == resource), None)
              or (entities[0] if len(entities) == 1 else {}))
-    body = {f["name"]: _SAMPLES[field_kind(str(f.get("type", "string")))] for f in found.get("fields", [])}
+    body = {f["name"]: _SAMPLES[field_kind(str(f.get("type", "string")))] for f in found.get("fields", []) if not server_set(str(f.get("name", "")))}
     for name in body:  # a reference to another record (ogretmen_id) points at one that exists
         stem = name[:-3] if name.endswith("_id") else ""
         if stem and (key := next((k for k in (made or {}) if k == api_paths.plural(stem) or k.startswith(stem)), None)):
@@ -189,8 +199,12 @@ def _code(answer: str, kind: str) -> str:
 def _repair_model() -> str:
     """Repairs favour speed over polish: the small coder model that also writes the pages fits the graphics card whole, so the
     machine neither swaps models nor offloads layers (the 35B model took five minutes for one repair)."""
+    have = ai_team.installed()
+    wanted = os.environ.get("TEAM_REVISE_MODEL", "") if REQUESTED.get() else ""  # a larger model only when asked for: a 14B
+    if wanted in have:  # model does not fit an 8 GB card, runs half on the processor and stalls the master
+        return wanted
     chosen = os.environ.get("TEAM_REPAIR_MODEL", "qwen2.5-coder:7b")
-    return chosen if chosen in ai_team.installed() else ai_team.model("backend")
+    return chosen if chosen in have else ai_team.model("backend")
 
 
 async def _ask(system: str, user: str, strong: bool = False) -> str:
@@ -213,13 +227,19 @@ async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[s
 
     log = project_run.logs(ws_dir.name)[-2500:] if faults else ""
     paths = "; ".join(f"{e.get('method')} {e.get('path')}" for e in spec.get("api_endpoints", []))
+    import doc_checks
     import workspace_builder as wb
 
-    asked = str(wb.load_workspace_meta(ws_dir).get("document") or "")[:3000]
+    asked = doc_checks.for_model(str(wb.load_workspace_meta(ws_dir).get("document") or ""))
     ask = (f"Kullanıcının isteği (istenen kitaplık ve özellikleri buradan al):\n{asked or 'yok'}\n\nVarlıklar: {json.dumps(spec.get('entities', []), ensure_ascii=False)}\nBulunması ZORUNLU uç noktalar (bu yazımla): {paths}\nEksik uç noktalar: {wanted}\nÇalışırken görülen hatalar: {'; '.join(faults) or 'yok'}\n"
            f"Sunucunun hata kaydı:\n{log or 'yok'}\n\n"
            f"Mevcut backend/main.py:\n```python\n{main.read_text(encoding='utf-8')}```")
-    limit = max(90.0, min(float(_REPAIR_S), build_clock.left() - 450))  # one repair may not use the time the pages and their checks need
+    # one repair in a build may not use the time the pages and their checks need; a change the user asked for ("Düzelt") is
+    # what the user waits for, so the model gets longer (a 14B model on an 8 GB card needs about five minutes)
+    if REQUESTED.get():
+        limit = max(90.0, min(float(_REVISE_S), build_clock.left() - 120))
+    else:
+        limit = max(90.0, min(float(_REPAIR_S), build_clock.left() - 450))
     try:
         answer = await asyncio.wait_for(_ask(load_prompt("integrate_backend.txt"), ask, strong=True), limit)
     except TimeoutError:
@@ -502,6 +522,8 @@ def failing_pages(notes: list[str]) -> dict[str, str]:
 
 _PAGE_ASK_S = 170  # the longest one page may take to write
 _REPAIR_S = 180  # the longest one backend repair by the strong model may take
+_REVISE_S = int(os.environ.get("TEAM_REVISE_S", "600"))  # the longest a requested change may take
+REQUESTED: contextvars.ContextVar[bool] = contextvars.ContextVar("requested_change", default=False)  # set while a "Düzelt" request runs
 _PAGE_S = 60  # a page that keeps the browser busy longer than this is broken (an endless loop, a crash)
 _PAGE_RESERVE_S = 330  # a page is written by the model only while this much of the budget is left (its checks still follow)
 _ONE_PAGE = "import craft_check, json, sys; print('\\n' + json.dumps(craft_check.problems(sys.argv[1], 'app')))"

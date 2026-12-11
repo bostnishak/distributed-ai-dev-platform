@@ -12,7 +12,6 @@ import asyncio
 import logging
 import os
 import sys
-import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +49,11 @@ class Settings:
     ollama_url: str
     mode: str
 
+
+
+def _auth(settings: Settings) -> dict[str, str]:
+    """Every call names the agent, so the master can check a task belongs to the one that reports or cancels it."""
+    return {"Authorization": f"Bearer {settings.agent_token}", "X-Agent-Id": settings.agent_id}
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     missing = [name for name in REQUIRED_SETTINGS if not env.get(name, "").strip()]
@@ -105,7 +109,7 @@ async def register(client: httpx.AsyncClient, settings: Settings, payload: dict)
     resp = await client.post(
         f"{settings.master_url}/api/agents/register",
         json=payload,
-        headers={"Authorization": f"Bearer {settings.agent_token}"},
+        headers=_auth(settings),
     )
     if resp.status_code == 401:
         raise FatalError(
@@ -173,7 +177,7 @@ async def heartbeat_loop(
                 resp = await client.post(
                     f"{settings.master_url}/api/agents/{settings.agent_id}/heartbeat",
                     json={"status": "idle", **tele},
-                    headers={"Authorization": f"Bearer {settings.agent_token}"},
+                    headers=_auth(settings),
                 )
                 if resp.status_code not in (200, 204):
                     log.warning("Heartbeat rejected: HTTP %s", resp.status_code)
@@ -186,9 +190,22 @@ async def heartbeat_loop(
 # Sprint 2: task execution helpers
 # ---------------------------------------------------------------------------
 
-async def call_ollama(settings: Settings, prompt: str) -> tuple[str, float]:
-    """Call local Ollama with the given prompt. Returns (output, tokens_per_second)."""
-    start = time.monotonic()
+@dataclass(frozen=True)
+class TaskOutcome:
+    """What running a task gave: the text, whether it succeeded, and what Ollama itself measured (None when it did not)."""
+
+    output: str
+    ok: bool
+    tokens_per_second: float | None = None
+    generation_ms: int | None = None
+
+
+async def call_ollama(settings: Settings, prompt: str) -> tuple[str, float | None, int | None]:
+    """Call local Ollama with the given prompt. Returns (output, tokens_per_second, generation_ms).
+
+    The speed and time are Ollama's own eval_count / eval_duration; when Ollama does not report them they are None
+    ("ölçülmedi"), never a word-count guess. Raises on any connection or HTTP error.
+    """
     async with httpx.AsyncClient(timeout=300.0) as client:
         resp = await client.post(
             f"{settings.ollama_url}/api/generate",
@@ -201,52 +218,51 @@ async def call_ollama(settings: Settings, prompt: str) -> tuple[str, float]:
         )
         resp.raise_for_status()
         data = resp.json()
-    elapsed = time.monotonic() - start
     output = data.get("response", "")
-    eval_count = data.get("eval_count", 0)
-    eval_duration_ns = data.get("eval_duration", 0)
-    if eval_duration_ns > 0:
-        tps = eval_count / (eval_duration_ns / 1e9)
-    elif elapsed > 0 and len(output) > 0:
-        tps = len(output.split()) / elapsed  # rough estimate
-    else:
-        tps = 0.0
-    return output, tps
+    eval_count = data.get("eval_count") or 0
+    eval_duration_ns = data.get("eval_duration") or 0
+    tps = eval_count / (eval_duration_ns / 1e9) if eval_count and eval_duration_ns > 0 else None
+    total_ns = data.get("total_duration") or 0
+    return output, tps, int(total_ns / 1e6) if total_ns else None
 
 
+def _benchmark_question(details: dict) -> str:
+    """The question the master sent with the benchmark task; an older master sends only ids, then the master's own
+    benchmark list is looked up next to this folder (repo checkout) when it is there."""
+    if details.get("question"):
+        return str(details["question"])
+    ids = details.get("benchmark_ids") or ([details["benchmark_id"]] if details.get("benchmark_id") else [])
+    master_dir = Path(__file__).resolve().parent.parent / "master"
+    if not ids or not (master_dir / "benchmarks.py").is_file():
+        return ""
+    if str(master_dir) not in sys.path:
+        sys.path.append(str(master_dir))
+    try:
+        from benchmarks import BENCHMARK_BY_ID  # type: ignore[import-not-found]
+    except ImportError:
+        return ""
+    found = BENCHMARK_BY_ID.get(ids[0])
+    return found["question"] if found else ""
 
 
-async def execute_task(settings: Settings, task: dict) -> tuple[str, float | None]:
-    """Execute a task and return (output, tokens_per_second). PB-30: real execution."""
+async def execute_task(settings: Settings, task: dict) -> TaskOutcome:
+    """Run a task with the local model (PB-30). A failed model call is a failed task, never a result."""
     task_type = task.get("type", "")
     details = task.get("details") or {}
-
     if task_type == "benchmark":
-        from benchmarks import BENCHMARK_BY_ID  # type: ignore[import]
-        benchmark_ids = details.get("benchmark_ids", [])
-        if not benchmark_ids:
-            bid = details.get("benchmark_id")
-            if bid:
-                benchmark_ids = [bid]
-        if benchmark_ids:
-            first_b = BENCHMARK_BY_ID.get(benchmark_ids[0])
-            if first_b:
-                try:
-                    output, tps = await call_ollama(settings, first_b["question"])
-                    return output, tps
-                except Exception as exc:
-                    log.warning("Ollama call failed for benchmark: %s", exc)
-                    return f"ERROR: {exc}", None
-        return "No benchmark found", None
-
-    # Real project task execution (PB-30)
-    prompt = _build_task_prompt(task)
+        prompt = _benchmark_question(details)
+        if not prompt:
+            return TaskOutcome("HATA: Ölçüm sorusu bulunamadı (master soruyu göndermedi).", ok=False)
+    else:
+        prompt = _build_task_prompt(task)
     try:
-        output, tps = await call_ollama(settings, prompt)
-        return output, tps
-    except Exception as exc:
+        output, tps, generation_ms = await call_ollama(settings, prompt)
+    except (httpx.HTTPError, OSError, ValueError) as exc:
         log.warning("Ollama call failed for task %s (%s): %s", task.get("id"), task_type, exc)
-        return f"HATA: Görev yürütülemedi — {exc}", None
+        return TaskOutcome(f"HATA: Görev yürütülemedi — {exc}", ok=False)
+    if not output.strip():
+        return TaskOutcome("HATA: Model boş yanıt verdi.", ok=False, tokens_per_second=tps, generation_ms=generation_ms)
+    return TaskOutcome(output, ok=True, tokens_per_second=tps, generation_ms=generation_ms)
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +279,7 @@ async def task_pull_loop(
             try:
                 resp = await client.get(
                     f"{settings.master_url}/api/agents/{settings.agent_id}/tasks/next",
-                    headers={"Authorization": f"Bearer {settings.agent_token}"},
+                    headers=_auth(settings),
                 )
                 if resp.status_code == 204:
                     pass  # No task available
@@ -277,13 +293,13 @@ async def task_pull_loop(
                         await client.post(
                             f"{settings.master_url}/api/agents/{settings.agent_id}/heartbeat",
                             json={"status": "busy"},
-                            headers={"Authorization": f"Bearer {settings.agent_token}"},
+                            headers=_auth(settings),
                         )
                     except Exception:
                         pass
 
-                    output, tps = await execute_task(settings, task)
-                    status = "done"
+                    outcome = await execute_task(settings, task)
+                    status = "done" if outcome.ok else "failed"
 
                     # Submit result (PB-31: master extracts files from output server-side)
                     try:
@@ -291,10 +307,11 @@ async def task_pull_loop(
                             f"{settings.master_url}/api/tasks/{task_id}/result",
                             json={
                                 "status": status,
-                                "output": output,
-                                "tokens_per_second": tps,
+                                "output": outcome.output,
+                                "tokens_per_second": outcome.tokens_per_second,
+                                "generation_ms": outcome.generation_ms,
                             },
-                            headers={"Authorization": f"Bearer {settings.agent_token}"},
+                            headers=_auth(settings),
                         )
                         if result_resp.status_code == 200:
                             log.info("Task %s result submitted.", task_id)
@@ -308,7 +325,7 @@ async def task_pull_loop(
                         await client.post(
                             f"{settings.master_url}/api/agents/{settings.agent_id}/heartbeat",
                             json={"status": "idle"},
-                            headers={"Authorization": f"Bearer {settings.agent_token}"},
+                            headers=_auth(settings),
                         )
                     except Exception:
                         pass
