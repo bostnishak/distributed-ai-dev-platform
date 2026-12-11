@@ -112,17 +112,18 @@ def schedule_fix_tasks(review_task: dict, findings: list[str]) -> list[int]:
     fix_type = reviewed.get("type") if reviewed.get("type") in _REVIEWABLE_TYPES else "backend"
     code = code_to_review(reviewed) if reviewed else ""
 
-    new_ids = []
-    for i, finding in enumerate(findings[:3], start=1):
-        fix_id = db.create_task(
-            project_id=project_id,
-            key=f"{review_key}-fix{i}",
-            title=f"Düzeltme {i}: {finding[:60]}",
-            description=f"İnceleme bulgusu: {finding}\n\nBu bulguyu düzelt ve dosyanın tamamını yaz.\n\n=== Mevcut Kod ===\n{code}",
-            task_type=fix_type,
-            depends_on=[review_key],
-            details={"fix_index": i, "source_review_task_id": review_task.get("id"), "fixes_task_id": reviewed.get("id")},
-        )
-        new_ids.append(fix_id)
-        log.info("Created fix task %d from review %d finding %d.", fix_id, review_task.get("id", -1), i)
+    # one fix task for all findings of the review: separate tasks rewrote the same file one after another and each got its
+    # own review, so two rounds grew to 9 fixes and 9 reviews on a single graphics card
+    listed = "\n".join(f"- {finding}" for finding in findings[:5])
+    fix_id = db.create_task(
+        project_id=project_id,
+        key=f"{review_key}-fix",
+        title=f"Düzeltme: {findings[0][:60]}",
+        description=f"İnceleme bulguları:\n{listed}\n\nBu bulguların hepsini düzelt ve dosyanın tamamını yaz.\n\n=== Mevcut Kod ===\n{code}",
+        task_type=fix_type,
+        depends_on=[review_key],
+        details={"findings": findings[:5], "source_review_task_id": review_task.get("id"), "fixes_task_id": reviewed.get("id")},
+    )
+    new_ids = [fix_id]
+    log.info("Created fix task %d from review %d (%d findings).", fix_id, review_task.get("id", -1), len(findings[:5]))
     return new_ids

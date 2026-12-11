@@ -225,3 +225,12 @@ def test_a_late_result_keeps_the_agent_that_did_the_work(client, auth_headers):
         conn.execute("UPDATE tasks SET assigned_to = NULL WHERE id = ?", (task_id,))
     client.post(f"/api/tasks/{task_id}/result", json={"status": "done", "output": CODE}, headers=auth_headers)
     assert db.get_task(task_id)["performed_by"] == "gec-ajan"
+
+
+def test_all_findings_of_a_review_go_into_one_fix_task(client):
+    """Live run, 11 Dec: three fix tasks per review (each reviewed again) grew two rounds into 9 fixes and 9 reviews."""
+    review = {"id": 1, "project_id": db.create_project("Tek", "b", None), "key": "T4-review", "details": {}}
+    made = review_scheduler.schedule_fix_tasks(review, ["- KRİTİK: a", "- KRİTİK: b", "- KRİTİK: c"])
+    assert len(made) == 1
+    fix = db.get_task(made[0])
+    assert fix["key"] == "T4-review-fix" and all(x in fix["description"] for x in ("a", "b", "c"))
