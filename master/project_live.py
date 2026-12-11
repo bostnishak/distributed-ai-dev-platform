@@ -189,6 +189,34 @@ def no_sample_rows(source: Path) -> bool:
     return True
 
 
+_FROM_IMPORT = re.compile(r"^from\s+([\w.]+)\s+import\s+\(?([^()\n]+)\)?[ \t]*$", re.M)
+
+
+def unshadowed(source: Path) -> bool:
+    """A later `from urllib.request import Request` hides FastAPI's Request, and FastAPI then cannot build the route
+    (FastAPIError: Invalid args for response field). A name taken from fastapi or starlette is dropped from another
+    module's import line; the rest of that line stays. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    web = set()
+    for m in _FROM_IMPORT.finditer(text):
+        if m[1].split(".")[0] in ("fastapi", "starlette"):
+            web |= {part.split(" as ")[0].strip() for part in m[2].split(",") if " as " not in part}
+
+    def keep(m: re.Match) -> str:
+        if m[1].split(".")[0] in ("fastapi", "starlette"):
+            return m[0]
+        parts = [part.strip() for part in m[2].split(",") if part.strip()]
+        left = [part for part in parts if part not in web]
+        if left == parts:
+            return m[0]
+        return f"from {m[1]} import {', '.join(left)}" if left else ""
+
+    fixed = _FROM_IMPORT.sub(keep, text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -261,6 +289,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         thread_safe(source)
         response_shapes(source)
         pydantic_v2(source)
+        unshadowed(source)
         no_sample_rows(source)
         unblocked(source)
         inverted(source)

@@ -176,3 +176,18 @@ def test_made_up_records_on_an_empty_database_are_switched_off_but_a_save_is_not
     compile(text, "main.py", "exec")
     assert "if False:" in text and "    if not existing:\n" in text  # the save route keeps its insert
     assert not project_live.no_sample_rows(source)
+
+
+def test_a_later_import_no_longer_hides_fastapis_request(tmp_path):
+    """Live run, 11 Dec: `from urllib.request import Request, urlopen` after FastAPI's Request stopped the app at start."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text("from fastapi import FastAPI, HTTPException, Request\nimport sqlite3\n"
+                      "from urllib.request import Request, urlopen, URLError\nfrom urllib.request import Request\n",
+                      encoding="utf-8")
+    assert project_live.unshadowed(source)
+    text = source.read_text(encoding="utf-8")
+    assert "from fastapi import FastAPI, HTTPException, Request\n" in text
+    assert "from urllib.request import urlopen, URLError\n" in text and text.count("Request") == 1
+    assert not project_live.unshadowed(source)
