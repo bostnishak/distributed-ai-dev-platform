@@ -32,6 +32,7 @@ import project_live
 import project_run
 import project_tests
 import service_run
+from project_merge import _restore_missing, _set_aside, _set_aside_old_data, _undefined  # noqa: F401
 from prompt_loader import load_prompt
 
 router = APIRouter(tags=["output"])
@@ -82,59 +83,8 @@ async def _merged_python(path: str, versions: list[tuple[str, str]]) -> tuple[st
     return code, bool(code.strip())
 
 
-def _undefined(tree) -> set[str]:
-    import ast
-    import builtins
-
-    known = set(dir(builtins))
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            known.add(node.name)
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            known |= {(a.asname or a.name).split(".")[0] for a in node.names}
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            known.add(node.id)
-        elif isinstance(node, ast.arg):
-            known.add(node.arg)
-        elif isinstance(node, ast.ExceptHandler) and node.name:
-            known.add(node.name)
-    return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)} - known
 
 
-def _restore_missing(code: str, versions: list[tuple[str, str]]) -> str:
-    """A merge that drops definitions (the Pydantic models one agent wrote, used by the other's routes) leaves code that
-    stops at start with NameError. Each name used but defined nowhere is taken back from the agent's version that defines
-    it, with that version's import lines it needs, and put after the imports."""
-    import ast
-
-    for _ in range(4):
-        try:
-            tree = ast.parse(code)
-        except SyntaxError:
-            return code
-        missing = _undefined(tree)
-        if not missing:
-            return code
-        adds, imports = [], []
-        for _key, text in versions:
-            try:
-                other = ast.parse(text)
-            except SyntaxError:
-                continue
-            for node in other.body:
-                name = getattr(node, "name", None) or (node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else None)
-                if name in missing:
-                    adds.append(ast.get_source_segment(text, node) or "")
-                    missing.discard(name)
-                    imports += [ast.get_source_segment(text, n) or "" for n in other.body if isinstance(n, (ast.Import, ast.ImportFrom))]
-        if not adds:
-            return code
-        lines = code.splitlines(keepends=True)
-        after = max((n.end_lineno for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))), default=0)
-        new_imports = [line + "\n" for line in dict.fromkeys(imports) if line and line not in code]
-        block = "".join(new_imports) + "\n\n" + "\n\n\n".join(adds) + "\n\n\n"
-        code = "".join(lines[:after]) + block + "".join(lines[after:])
-    return code
 
 
 def _side_by_side(path: str, versions: list[tuple[str, str]]) -> dict[str, str]:
@@ -492,140 +442,14 @@ async def _reopen(project_id: int) -> None:
     job.update(url=url, running=True, notes=[f"Daha önce oluşturulan uygulama açıldı ({built.get('at', '')[:16].replace('T', ' ')}); baştan oluşturmak için \"Yeniden oluştur\".", *built.get("notes", [])])
 
 
-async def _revise(project_id: int, wish: str, part: str) -> None:
-    """The user's correction applied to the built app by the team member of that part, then checked like a build."""
-    import workspace_builder as wb
-
-    job = JOBS[project_id]
-    job["ends_at"] = build_clock.start()
-    project_integrate.REQUESTED.set(True)
-    ws_dir = wb.safe_workspace_dir(f"proje-{project_id}")
-    meta = wb.load_workspace_meta(ws_dir)
-    built = meta.get("built") or {"language": (meta.get("service") or {}).get("language", "")}
-    line = f"Kullanıcının düzeltme isteği: {wish}"
-    project = {**(db.get_project(project_id) or {})}
-    project["document"] = f"{project.get('document') or ''}\n\n{line}"
-    meta.update(document=project["document"][-40000:], revisions=[*meta.get("revisions", []), {"wish": wish, "part": part, "at": datetime.now(UTC).isoformat()}])
-    wb.save_workspace_meta(ws_dir, meta)
-    run = _Run(job, ws_dir, {}, project, _spec(project), built.get("language", ""), pages_done=True)
-    if part != "pages":
-        url = await _changed_backend(run, ws_dir, line, job)
-    else:
-        url = await run.started()
-    if part != "backend" and run.spec.get("pages"):
-        drafts = {f"ui/{p.name}": p.read_text(encoding="utf-8") for p in sorted((ws_dir / "ui").glob("*.html")) if p.name != "index.html"}
-        wanted = {project_integrate.page_file(p["name"]): wish for p in run.spec["pages"]}
-        await project_integrate.write_pages(ws_dir, run.spec, drafts, lambda said: job.update(stage=f"Arayüz geliştirici ({ai_team.model('frontend')}): {said}"), wanted)
-        url = await run.pages_checked(await run.started(), drafts)
-    job["stage"] = "Uç noktalar ve sayfalar deneniyor"
-    faults = await asyncio.to_thread(project_integrate.called, url, run.spec)
-    seen = await _seen(run, url, ws_dir)
-    url = await run.clean()
-    notes = [f"Model kodu değiştirdi (isteğin tamamının uygulandığı otomatik doğrulanmaz; uygulamada deneyin): {wish[:300]}", "Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]),
-             *job.get("notes", []), *seen]
-    job.update(url=url, running=True, notes=notes)
-    _remember(ws_dir, run.language, notes)
 
 
-async def _changed_backend(run: _Run, ws_dir: Path, line: str, job: dict[str, Any]) -> str:
-    """The requested change applied by the backend developer. A change that leaves more endpoints failing than before
-    (a small model rewrites the whole file and breaks what worked) is undone: the app keeps the code that worked better."""
-    main = ws_dir / "backend" / "main.py"
-    before = main.read_text(encoding="utf-8") if main.is_file() else ""
-    job["stage"] = "Uygulamanın şimdiki hali deneniyor"
-    faults_before = await asyncio.to_thread(project_integrate.called, await run.started(), run.spec) if before else []
-    job["stage"] = f"Arka uç geliştirici ({project_integrate._repair_model()}) isteği uyguluyor"  # the model the change really goes to
-    if not run.language and not await run.fixed([line]):
-        raise ValueError("Model arka ucu değiştiremedi.")
-    url = await run.backend()
-    faults_after = await asyncio.to_thread(project_integrate.called, url, run.spec)
-    if before and len(faults_after) > len(faults_before):
-        main.write_text(before, encoding="utf-8", newline="\n")
-        job["notes"] = [*job.get("notes", []), f"İstek uygulanınca çalışan uç noktalar bozuldu ({'; '.join(faults_after[:3])}); "
-                        "değişiklik geri alındı, önceki kod duruyor. İsteği daha küçük parçalara bölüp tekrar deneyebilirsin."]
-        url = await run.started()
-    return url
 
 
-def _route_functions(code: str) -> list[tuple[str, re.Pattern[str], str]]:
-    """(method, path pattern, function name) of every @app.get/post/... route in the backend."""
-    import ast
-
-    out = []
-    try:
-        tree = ast.parse(code)
-    except SyntaxError:
-        return out
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            for dec in node.decorator_list:
-                if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) and dec.args and isinstance(dec.args[0], ast.Constant):
-                    path = str(dec.args[0].value)
-                    out.append((dec.func.attr.upper(), re.compile("^" + re.sub(r"\\\{[^}]+\\\}|\{[^}]+\}", "[^/]+", re.escape(path).replace("\\{", "{").replace("\\}", "}")) + "$"), node.name))
-    return out
 
 
-def _fault_function(fault: str, routes: list[tuple[str, re.Pattern[str], str]]) -> str:
-    m = re.match(r"(GET|POST|PUT|PATCH|DELETE) (/[^\s:?]*)", fault)
-    if not m:
-        return ""
-    return next((name for method, pattern, name in routes if method == m[1] and pattern.match(m[2].replace("{id}", "1"))), "")
 
 
-async def _conform(project_id: int, rounds: int = 8) -> None:
-    """The built app brought to the document's contract one function at a time: each round the endpoint faults (the document's
-    status codes, response keys and messages included) are grouped by the function that serves them, and the model is asked
-    to change that function only. A round that leaves more faults than before is undone; the loop ends when none are left,
-    or after `rounds` rounds without progress."""
-    import workspace_builder as wb
-
-    job = JOBS[project_id]
-    project_integrate.REQUESTED.set(True)
-    ws_dir = wb.safe_workspace_dir(f"proje-{project_id}")
-    meta = wb.load_workspace_meta(ws_dir)
-    built = meta.get("built") or {"language": (meta.get("service") or {}).get("language", "")}
-    project = {**(db.get_project(project_id) or {})}
-    run = _Run(job, ws_dir, {}, project, _spec(project), built.get("language", ""), pages_done=True)
-    main = ws_dir / "backend" / "main.py"
-    url = await run.started()
-    faults = await asyncio.to_thread(project_integrate.called, url, run.spec, True)
-    stuck: set[str] = set()
-    tried = 0
-    while faults and tried < rounds:
-        routes = _route_functions(main.read_text(encoding="utf-8"))
-        grouped: dict[str, list[str]] = {}
-        for fault in faults:
-            name = _fault_function(fault, routes)
-            if name and name not in stuck:
-                grouped.setdefault(name, []).append(fault)
-        if not grouped:
-            break
-        name, lines = next(iter(grouped.items()))
-        tried += 1
-        job["started"] = job["ends_at"] = build_clock.start()
-        job["stage"] = f"Sözleşmeye uyduruluyor ({tried}/{rounds}): {name} ({len(faults)} fark kaldı)"
-        before = main.read_text(encoding="utf-8")
-        wish = (f"Değiştirilecek fonksiyon: {name} (gerekirse ona bağlı model sınıfları da). Başka fonksiyona dokunma. "
-                "Belgedeki sözleşmeden şu farklar var:\n" + "\n".join(lines[:6]))
-        if not await run.fixed([wish]):
-            stuck.add(name)
-            continue
-        try:
-            url = await run.started()
-            now = await asyncio.to_thread(project_integrate.called, url, run.spec, True)
-        except OSError:
-            now = [*faults, *faults]
-        if len(now) < len(faults):
-            faults = now
-            job["notes"] = [*job.get("notes", []), f"{name}: sözleşmeye yaklaştı ({len(lines)} farktan sonra {len(now)} kaldı)."]
-        else:
-            main.write_text(before, encoding="utf-8", newline="\n")
-            stuck.add(name)
-            url = await run.started()
-            job["notes"] = [*job.get("notes", []), f"{name}: değişiklik farkı azaltmadı, geri alındı."]
-    url = await run.clean()
-    job.update(url=url, running=True, notes=[*job.get("notes", []), "Sözleşme farkı kalmadı." if not faults else f"Belge sözleşmesinden {len(faults)} fark kaldı: " + "; ".join(faults[:6])])
-    _remember(ws_dir, run.language, job["notes"])
 
 
 @router.post("/api/projects/{project_id}/conform")
@@ -639,7 +463,7 @@ async def conform(project_id: int) -> dict[str, Any]:
     if not _built_before(project_id):
         raise HTTPException(status_code=409, detail="Önce uygulama oluşturulmalı.")
     JOBS[project_id] = {"stage": "Sözleşme denetimi başladı", "done": False, "notes": []}
-    asyncio.get_running_loop().create_task(_guarded(project_id, _conform))
+    asyncio.get_running_loop().create_task(_guarded(project_id, __import__("project_revise")._conform))
     return JOBS[project_id]
 
 
@@ -707,22 +531,8 @@ async def open_in_web(project_id: int, rebuild: bool = False) -> dict[str, Any]:
     return JOBS[project_id]
 
 
-def _set_aside_old_data(project_id: int) -> None:
-    """A new build writes new code: a database left by the earlier build keeps its old tables (CREATE TABLE IF NOT EXISTS
-    does not change them) and the new code fails on them. The old files are moved to .data/onceki/<time>/, not deleted."""
-    import workspace_builder as wb
-
-    _set_aside(wb.safe_workspace_dir(f"proje-{project_id}"))
 
 
-def _set_aside(ws_dir: Path) -> None:
-    data = ws_dir / ".data"
-    old = [p for p in data.glob("*") if p.is_file() and p.suffix in (".db", ".sqlite", ".sqlite3")] if data.is_dir() else []
-    if old:
-        keep = data / "onceki" / datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
-        keep.mkdir(parents=True, exist_ok=True)
-        for path in old:
-            path.rename(keep / path.name)
 
 
 _PARTS = {"pages", "backend", "both"}
@@ -742,7 +552,7 @@ async def revise(project_id: int, body: dict[str, str]) -> dict[str, Any]:
     if not _built_before(project_id):
         raise HTTPException(status_code=409, detail="Önce uygulama oluşturulmalı.")
     JOBS[project_id] = {"stage": "Düzeltme isteği alındı", "done": False, "notes": []}
-    asyncio.get_running_loop().create_task(_guarded(project_id, lambda pid: _revise(pid, wish, part)))
+    asyncio.get_running_loop().create_task(_guarded(project_id, lambda pid: __import__("project_revise")._revise(pid, wish, part)))
     return JOBS[project_id]
 
 

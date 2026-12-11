@@ -24,6 +24,7 @@ import ai_team
 import api_paths
 import build_clock
 import page_flow
+from integrate_extras import _FETCH_CALL, design_gaps, spliced, wrong_methods
 from page_checks import inline_text, missing_elements, undefined_calls, unset_data, wiped_children
 from prompt_loader import load_prompt
 
@@ -260,52 +261,6 @@ async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[s
     return bool(code)
 
 
-def spliced(old: str, new: str, wish: str) -> str:
-    """A change the user asked for names the functions to change ("create_task fonksiyonunu ..."); a small model rewrites the
-    whole file and breaks what it was not asked to touch. Only the named functions are taken from its answer, together with
-    what they need (imports, models and helpers the old file lacks); everything else stays as it was. Empty when the wish
-    names none, or the result does not compile (the whole answer is then used as before)."""
-    import ast
-
-    try:
-        old_tree, new_tree = ast.parse(old), ast.parse(new)
-    except SyntaxError:
-        return ""
-    old_defs = {n.name: n for n in old_tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
-    new_defs = {n.name: n for n in new_tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
-    named = [n for n in old_defs if n in new_defs and re.search(rf"\b{re.escape(n)}\b", wish)]
-    if not named:
-        return ""
-
-    def span(node: ast.AST, text: str) -> tuple[int, int]:
-        first = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
-        return first - 1, node.end_lineno
-
-    old_lines, new_lines = old.splitlines(keepends=True), new.splitlines(keepends=True)
-    edits = []
-    for name in named:
-        a, b = span(old_defs[name], old)
-        c, d = span(new_defs[name], new)
-        edits.append((a, b, "".join(new_lines[c:d])))
-    out = old_lines[:]
-    for a, b, text in sorted(edits, reverse=True):
-        out[a:b] = [text]
-    merged = "".join(out)
-    old_names = {n.name for n in old_tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)}
-    extra = [n for n in new_tree.body if isinstance(n, ast.ClassDef) and n.name not in old_names]
-    old_imports = {ast.unparse(n) for n in old_tree.body if isinstance(n, ast.Import | ast.ImportFrom)}
-    imports = [ast.unparse(n) for n in new_tree.body if isinstance(n, ast.Import | ast.ImportFrom) and ast.unparse(n) not in old_imports]
-    if imports or extra:
-        at = max((n.end_lineno for n in old_tree.body if isinstance(n, ast.Import | ast.ImportFrom)), default=0)
-        lines = merged.splitlines(keepends=True)
-        added = [i + "\n" for i in imports] + ["\n" + "".join(new_lines[span(n, new)[0]:span(n, new)[1]]) + "\n" for n in extra]
-        lines[at:at] = added
-        merged = "".join(lines)
-    try:
-        ast.parse(merged)
-    except SyntaxError:
-        return ""
-    return merged
 
 
 def needs(page: dict[str, Any], related: list[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -346,20 +301,8 @@ def unknown_calls(html: str, paths: list[str]) -> list[str]:
     return sorted(url for url in called if not any(k.match(url) for k in known))
 
 
-_FETCH_CALL = re.compile(r"""fetch\(\s*([`'"])(/(?!ui/)[^`'"]*)\1\s*(\)|,\s*\{(?:[^{}]|\{[^{}]*\})*\})""")
 
 
-def wrong_methods(html: str, endpoints: list[dict[str, Any]]) -> list[str]:
-    """fetch() calls whose method is not one the specification gives that address ('GET /api/notlar/1/ozet, şartname: POST')."""
-    out = []
-    for _quote, url, options in _FETCH_CALL.findall(html):
-        address = re.sub(r"\$\{[^}]*\}", "1", url.split("?")[0])
-        used = (re.findall(r"""method\s*:\s*['"`](\w+)""", options) or ["GET"])[0].upper()
-        allowed = {str(e.get("method", "GET")).upper() for e in endpoints
-                   if re.fullmatch(re.sub(r"\\\{[^}]*\\\}", "[^/]+", re.escape(str(e.get("path", "")))) + "/?", address)}
-        if allowed and used not in allowed:
-            out.append(f"fetch('{url}') {used} ile çağrılıyor ama şartnamede bu adres {'/'.join(sorted(allowed))}; fetch'e method: '{sorted(allowed)[0]}' ver")
-    return out
 
 
 def page_gaps(html: str, wanted: list[tuple[str, str]], paths: list[str] | None = None) -> list[str]:
@@ -388,15 +331,6 @@ def page_gaps(html: str, wanted: list[tuple[str, str]], paths: list[str] | None 
             + (["onclick gibi satır içi işleyicilere kaydın metni gömülmüş ('${...}'); metinde tırnak ya da satır sonu olunca sayfanın betiği bozulur: işleyiciye yalnız kimliği ver, metni listeden/DOM'dan oku"] if inline_text(html) else []))
 
 
-def design_gaps(html: str, spec: dict[str, Any]) -> list[str]:
-    """A page that uses none of the document's colors ignored its design section."""
-    import doc_checks
-
-    colors = doc_checks.palette(spec.get("design", ""))
-    used = [c for c in colors if c.lower() in html.lower()]
-    if colors and len(used) < min(3, len(colors)):
-        return [f"belgedeki renk paleti kullanılmamış (en az şunlar CSS'te olmalı: {', '.join(colors[:6])})"]
-    return []
 
 
 def _platform_page(spec: dict[str, Any], page: dict[str, Any], pages: list[dict[str, Any]]) -> str:

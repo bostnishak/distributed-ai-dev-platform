@@ -28,10 +28,14 @@ function reviseForm(projectId, follow) {
     try { follow(await api(`/api/projects/${projectId}/revise`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.value, part: part.value }) })); }
     catch (err) { said.textContent = err.message || String(err); }
   };
+  const conform = async () => {
+    try { follow(await api(`/api/projects/${projectId}/conform`, { method: 'POST' })); }
+    catch (err) { said.textContent = err.message || String(err); }
+  };
   return h('form', { class: 'card', style: { marginTop: '12px' }, onsubmit: send },
     h('h3', null, 'Düzelt / revize et'),
     h('p', { class: 'small' }, 'Uygulamada değişmesini ya da düzeltilmesini istediğin şeyleri yaz; ilgili ekip üyesi (arayüz ya da arka uç modeli) uygular, uygulama yeniden denenip açılır.'),
-    text, h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px', alignItems: 'center' } }, part, h('button', { class: 'btn btn-primary', type: 'submit' }, 'Düzelt')), said);
+    text, h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px', alignItems: 'center' } }, part, h('button', { class: 'btn btn-primary', type: 'submit' }, 'Düzelt'), h('button', { class: 'btn', type: 'button', title: 'Belgedeki durum kodları, yanıt alanları ve hata mesajlarına fonksiyon fonksiyon uydurur (uzun sürer)', onclick: conform }, 'Belgeye uydur')), said);
 }
 
 function finished(body, job, start, follow) {

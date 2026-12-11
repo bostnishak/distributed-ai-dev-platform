@@ -10,6 +10,8 @@ import json
 import re
 from typing import Any
 
+import httpx
+
 _HEAD = re.compile(r"^#{2,6}\s.*?\b(GET|POST|PUT|PATCH|DELETE)\s+(/api/[^\s`]+)", re.MULTILINE)
 _OK = re.compile(r"\b(200|201)\s*:?\s*(\{.*)")
 _ERR = re.compile(r'^[\s\-*]*(\d{3})\s+\{"error":\s*"([^"]+)"\}', re.MULTILINE)
@@ -94,7 +96,7 @@ def _resource(path: str) -> str:
     return (re.findall(r"^/api/([^/{}]+)", path) or [""])[0]
 
 
-def faults(client: Any, contract: list[dict[str, Any]], spec: dict[str, Any], sample: Any) -> list[str]:
+def faults(client: Any, contract: list[dict[str, Any]], spec: dict[str, Any], sample: Any) -> list[str]:  # noqa: C901, PLR0912, PLR0915, RUF100
     """The differences between the running app and the document's contract, as lines the integration agent can act on."""
     out: list[str] = []
     ids: dict[str, Any] = {}
@@ -119,7 +121,7 @@ def faults(client: Any, contract: list[dict[str, Any]], spec: dict[str, Any], sa
     def send(ep: dict[str, Any], path: str, body: dict[str, Any] | None) -> Any:
         try:
             return client.request(ep["method"], path, json=body if ep["method"] in ("POST", "PUT", "PATCH") else None)
-        except Exception as exc:
+        except (httpx.HTTPError, OSError) as exc:  # no answer (connection, timeout): that is the finding
             return type("Failed", (), {"status_code": 0, "text": str(exc)[:200], "json": staticmethod(lambda: {})})()
 
     def check(ep: dict[str, Any], answer: Any, note: str = "") -> None:

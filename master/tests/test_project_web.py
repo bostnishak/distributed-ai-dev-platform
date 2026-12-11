@@ -6,6 +6,7 @@ import json
 import pytest
 
 import db
+import project_revise
 import project_web
 
 pytestmark = pytest.mark.integration
@@ -155,7 +156,6 @@ def test_a_requested_change_that_breaks_working_endpoints_is_undone(tmp_path, mo
     import asyncio
 
     import project_integrate
-    import project_web
 
     (tmp_path / "backend").mkdir()
     main = tmp_path / "backend" / "main.py"
@@ -177,7 +177,7 @@ def test_a_requested_change_that_breaks_working_endpoints_is_undone(tmp_path, mo
             return "http://app"
 
     job = {"notes": []}
-    asyncio.run(project_web._changed_backend(Run(), tmp_path, "istek", job))
+    asyncio.run(project_revise._changed_backend(Run(), tmp_path, "istek", job))
     assert main.read_text(encoding="utf-8") == "ESKI"
     assert "geri alındı" in job["notes"][-1]
 

@@ -441,13 +441,13 @@ def columns_reconciled(source: Path) -> bool:
     if not want:
         return False
     target = _split_first(connect)[0]
-    block = (f"\n\ndef _platform_columns():  # platform: the tables and columns the queries save into\n    try:\n"
-             f"        with sqlite3.connect({target}) as _conn:\n            for _table, _cols in {want!r}.items():\n"
-             "                _conn.execute(f'CREATE TABLE IF NOT EXISTS \"{_table}\" (id INTEGER PRIMARY KEY AUTOINCREMENT)')\n"
-             "                _have = {row[1].lower() for row in _conn.execute(f'PRAGMA table_info(\"{_table}\")')}\n"
-             "                for _col in _cols:\n                    if _col not in _have:\n"
-             "                        _conn.execute(f'ALTER TABLE \"{_table}\" ADD COLUMN \"{_col}\"')\n"
-             f"    except Exception:\n        pass\n\n\n_platform_columns()\ntry:  # once more after the app's own startup setup\n    {app[1]}.router.on_startup.append(_platform_columns)\nexcept Exception:\n    pass\n")
+    block = "".join(["\n\ndef _platform_columns():  # platform: the tables and columns the queries save into\n    try:\n",
+             f"        with sqlite3.connect({target}) as _conn:\n            for _table, _cols in {want!r}.items():\n",
+             "                _conn.execute(f'CREATE TABLE IF NOT EXISTS \"{_table}\" (id INTEGER PRIMARY KEY AUTOINCREMENT)')\n",
+             "                _have = {row[1].lower() for row in _conn.execute(f'PRAGMA table_info(\"{_table}\")')}\n",
+             "                for _col in _cols:\n                    if _col not in _have:\n",
+             "                        _conn.execute(f'ALTER TABLE \"{_table}\" ADD COLUMN \"{_col}\"')\n",
+             f"    except Exception:\n        pass\n\n\n_platform_columns()\ntry:  # once more after the app's own startup setup\n    {app[1]}.router.on_startup.append(_platform_columns)\nexcept Exception:\n    pass\n"])
     source.write_text(text.rstrip("\n") + "\n" + block, encoding="utf-8", newline="\n")
     return True
 
