@@ -16,6 +16,7 @@ import ai_team
 import config
 import decompose
 import llm
+import question_check
 
 REVIEW_S = 100  # a reviewer that has not answered by then is left out
 _REVIEWS = {
@@ -65,12 +66,14 @@ async def analyze(document: str) -> tuple[decompose.AnalysisResult, list[dict[st
         team.append({**member, "part": "inceledi: " + (f"{len(text.splitlines())} not" if text else "sorun bulmadı")})
         if text:
             notes.append(f"{member['title']} ({member['model']}):\n{text}")
-    if not notes:
-        return first, team
-    try:
-        return await decompose.analyze_document(document, chat=_chat_with(analyst, "\n\n".join(notes))), team
-    except (decompose.AnalysisError, llm.LLMError):
-        return first, team  # the draft stands when the revision does not fit the schema
+    result = first
+    if notes:
+        try:
+            result = await decompose.analyze_document(document, chat=_chat_with(analyst, "\n\n".join(notes)))
+        except (decompose.AnalysisError, llm.LLMError):
+            pass  # the draft stands when the revision does not fit the schema
+    result.spec.open_questions = await question_check.unanswered(result.spec.open_questions, document, _chat_with(analyst))
+    return result, team
 
 
 def label(team: list[dict[str, Any]]) -> str:
