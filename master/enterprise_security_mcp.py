@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -183,6 +184,9 @@ class RBACManager:
         return permission in perms
 
 
+_APPEND = threading.Lock()  # one writer at a time: two that read the same last hash fork the chain
+
+
 class AuditTrail:
     """AS9100 & ISO 27001 immutable SHA-256 hash-chained audit log stored in audit_chain.jsonl."""
 
@@ -216,22 +220,23 @@ class AuditTrail:
         """Append a tamper-evident SHA-256 hash-chained event to audit_chain.jsonl (PII/secret scrubbed)."""
         from log_sanitizer import redact_sensitive_data
 
-        prev_hash = self._get_last_hash()
-        ts = datetime.now(UTC).isoformat()
-        raw_payload = payload if isinstance(payload, dict) else {"value": payload}
-        safe_payload = redact_sensitive_data(raw_payload)
-        entry_hash = self._compute_entry_hash(prev_hash, ts, actor, action, safe_payload)
-        entry = {
-            "timestamp": ts,
-            "actor": actor,
-            "action": action,
-            "payload": safe_payload,
-            "prev_hash": prev_hash,
-            "entry_hash": entry_hash,
-        }
-        with self.log_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
-        return entry
+        with _APPEND:
+            prev_hash = self._get_last_hash()
+            ts = datetime.now(UTC).isoformat()
+            raw_payload = payload if isinstance(payload, dict) else {"value": payload}
+            safe_payload = redact_sensitive_data(raw_payload)
+            entry_hash = self._compute_entry_hash(prev_hash, ts, actor, action, safe_payload)
+            entry = {
+                "timestamp": ts,
+                "actor": actor,
+                "action": action,
+                "payload": safe_payload,
+                "prev_hash": prev_hash,
+                "entry_hash": entry_hash,
+            }
+            with self.log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+            return entry
 
     def read_events(self) -> list[dict[str, Any]]:
         """Read all audit entries from the JSONL chain."""
