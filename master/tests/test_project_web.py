@@ -236,3 +236,52 @@ def test_definitions_a_merge_dropped_are_taken_back_from_the_agents_versions():
     assert not project_web._undefined(ast.parse(merged))
     assert "class ProjectCreate" in merged and "from pydantic import BaseModel" in merged and "LIMIT = 100" in merged
     assert project_web._restore_missing(merged, [("T3", first)]) == merged
+
+
+_BOOK_PAGES = [{"name": "Add Book"}, {"name": "Search Books"}]
+
+
+@pytest.mark.parametrize("wish,expected", [
+    ("Yalnızca add_book.html sayfasını değiştir: data.books kullan. Başka hiçbir sayfayı değiştirme.", ["add_book.html"]),
+    ("search_books.html (Search Books sayfası): fetch('/api/books?search=' + metin) olsun.", ["search_books.html"]),
+    ("Add a Book sayfasına liste ekle", ["add_book.html"]),
+    ("add_book.html'de butonu yeşil yap ama yazısını değiştirme", ["add_book.html"]),
+    ("add_book.html'e liste ekle, search_books.html'e dokunma", ["add_book.html"]),
+    ("Search Books sayfasına dokunma, arka planı mavi yap", ["add_book.html"]),
+    ("Arka planı mavi yap", ["add_book.html", "search_books.html"]),
+    ("about.html sayfasına e-posta ekle", []),
+])
+def test_a_requested_page_change_is_for_the_pages_it_names(wish, expected):
+    assert project_revise._named_pages(wish, _BOOK_PAGES) == expected
+
+
+def test_a_requested_change_leaves_the_other_pages_as_they_were(tmp_path, monkeypatch):
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "add_book.html").write_text("<p>ekle</p>", encoding="utf-8")
+    (ui / "search_books.html").write_text("<p>ara</p>", encoding="utf-8")
+    asked = {}
+
+    async def written(ws_dir, spec, drafts, said, failed):
+        asked.update(failed)
+        for file in failed:
+            (ui / file).write_text("<p>yeni</p>", encoding="utf-8")
+
+    class Run:
+        def __init__(self):
+            self.spec, self.seen = {"pages": _BOOK_PAGES}, None
+
+        async def started(self):
+            return "url"
+
+        async def pages_checked(self, url, drafts):  # the browser check replaces a page it finds faulty, asked for or not
+            (ui / "search_books.html").write_text("<p>platform sayfası</p>", encoding="utf-8")
+            return url
+
+    monkeypatch.setattr(project_revise.project_integrate, "write_pages", written)
+    job = {"notes": ["search_books.html: ajanın sayfası denemelerde başarısız oldu"]}
+    asyncio.run(project_revise._changed_pages(Run(), tmp_path, "add_book.html'e liste ekle", job))
+    assert list(asked) == ["add_book.html"]
+    assert (ui / "add_book.html").read_text(encoding="utf-8") == "<p>yeni</p>"
+    assert (ui / "search_books.html").read_text(encoding="utf-8") == "<p>ara</p>"
+    assert job["notes"] == []
