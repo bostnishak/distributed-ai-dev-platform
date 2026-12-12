@@ -32,6 +32,7 @@ import project_live
 import project_run
 import project_tests
 import service_run
+from project_merge import _restore_missing, _set_aside, _set_aside_old_data, _undefined  # noqa: F401
 from prompt_loader import load_prompt
 
 router = APIRouter(tags=["output"])
@@ -82,6 +83,10 @@ async def _merged_python(path: str, versions: list[tuple[str, str]]) -> tuple[st
     return code, bool(code.strip())
 
 
+
+
+
+
 def _side_by_side(path: str, versions: list[tuple[str, str]]) -> dict[str, str]:
     pure = PurePosixPath(path)
     return {path: versions[0][1], **{str(pure.with_name(f"{pure.stem}-{key}{pure.suffix}")): text for key, text in versions[1:]}}
@@ -104,6 +109,7 @@ async def assemble(project_id: int) -> tuple[dict[str, str], list[str]]:
             files[path] = versions[0][1]
         elif path.endswith(".py"):
             files[path], merged = await _merged_python(path, versions)
+            files[path] = _restore_missing(files[path], versions)
             notes.append(f"{path}: {len(versions)} ajanın sürümü model tarafından birleştirildi." if merged else f"{path}: birleştirme derlenmedi; son sürüm kullanıldı.")
             resolved[path] = "model birleştirdi" if merged else "birleştirme derlenmedi, son sürüm alındı"
         elif path.endswith(".sql"):
@@ -154,8 +160,13 @@ def _spec(project: dict[str, Any]) -> dict[str, Any]:
         spec = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     except (TypeError, ValueError):
         return {}
+    import contract_probe
     import doc_checks
 
+    if contract := contract_probe.parse(str(project.get("document") or "")):
+        spec = {**spec, "contract": contract}
+    if design := doc_checks.design_text(str(project.get("document") or "")):
+        spec = {**spec, "design": design}  # the pages are written to the document's palette, fonts and layout
     if doc_checks.document_endpoints(str(project.get("document") or "")):
         return spec  # the document names its endpoints: they are the contract, nothing is renamed or added
     try:
@@ -431,59 +442,41 @@ async def _reopen(project_id: int) -> None:
     job.update(url=url, running=True, notes=[f"Daha önce oluşturulan uygulama açıldı ({built.get('at', '')[:16].replace('T', ' ')}); baştan oluşturmak için \"Yeniden oluştur\".", *built.get("notes", [])])
 
 
-async def _revise(project_id: int, wish: str, part: str) -> None:
-    """The user's correction applied to the built app by the team member of that part, then checked like a build."""
-    import workspace_builder as wb
-
-    job = JOBS[project_id]
-    job["ends_at"] = build_clock.start()
-    project_integrate.REQUESTED.set(True)
-    ws_dir = wb.safe_workspace_dir(f"proje-{project_id}")
-    meta = wb.load_workspace_meta(ws_dir)
-    built = meta.get("built") or {"language": (meta.get("service") or {}).get("language", "")}
-    line = f"Kullanıcının düzeltme isteği: {wish}"
-    project = {**(db.get_project(project_id) or {})}
-    project["document"] = f"{project.get('document') or ''}\n\n{line}"
-    meta.update(document=project["document"][-40000:], revisions=[*meta.get("revisions", []), {"wish": wish, "part": part, "at": datetime.now(UTC).isoformat()}])
-    wb.save_workspace_meta(ws_dir, meta)
-    run = _Run(job, ws_dir, {}, project, _spec(project), built.get("language", ""), pages_done=True)
-    if part != "pages":
-        url = await _changed_backend(run, ws_dir, line, job)
-    else:
-        url = await run.started()
-    if part != "backend" and run.spec.get("pages"):
-        drafts = {f"ui/{p.name}": p.read_text(encoding="utf-8") for p in sorted((ws_dir / "ui").glob("*.html")) if p.name != "index.html"}
-        wanted = {project_integrate.page_file(p["name"]): wish for p in run.spec["pages"]}
-        await project_integrate.write_pages(ws_dir, run.spec, drafts, lambda said: job.update(stage=f"Arayüz geliştirici ({ai_team.model('frontend')}): {said}"), wanted)
-        url = await run.pages_checked(await run.started(), drafts)
-    job["stage"] = "Uç noktalar ve sayfalar deneniyor"
-    faults = await asyncio.to_thread(project_integrate.called, url, run.spec)
-    seen = await _seen(run, url, ws_dir)
-    url = await run.clean()
-    notes = [f"Model kodu değiştirdi (isteğin tamamının uygulandığı otomatik doğrulanmaz; uygulamada deneyin): {wish[:300]}", "Şartnamedeki uç noktaların hepsi yanıt veriyor." if not faults else "Hâlâ sorunlu uç noktalar: " + "; ".join(faults[:8]),
-             *job.get("notes", []), *seen]
-    job.update(url=url, running=True, notes=notes)
-    _remember(ws_dir, run.language, notes)
 
 
-async def _changed_backend(run: _Run, ws_dir: Path, line: str, job: dict[str, Any]) -> str:
-    """The requested change applied by the backend developer. A change that leaves more endpoints failing than before
-    (a small model rewrites the whole file and breaks what worked) is undone: the app keeps the code that worked better."""
-    main = ws_dir / "backend" / "main.py"
-    before = main.read_text(encoding="utf-8") if main.is_file() else ""
-    job["stage"] = "Uygulamanın şimdiki hali deneniyor"
-    faults_before = await asyncio.to_thread(project_integrate.called, await run.started(), run.spec) if before else []
-    job["stage"] = f"Arka uç geliştirici ({project_integrate._repair_model()}) isteği uyguluyor"  # the model the change really goes to
-    if not run.language and not await run.fixed([line]):
-        raise ValueError("Model arka ucu değiştiremedi.")
-    url = await run.backend()
-    faults_after = await asyncio.to_thread(project_integrate.called, url, run.spec)
-    if before and len(faults_after) > len(faults_before):
-        main.write_text(before, encoding="utf-8", newline="\n")
-        job["notes"] = [*job.get("notes", []), f"İstek uygulanınca çalışan uç noktalar bozuldu ({'; '.join(faults_after[:3])}); "
-                        "değişiklik geri alındı, önceki kod duruyor. İsteği daha küçük parçalara bölüp tekrar deneyebilirsin."]
-        url = await run.started()
-    return url
+
+
+
+
+
+
+
+
+@router.post("/api/projects/{project_id}/conform")
+async def conform(project_id: int) -> dict[str, Any]:
+    """Bring the built app to the document's API contract, function by function (a long job: poll /web)."""
+    if not db.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Proje bulunamadı.")
+    known = JOBS.get(project_id)
+    if known and not known.get("done"):
+        raise HTTPException(status_code=409, detail="Uygulama şu an hazırlanıyor; bitince tekrar dene.")
+    if not _built_before(project_id):
+        raise HTTPException(status_code=409, detail="Önce uygulama oluşturulmalı.")
+    JOBS[project_id] = {"stage": "Sözleşme denetimi başladı", "done": False, "notes": []}
+    asyncio.get_running_loop().create_task(_guarded(project_id, _conform_job))
+    return JOBS[project_id]
+
+
+async def _conform_job(project_id: int) -> None:
+    import project_revise  # here, not at the top: it imports this module
+
+    await project_revise._conform(project_id)
+
+
+async def _revise_job(project_id: int, wish: str, part: str) -> None:
+    import project_revise
+
+    await project_revise._revise(project_id, wish, part)
 
 
 def _built_before(project_id: int) -> bool:
@@ -550,24 +543,6 @@ async def open_in_web(project_id: int, rebuild: bool = False) -> dict[str, Any]:
     return JOBS[project_id]
 
 
-def _set_aside_old_data(project_id: int) -> None:
-    """A new build writes new code: a database left by the earlier build keeps its old tables (CREATE TABLE IF NOT EXISTS
-    does not change them) and the new code fails on them. The old files are moved to .data/onceki/<time>/, not deleted."""
-    import workspace_builder as wb
-
-    _set_aside(wb.safe_workspace_dir(f"proje-{project_id}"))
-
-
-def _set_aside(ws_dir: Path) -> None:
-    data = ws_dir / ".data"
-    old = [p for p in data.glob("*") if p.is_file() and p.suffix in (".db", ".sqlite", ".sqlite3")] if data.is_dir() else []
-    if old:
-        keep = data / "onceki" / datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
-        keep.mkdir(parents=True, exist_ok=True)
-        for path in old:
-            path.rename(keep / path.name)
-
-
 _PARTS = {"pages", "backend", "both"}
 
 
@@ -585,7 +560,7 @@ async def revise(project_id: int, body: dict[str, str]) -> dict[str, Any]:
     if not _built_before(project_id):
         raise HTTPException(status_code=409, detail="Önce uygulama oluşturulmalı.")
     JOBS[project_id] = {"stage": "Düzeltme isteği alındı", "done": False, "notes": []}
-    asyncio.get_running_loop().create_task(_guarded(project_id, lambda pid: _revise(pid, wish, part)))
+    asyncio.get_running_loop().create_task(_guarded(project_id, lambda pid: _revise_job(pid, wish, part)))
     return JOBS[project_id]
 
 

@@ -189,6 +189,269 @@ def no_sample_rows(source: Path) -> bool:
     return True
 
 
+_FROM_IMPORT = re.compile(r"^from\s+([\w.]+)\s+import\s+\(?([^()\n]+)\)?[ \t]*$", re.M)
+
+
+def unshadowed(source: Path) -> bool:
+    """A later `from urllib.request import Request` hides FastAPI's Request, and FastAPI then cannot build the route
+    (FastAPIError: Invalid args for response field). A name taken from fastapi or starlette is dropped from another
+    module's import line; the rest of that line stays. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    web = set()
+    for m in _FROM_IMPORT.finditer(text):
+        if m[1].split(".")[0] in ("fastapi", "starlette"):
+            web |= {part.split(" as ")[0].strip() for part in m[2].split(",") if " as " not in part}
+
+    def keep(m: re.Match) -> str:
+        if m[1].split(".")[0] in ("fastapi", "starlette"):
+            return m[0]
+        parts = [part.strip() for part in m[2].split(",") if part.strip()]
+        left = [part for part in parts if part not in web]
+        if left == parts:
+            return m[0]
+        return f"from {m[1]} import {', '.join(left)}" if left else ""
+
+    fixed = _FROM_IMPORT.sub(keep, text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+_CURSOR_WITH = re.compile(r"\bwith\s+([\w.]+\.cursor\(\))\s+as\b")
+
+
+def closing_cursors(source: Path) -> bool:
+    """`with conn.cursor() as cur:` is psycopg's way; a sqlite3 cursor is no context manager and the app stops at
+    start (TypeError: 'sqlite3.Cursor' object does not support the context manager protocol). The cursor is wrapped
+    in contextlib.closing, which works for both. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    fixed = _CURSOR_WITH.sub(r'with __import__("contextlib").closing(\1) as', text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+def _connect_args(text: str) -> str | None:
+    """The argument text of the first sqlite3.connect(...) call, however deeply its parentheses nest (the platform's own
+    DATA_DIR rewrite nests three deep, more than _CONNECT sees)."""
+    at = text.find("sqlite3.connect(")
+    if at < 0:
+        return None
+    start = at + len("sqlite3.connect(")
+    depth = 1
+    for i in range(start, len(text)):
+        depth += text[i] == "("
+        depth -= text[i] == ")"
+        if depth == 0:
+            return text[start:i]
+    return None
+
+
+def sqlite_words(source: Path) -> bool:
+    """Code that connects to SQLite but writes PostgreSQL SQL (`ILIKE`, `NOW()`) answers 500 on every such query. SQLite's
+    LIKE already ignores case for ASCII and CURRENT_TIMESTAMP is its NOW(). Only SQL text is changed. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    if _connect_args(text) is None:
+        return False
+
+    def mend(m: re.Match) -> str:
+        sql = re.sub(r"\bILIKE\b", "LIKE", m["sql"], flags=re.IGNORECASE)
+        sql = re.sub(r"\bNOW\(\s*\)", "CURRENT_TIMESTAMP", sql, flags=re.IGNORECASE)
+        return m["q"] + sql + m["q"]
+
+    fixed = _SQL_TEXT.sub(mend, text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+def schema_applied(ws_dir: Path, source: Path) -> bool:
+    """The database agent writes the tables to database/*.sql; when the backend creates none itself every query fails
+    with 'no such table'. That schema is run (CREATE ... IF NOT EXISTS) on the backend's own SQLite file when the app
+    starts; a failure there leaves the app as it was. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    schemas = sorted((ws_dir / "database").glob("*.sql")) if (ws_dir / "database").is_dir() else []
+    connect = _connect_args(text)
+    if not schemas or connect is None or re.search(r"CREATE\s+TABLE", text, re.IGNORECASE) or "_platform_schema" in text:
+        return False
+    sql = "\n".join(s.read_text(encoding="utf-8", errors="replace") for s in schemas)
+    sql = re.sub(r"CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)", "CREATE TABLE IF NOT EXISTS ", sql, flags=re.IGNORECASE)
+    sql = re.sub(r"CREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS)", r"CREATE \1INDEX IF NOT EXISTS ", sql, flags=re.IGNORECASE)
+    target = _split_first(connect)[0]
+    block = (f"\n\ndef _platform_schema():  # platform: the tables from database/*.sql\n    try:\n"
+             f"        with sqlite3.connect({target}) as _conn:\n            _conn.executescript({sql!r})\n"
+             f"    except Exception:\n        pass\n\n\n_platform_schema()\n\n\n")
+    first = re.search(r"^@\w+\.(?:get|post|put|patch|delete|on_event|middleware)\b", text, re.MULTILINE)
+    at = first.start() if first else len(text)
+    source.write_text(text[:at] + block.lstrip("\n") + text[at:], encoding="utf-8", newline="\n")
+    return True
+
+
+_SETUP_NAME = re.compile(r"^(?:init|setup|create|initialize|initialise)_?(?:the_)?(?:db|database|tables|schema)$")
+
+
+def known_calls(source: Path) -> bool:
+    """A module-level `init_db()` whose function the model named otherwise (setup_database) stops the app at start with
+    NameError. The call goes to the one setup function that exists, or is dropped when there is none. Whether the file
+    changed."""
+    import ast
+    import builtins
+
+    text = source.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    defined = set(dir(builtins))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            defined |= {(a.asname or a.name).split(".")[0] for a in node.names}
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            defined.add(node.id)
+    setups = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and _SETUP_NAME.match(n.name)
+              and not n.args.args]
+    lines = text.splitlines(keepends=True)
+    changed = False
+    for node in tree.body:
+        if (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+                and node.value.func.id not in defined and not node.value.args and node.lineno == node.end_lineno):
+            line = lines[node.lineno - 1]
+            name = node.value.func.id
+            lines[node.lineno - 1] = (line.replace(f"{name}(", f"{setups[0]}(", 1) if len(setups) == 1 and _SETUP_NAME.match(name)
+                                      else f"# platform: {name}() is defined nowhere\n")
+            changed = True
+    if changed:
+        source.write_text("".join(lines), encoding="utf-8", newline="\n")
+    return changed
+
+
+_CONN_NAME = re.compile(r"^(?:get_|open_|create_)?(?:db|database|sqlite)?_?(?:conn|connection|db|database)$")
+
+
+def db_helpers(source: Path) -> bool:
+    """Two ways small models wire the connection wrong: `conn = get_db_connection()` on a @contextmanager function hands
+    back the manager, not the connection ('has no attribute cursor'); and `Depends(get_db)` names a dependency that
+    was never written (NameError). The first becomes `get_db_connection().__enter__()`; for the second a get_db that
+    yields the file's own connection is added. Whether the file changed."""
+    import ast
+
+    text = source.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    managers = {name for name, n in funcs.items() if any(getattr(d, "id", getattr(d, "attr", "")) == "contextmanager" for d in n.decorator_list)}
+    lines = text.splitlines(keepends=True)
+    changed = False
+    in_with = {id(item.context_expr) for n in ast.walk(tree) if isinstance(n, (ast.With, ast.AsyncWith)) for item in n.items}
+    for n in ast.walk(tree):
+        if (isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+                and n.value.func.id in managers and id(n.value) not in in_with and n.lineno == n.end_lineno):
+            row = lines[n.lineno - 1]
+            call = f"{n.value.func.id}("
+            at = row.find(call)
+            end = row.find(")", at) + 1
+            if at >= 0 and end > 0 and ".__enter__()" not in row:
+                lines[n.lineno - 1] = row[:end] + ".__enter__()" + row[end:]
+                changed = True
+    depended = {m[1] for m in re.finditer(r"Depends\(\s*(\w+)\s*\)", text)}
+    for name in depended & set(funcs) - managers:  # def get_db(): return get_db_connection()  ->  the manager, not a connection
+        node = funcs[name]
+        last = node.body[-1]
+        if (isinstance(last, ast.Return) and isinstance(last.value, ast.Call) and isinstance(last.value.func, ast.Name)
+                and last.value.func.id in managers and last.lineno == last.end_lineno):
+            row = lines[last.lineno - 1]
+            pad = row[: len(row) - len(row.lstrip())]
+            call = ast.get_source_segment(text, last.value)
+            lines[last.lineno - 1] = f"{pad}with {call} as _conn:\n{pad}    yield _conn\n"
+            changed = True
+    text = "".join(lines)
+    stored = {t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+    imported = {(a.asname or a.name) for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    wanted = sorted({m[1] for m in re.finditer(r"Depends\(\s*(\w+)\s*\)", text)} - set(funcs) - stored - imported)
+    makers = [name for name in funcs if _CONN_NAME.match(name) and name not in wanted]
+    if wanted and makers:
+        maker = makers[0]
+        body = (f"    with {maker}() as conn:\n        yield conn\n" if maker in managers
+                else f"    conn = {maker}()\n    try:\n        yield conn\n    finally:\n        conn.close()\n")
+        block = "".join(f"def {name}():  # platform: the dependency the routes name\n{body}\n\n" for name in wanted)
+        first = re.search(r"^@\w+\.(?:get|post|put|patch|delete|on_event|middleware)\b", text, re.MULTILINE)
+        at = first.start() if first else len(text)
+        text = text[:at] + block + text[at:]
+        changed = True
+    if changed:
+        source.write_text(text, encoding="utf-8", newline="\n")
+    return changed
+
+
+_PATH_ROUTE = re.compile(r"(@\w+\.(?:get|post|put|patch|delete)\(\s*[\"'])([^\"']*)([\"'][^\n]*\)\n(?:@[^\n]*\n)*(?:async\s+)?def\s+\w+\()([^)]*)\)")
+
+
+def path_names(source: Path) -> bool:
+    """`@app.get("/api/projects/{id}")` over `def get_project(project_id: int)`: FastAPI takes project_id from the query
+    and every such call answers 422. A path holding one placeholder the function does not name, while the function has
+    exactly one unmatched `*_id`/`id` parameter, gets that parameter's name. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+
+    def mend(m: re.Match) -> str:
+        holes = re.findall(r"\{(\w+)(?::\w+)?\}", m[2])
+        parts = [p.strip() for p in m[4].split(",") if p.strip()]
+        params = [p.split(":")[0].split("=")[0].strip() for p in parts]
+        free = [h for h in holes if h not in params]
+        spare = [p.split(":")[0].strip() for p in parts if "=" not in p and re.match(r"(?:\w+_)?id\s*(?::|$)", p)
+                 and p.split(":")[0].strip() not in holes]  # a parameter with a default is a query, not this hole
+        if len(free) != 1 or len(spare) != 1:
+            return m[0]
+        return m[1] + m[2].replace("{" + free[0], "{" + spare[0], 1) + m[3] + m[4] + ")"
+
+    fixed = _PATH_ROUTE.sub(mend, text)
+    if fixed != text:
+        source.write_text(fixed, encoding="utf-8", newline="\n")
+    return fixed != text
+
+
+_INSERT_COLS = re.compile(r"INSERT\s+(?:OR\s+\w+\s+)?INTO\s+[\"'`\[]?(\w+)[\"'`\]]?\s*\(([^()]*)\)", re.IGNORECASE)
+_UPDATE_COLS = re.compile(r"UPDATE\s+[\"'`\[]?(\w+)[\"'`\]]?\s+SET\s+(.+?)(?:\bWHERE\b|[\"']{1,3}\s*[,)])", re.IGNORECASE | re.DOTALL)
+
+
+def columns_reconciled(source: Path) -> bool:
+    """Agents write the tables and the queries separately: a query that saves into a table the code never created, or
+    into a column its CREATE TABLE left out, answers 500 ('no such table', 'no column named'). The tables and columns the
+    code's INSERT and UPDATE statements name are made to exist when the app starts (after its own setup, and once more on
+    startup); nothing is dropped or changed. Whether the file changed."""
+    text = source.read_text(encoding="utf-8")
+    connect = _connect_args(text)
+    app = re.search(r"^(\w+)\s*=\s*FastAPI\(", text, re.MULTILINE)
+    if connect is None or not app or "_platform_columns" in text:
+        return False
+    want: dict[str, list[str]] = {}
+    for table, cols in _INSERT_COLS.findall(text):
+        for col in cols.split(","):
+            col = col.strip().strip("\"'`[]")
+            if re.fullmatch(r"\w+", col):
+                want.setdefault(table.lower(), []).append(col.lower())
+    for table, sets in _UPDATE_COLS.findall(text):
+        for col in re.findall(r"(\w+)\s*=", sets):
+            want.setdefault(table.lower(), []).append(col.lower())
+    stamps = [c for c in ("created_at", "updated_at") if c in text]  # read back by the routes
+    want = {t: sorted(set(c) - {"id"} | set(stamps)) for t, c in want.items() if not t.startswith("sqlite_")}
+    if not want:
+        return False
+    target = _split_first(connect)[0]
+    block = "".join(["\n\ndef _platform_columns():  # platform: the tables and columns the queries save into\n    try:\n",
+             f"        with sqlite3.connect({target}) as _conn:\n            for _table, _cols in {want!r}.items():\n",
+             "                _conn.execute(f'CREATE TABLE IF NOT EXISTS \"{_table}\" (id INTEGER PRIMARY KEY AUTOINCREMENT)')\n",
+             "                _have = {row[1].lower() for row in _conn.execute(f'PRAGMA table_info(\"{_table}\")')}\n",
+             "                for _col in _cols:\n                    if _col not in _have:\n",
+             "                        _conn.execute(f'ALTER TABLE \"{_table}\" ADD COLUMN \"{_col}\"')\n",
+             f"    except Exception:\n        pass\n\n\n_platform_columns()\ntry:  # once more after the app's own startup setup\n    {app[1]}.router.on_startup.append(_platform_columns)\nexcept Exception:\n    pass\n"])
+    source.write_text(text.rstrip("\n") + "\n" + block, encoding="utf-8", newline="\n")
+    return True
+
+
 def _split_first(args: str) -> tuple[str, str, str]:
     """The first call argument, the comma after it ("" when it is the only one) and the rest."""
     depth = 0
@@ -261,6 +524,14 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         thread_safe(source)
         response_shapes(source)
         pydantic_v2(source)
+        unshadowed(source)
+        closing_cursors(source)
+        sqlite_words(source)
+        known_calls(source)
+        db_helpers(source)
+        path_names(source)
+        columns_reconciled(source)
+        schema_applied(ws_dir, source)
         no_sample_rows(source)
         unblocked(source)
         inverted(source)

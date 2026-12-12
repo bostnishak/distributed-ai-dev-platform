@@ -1,0 +1,130 @@
+{
+ "tables": {
+  "categories": [
+   "id",
+   "name",
+   "color",
+   "created_at"
+  ],
+  "expenses": [
+   "id",
+   "category_id",
+   "description",
+   "amount",
+   "spent_on",
+   "created_at"
+  ]
+ },
+ "table_aliases": {
+  "categories": [
+   "category",
+   "categories"
+  ],
+  "expenses": [
+   "expense",
+   "expenses"
+  ]
+ },
+ "pages": [
+  {
+   "file": "index.html",
+   "title_words": [
+    "Expenses"
+   ],
+   "must_have": [
+    "form",
+    "table",
+    "select"
+   ]
+  },
+  {
+   "file": "categories.html",
+   "title_words": [
+    "Categories"
+   ],
+   "must_have": [
+    "form",
+    "color"
+   ]
+  },
+  {
+   "file": "summary.html",
+   "title_words": [
+    "summary"
+   ],
+   "must_have": [
+    "month"
+   ]
+  },
+  {
+   "file": "edit.html",
+   "title_words": [
+    "Edit"
+   ],
+   "must_have": [
+    "form",
+    "input"
+   ]
+  }
+ ],
+ "palette": [
+  "#0D9488",
+  "#115E59",
+  "#F97316",
+  "#F0FDFA",
+  "#FFFFFF",
+  "#134E4A",
+  "#5F7C7A",
+  "#CCFBF1",
+  "#E11D48",
+  "#059669",
+  "#F8FFFE"
+ ],
+ "fonts": [
+  "Nunito Sans",
+  "JetBrains Mono"
+ ],
+ "nav_links": [
+  "index.html",
+  "categories.html",
+  "summary.html"
+ ],
+ "endpoints": [
+  [
+   "GET",
+   "/api/categories"
+  ],
+  [
+   "POST",
+   "/api/categories"
+  ],
+  [
+   "DELETE",
+   "/api/categories/{id}"
+  ],
+  [
+   "GET",
+   "/api/expenses"
+  ],
+  [
+   "POST",
+   "/api/expenses"
+  ],
+  [
+   "GET",
+   "/api/expenses/{id}"
+  ],
+  [
+   "PUT",
+   "/api/expenses/{id}"
+  ],
+  [
+   "DELETE",
+   "/api/expenses/{id}"
+  ],
+  [
+   "GET",
+   "/api/summary?month=YYYY-MM"
+  ]
+ ]
+}

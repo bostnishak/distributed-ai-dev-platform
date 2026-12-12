@@ -1,0 +1,133 @@
+{
+ "tables": {
+  "events": [
+   "id",
+   "title",
+   "venue",
+   "event_date",
+   "capacity",
+   "created_at"
+  ],
+  "bookings": [
+   "id",
+   "event_id",
+   "attendee_name",
+   "attendee_email",
+   "seats",
+   "created_at"
+  ]
+ },
+ "table_aliases": {
+  "events": [
+   "event",
+   "events"
+  ],
+  "bookings": [
+   "booking",
+   "bookings"
+  ]
+ },
+ "pages": [
+  {
+   "file": "index.html",
+   "title_words": [
+    "Events"
+   ],
+   "must_have": [
+    "input",
+    "Book"
+   ]
+  },
+  {
+   "file": "book.html",
+   "title_words": [
+    "Book"
+   ],
+   "must_have": [
+    "form",
+    "input",
+    "button"
+   ]
+  },
+  {
+   "file": "admin.html",
+   "title_words": [
+    "Organizer"
+   ],
+   "must_have": [
+    "form",
+    "table",
+    "button"
+   ]
+  },
+  {
+   "file": "stats.html",
+   "title_words": [
+    "Statistics"
+   ],
+   "must_have": [
+    "total"
+   ]
+  }
+ ],
+ "palette": [
+  "#7C3AED",
+  "#5B21B6",
+  "#F472B6",
+  "#0F0B1E",
+  "#1C1633",
+  "#F5F3FF",
+  "#A78BFA",
+  "#2E2650",
+  "#22C55E",
+  "#F87171",
+  "#EF4444"
+ ],
+ "fonts": [
+  "Poppins",
+  "Inter"
+ ],
+ "nav_links": [
+  "index.html",
+  "admin.html",
+  "stats.html"
+ ],
+ "endpoints": [
+  [
+   "GET",
+   "/api/events"
+  ],
+  [
+   "POST",
+   "/api/events"
+  ],
+  [
+   "GET",
+   "/api/events/{id}"
+  ],
+  [
+   "PUT",
+   "/api/events/{id}"
+  ],
+  [
+   "DELETE",
+   "/api/events/{id}"
+  ],
+  [
+   "POST",
+   "/api/events/{id}/bookings"
+  ],
+  [
+   "GET",
+   "/api/events/{id}/bookings"
+  ],
+  [
+   "DELETE",
+   "/api/bookings/{id}"
+  ],
+  [
+   "GET",
+   "/api/stats"
+  ]
+ ]
+}

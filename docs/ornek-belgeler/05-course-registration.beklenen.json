@@ -1,0 +1,138 @@
+{
+ "tables": {
+  "students": [
+   "id",
+   "full_name",
+   "email",
+   "created_at"
+  ],
+  "courses": [
+   "id",
+   "code",
+   "title",
+   "capacity",
+   "created_at"
+  ],
+  "enrollments": [
+   "id",
+   "student_id",
+   "course_id",
+   "created_at"
+  ]
+ },
+ "table_aliases": {
+  "students": [
+   "student",
+   "students"
+  ],
+  "courses": [
+   "course",
+   "courses"
+  ],
+  "enrollments": [
+   "enrollment",
+   "enrollments"
+  ]
+ },
+ "pages": [
+  {
+   "file": "index.html",
+   "title_words": [
+    "Students"
+   ],
+   "must_have": [
+    "form",
+    "table",
+    "input"
+   ]
+  },
+  {
+   "file": "student.html",
+   "title_words": [
+    "Student"
+   ],
+   "must_have": [
+    "select",
+    "Enroll"
+   ]
+  },
+  {
+   "file": "courses.html",
+   "title_words": [
+    "Courses"
+   ],
+   "must_have": [
+    "form",
+    "table"
+   ]
+  },
+  {
+   "file": "stats.html",
+   "title_words": [
+    "Dashboard"
+   ],
+   "must_have": [
+    "Registration Office"
+   ]
+  }
+ ],
+ "palette": [
+  "#1E3A8A",
+  "#3B82F6",
+  "#CA8A04",
+  "#F9FAFB",
+  "#FFFFFF",
+  "#111827",
+  "#6B7280",
+  "#D1D5DB",
+  "#15803D",
+  "#B91C1C"
+ ],
+ "fonts": [
+  "Libre Baskerville",
+  "Lato"
+ ],
+ "nav_links": [
+  "index.html",
+  "courses.html",
+  "stats.html"
+ ],
+ "endpoints": [
+  [
+   "GET",
+   "/api/students"
+  ],
+  [
+   "POST",
+   "/api/students"
+  ],
+  [
+   "GET",
+   "/api/students/{id}"
+  ],
+  [
+   "GET",
+   "/api/courses"
+  ],
+  [
+   "POST",
+   "/api/courses"
+  ],
+  [
+   "PUT",
+   "/api/courses/{id}"
+  ],
+  [
+   "POST",
+   "/api/enrollments"
+  ],
+  [
+   "DELETE",
+   "/api/enrollments/{id}"
+  ],
+  [
+   "GET",
+   "/api/stats"
+  ]
+ ]
+}

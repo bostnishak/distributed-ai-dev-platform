@@ -24,6 +24,7 @@ import ai_team
 import api_paths
 import build_clock
 import page_flow
+from integrate_extras import _FETCH_CALL, design_gaps, spliced, wrong_methods
 from page_checks import inline_text, missing_elements, undefined_calls, unset_data, wiped_children
 from prompt_loader import load_prompt
 
@@ -41,6 +42,9 @@ _PURPOSES = (
 
 
 def page_file(name: str) -> str:
+    """The page's file: the one the document names ("Projects (index.html)" -> index.html), else made from its name."""
+    if named := re.search(r"([A-Za-z0-9_-]+)\.html?\b", name):
+        return named[1].lower() + ".html"
     return re.sub(r"[^a-z0-9_]+", "_", name.lower().translate(str.maketrans("çğıöşüâî", "cgiosuai"))).strip("_") + ".html"
 
 
@@ -75,8 +79,8 @@ def server_set(field: str) -> bool:
 def sample_body(spec: dict[str, Any], entity: str, resource: str = "", made: dict[str, Any] | None = None) -> dict[str, Any]:
     """A valid record of the entity; endpoints often name no entity, so the path's resource (urunler for Ürün) or the only entity is used."""
     entities = spec.get("entities", [])
-    found = (next((e for e in entities if e.get("name") == entity), None)
-             or next((e for e in entities if resource and api_paths.plural(str(e.get("name", ""))) == resource), None)
+    found = (next((e for e in entities if resource and resource in {api_paths.plural(str(e.get("name", ""))), str(e.get("name", "")).lower() + "s", str(e.get("name", "")).lower() + "es"}), None)  # the path says which record: the analysis tagged every /api/tasks route "Project" in a live run
+             or next((e for e in entities if e.get("name") == entity), None)
              or (entities[0] if len(entities) == 1 else {}))
     body = {f["name"]: _SAMPLES[field_kind(str(f.get("type", "string")))] for f in found.get("fields", []) if not server_set(str(f.get("name", "")))}
     for name in body:  # a reference to another record (ogretmen_id) points at one that exists
@@ -158,7 +162,7 @@ def _call(client: httpx.Client, spec: dict[str, Any], endpoint: dict[str, Any], 
     return ""
 
 
-def called(url: str, spec: dict[str, Any]) -> list[str]:
+def called(url: str, spec: dict[str, Any], contract: bool = False) -> list[str]:
     """Each endpoint called like a page would, creating first so that /{id} calls use a record that exists."""
     entities = spec.get("entities", [])
     by_resource = {api_paths.plural(str(x.get("name", ""))): x for x in entities}
@@ -182,7 +186,12 @@ def called(url: str, spec: dict[str, Any]) -> list[str]:
                        if str(e.get("method", "GET")).upper() in order else 9, refs(e) if str(e.get("method", "GET")).upper() == "POST" else 0))
     made: dict[str, Any] = {}
     with httpx.Client(base_url=url, timeout=15) as client:
-        return [fault for endpoint in endpoints if (fault := _call(client, spec, endpoint, made))]
+        found = [fault for endpoint in endpoints if (fault := _call(client, spec, endpoint, made))]
+        if contract and spec.get("contract"):  # the document's own status codes, keys and messages (Düzelt / conform rounds)
+            import contract_probe
+
+            found += contract_probe.faults(client, spec["contract"], spec, sample_body)
+        return found
 
 
 def _code(answer: str, kind: str) -> str:
@@ -245,9 +254,13 @@ async def complete_backend(ws_dir: Path, spec: dict[str, Any], gaps: list[dict[s
     except TimeoutError:
         return False  # the backend as it is stays
     code = _code(answer, "python")
+    if code and REQUESTED.get():
+        code = spliced(main.read_text(encoding="utf-8"), code, " ".join(faults)) or code
     if code:
         main.write_text(code, encoding="utf-8", newline="\n")
     return bool(code)
+
+
 
 
 def needs(page: dict[str, Any], related: list[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -288,20 +301,8 @@ def unknown_calls(html: str, paths: list[str]) -> list[str]:
     return sorted(url for url in called if not any(k.match(url) for k in known))
 
 
-_FETCH_CALL = re.compile(r"""fetch\(\s*([`'"])(/(?!ui/)[^`'"]*)\1\s*(\)|,\s*\{(?:[^{}]|\{[^{}]*\})*\})""")
 
 
-def wrong_methods(html: str, endpoints: list[dict[str, Any]]) -> list[str]:
-    """fetch() calls whose method is not one the specification gives that address ('GET /api/notlar/1/ozet, şartname: POST')."""
-    out = []
-    for _quote, url, options in _FETCH_CALL.findall(html):
-        address = re.sub(r"\$\{[^}]*\}", "1", url.split("?")[0])
-        used = (re.findall(r"""method\s*:\s*['"`](\w+)""", options) or ["GET"])[0].upper()
-        allowed = {str(e.get("method", "GET")).upper() for e in endpoints
-                   if re.fullmatch(re.sub(r"\\\{[^}]*\\\}", "[^/]+", re.escape(str(e.get("path", "")))) + "/?", address)}
-        if allowed and used not in allowed:
-            out.append(f"fetch('{url}') {used} ile çağrılıyor ama şartnamede bu adres {'/'.join(sorted(allowed))}; fetch'e method: '{sorted(allowed)[0]}' ver")
-    return out
 
 
 def page_gaps(html: str, wanted: list[tuple[str, str]], paths: list[str] | None = None) -> list[str]:
@@ -330,6 +331,8 @@ def page_gaps(html: str, wanted: list[tuple[str, str]], paths: list[str] | None 
             + (["onclick gibi satır içi işleyicilere kaydın metni gömülmüş ('${...}'); metinde tırnak ya da satır sonu olunca sayfanın betiği bozulur: işleyiciye yalnız kimliği ver, metni listeden/DOM'dan oku"] if inline_text(html) else []))
 
 
+
+
 def _platform_page(spec: dict[str, Any], page: dict[str, Any], pages: list[dict[str, Any]]) -> str:
     """The page the platform builds from the specification (form, list, edit, delete); no model is asked."""
     import crud_page
@@ -343,7 +346,7 @@ async def _page_html(ask: str, wanted: list, spec: dict[str, Any], page: dict[st
     html, ok = "", False
     for _try in range(2 if strong else 1):  # a page still wrong after its first try is written by the platform, which is quicker than asking again
         html = apostrophes(_code(await _ask(load_prompt("integrate_page.txt"), ask, strong=strong), "html"))
-        gaps = page_gaps(html, wanted, sorted({str(e.get("path")) for e in spec.get("api_endpoints", [])})) + wrong_methods(html, spec.get("api_endpoints", [])) + form_gaps(html, wanted, spec, page) if html else []
+        gaps = page_gaps(html, wanted, sorted({str(e.get("path")) for e in spec.get("api_endpoints", [])})) + wrong_methods(html, spec.get("api_endpoints", [])) + form_gaps(html, wanted, spec, page) + design_gaps(html, spec) if html else []
         ok = bool(html) and not gaps
         if ok or (html and not build_clock.allows(240)):  # right, or out of time: the page as it is
             break
@@ -373,6 +376,9 @@ async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str]
                f"Menü (her sayfada aynı): {nav}\n\nAjanın taslağı (görünüm için örnek):\n```html\n{draft[:6000]}```")
         if failed:
             ask += f"\n\nYukarıdaki taslak sayfanın şu anki hali. Değiştirilmesi gerekenler: {failed[page_file(page['name'])]}. Bunları yap, çalışan kısımları koru ve sayfanın tamamını yaz."
+        if spec.get("design"):
+            ask += ("\n\nBelgedeki tasarım (renk kodlarını, yazı tipini ve düzeni BİREBİR kullan; CSS'i sayfanın <style> "
+                    f"bölümüne yaz):\n{spec['design']}")
         wanted = needs(page, related)
         ask += "\n\nBu sayfada MUTLAKA olması gerekenler: " + ("; ".join(said for _, said in wanted) or "sayfanın amacına uygun içerik")
         html, ok = await _page_html(ask, wanted, spec, page, strong=failed is not None)

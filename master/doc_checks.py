@@ -170,3 +170,24 @@ def for_model(document: str, limit: int = 10000) -> str:
     start = line + 1 if line >= 0 else start  # begin at a line start when there is one before the first path
     middle = document[start: start + limit - len(head) - len(tail)]
     return f"{head}\n...\n{middle}\n...\n{tail}" if start + len(middle) < len(document) - len(tail) else f"{head}\n...\n{document[start:]}"
+
+
+_DESIGN_HEAD = re.compile(r"^(#{1,4})\s*(?:\d+(?:\.\d+)*\.?\s*)?(?:design|visual design|ui design|style|styling|look and feel|colou?rs?|tasar[ıi]m|g[öo]r[üu]n[üu]m|renk(?:ler)?)\b.*$", re.IGNORECASE | re.MULTILINE)
+
+
+def design_text(document: str, limit: int = 1500) -> str:
+    """The document's design section (palette, fonts, layout): what the pages must look like. Empty when there is none;
+    then the lines naming colors (#RRGGBB) are taken."""
+    m = _DESIGN_HEAD.search(document or "")
+    if m:
+        level = len(m[1])
+        rest = document[m.end():]
+        end = re.search(rf"^#{{1,{level}}}\s", rest, re.MULTILINE)
+        return (m[0] + rest[: end.start() if end else len(rest)]).strip()[:limit]
+    lines = [line.strip() for line in (document or "").splitlines() if re.search(r"#[0-9A-Fa-f]{6}\b", line)]
+    return "\n".join(lines)[:limit]
+
+
+def palette(text: str) -> list[str]:
+    """The #RRGGBB colors a design text names, in order."""
+    return list(dict.fromkeys(c.upper() for c in re.findall(r"#[0-9A-Fa-f]{6}\b", text or "")))

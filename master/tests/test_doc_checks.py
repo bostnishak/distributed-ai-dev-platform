@@ -176,3 +176,235 @@ def test_made_up_records_on_an_empty_database_are_switched_off_but_a_save_is_not
     compile(text, "main.py", "exec")
     assert "if False:" in text and "    if not existing:\n" in text  # the save route keeps its insert
     assert not project_live.no_sample_rows(source)
+
+
+def test_a_later_import_no_longer_hides_fastapis_request(tmp_path):
+    """Live run, 11 Dec: `from urllib.request import Request, urlopen` after FastAPI's Request stopped the app at start."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text("from fastapi import FastAPI, HTTPException, Request\nimport sqlite3\n"
+                      "from urllib.request import Request, urlopen, URLError\nfrom urllib.request import Request\n",
+                      encoding="utf-8")
+    assert project_live.unshadowed(source)
+    text = source.read_text(encoding="utf-8")
+    assert "from fastapi import FastAPI, HTTPException, Request\n" in text
+    assert "from urllib.request import urlopen, URLError\n" in text and text.count("Request") == 1
+    assert not project_live.unshadowed(source)
+
+
+def test_a_sqlite_cursor_used_as_a_context_manager_works(tmp_path):
+    """Live run, 11 Dec: `with conn.cursor() as cursor:` stopped the app at start on sqlite3."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text("import sqlite3\ndef run(sql):\n    conn = sqlite3.connect(':memory:')\n"
+                      "    with conn.cursor() as cursor:\n        cursor.execute(sql)\n        return cursor.fetchall()\n",
+                      encoding="utf-8")
+    assert project_live.closing_cursors(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["run"]("SELECT 1") == [(1,)]
+    assert not project_live.closing_cursors(source)
+
+
+def test_the_database_agents_schema_is_run_and_postgres_words_work_on_sqlite(tmp_path, monkeypatch):
+    """Live run, 11 Dec: the backend created no table (database/schema.sql was never run) and used NOW() and ILIKE."""
+    import project_live
+
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "database").mkdir()
+    (tmp_path / "database" / "schema.sql").write_text(
+        "CREATE TABLE Books (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    title TEXT NOT NULL,\n"
+        "    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP\n);", encoding="utf-8")
+    source = tmp_path / "backend" / "main.py"
+    source.write_text(
+        "import os, sqlite3\nfrom fastapi import FastAPI\napp = FastAPI()\n"
+        "def db():\n    return sqlite3.connect(os.environ.get('DATA_DIR', '.') + '/app.db')\n\n"
+        "@app.get('/x')\ndef x(q):\n    c = db()\n    c.execute(\"INSERT INTO books (title, created_at) VALUES (?, NOW())\", ('Dune',))\n"
+        "    return c.execute(\"SELECT title FROM books WHERE title ILIKE ?\", (q,)).fetchall()\n", encoding="utf-8")
+    assert project_live.sqlite_words(source)
+    assert project_live.schema_applied(tmp_path, source)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["x"]("%DUNE%") == [("Dune",)]
+    assert not project_live.schema_applied(tmp_path, source) and not project_live.sqlite_words(source)
+
+
+def test_an_undefined_setup_call_and_a_misnamed_path_hole_are_mended(tmp_path):
+    """Live run, 11 Dec (Task Manager): init_db() was defined as setup_database(), and /api/projects/{id} sat over
+    def get_project(project_id: int), so the app did not start and every single-record call would have answered 422."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "from fastapi import FastAPI\napp = FastAPI()\nCALLS = []\ndef setup_database():\n    CALLS.append(1)\n\ninit_db()\n\n"
+        "@app.get(\"/api/projects/{id}\")\ndef get_project(project_id: int):\n    return {\"id\": project_id}\n\n"
+        "@app.get(\"/api/tasks/{id}\")\ndef get_task(task_id: int, project_id: int = None):\n    return {\"id\": task_id}\n\n"
+        "@app.get(\"/api/stats/{id}\")\ndef stats(id: int):\n    return {}\n", encoding="utf-8")
+    assert project_live.known_calls(source) and project_live.path_names(source)
+    text = source.read_text(encoding="utf-8")
+    assert "\nsetup_database()\n" in text
+    assert '"/api/projects/{project_id}"' in text and '"/api/tasks/{task_id}"' in text and '"/api/stats/{id}"' in text
+    namespace = {}
+    exec(compile(text, "main.py", "exec"), namespace)
+    assert namespace["CALLS"] == [1]
+    assert not project_live.known_calls(source) and not project_live.path_names(source)
+
+
+def test_a_context_manager_connection_used_plainly_and_a_missing_dependency_are_wired(tmp_path):
+    """Live run, 11 Dec (Task Manager): conn = get_db_connection() on a @contextmanager stopped the app, and the routes
+    used Depends(get_db) that was never defined."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "import sqlite3\nfrom contextlib import contextmanager\nfrom fastapi import Depends, FastAPI\napp = FastAPI()\n"
+        "@contextmanager\ndef get_db_connection():\n    conn = sqlite3.connect(':memory:')\n    yield conn\n    conn.close()\n\n"
+        "def setup():\n    conn = get_db_connection()\n    return conn.cursor().execute('SELECT 1').fetchone()\n\n"
+        "@app.get('/x')\ndef x(db=Depends(get_db)):\n    return db.execute('SELECT 2').fetchone()\n", encoding="utf-8")
+    assert project_live.db_helpers(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["setup"]() == (1,)
+    dependency = namespace["get_db"]()
+    assert next(dependency).execute("SELECT 2").fetchone() == (2,)
+    assert not project_live.db_helpers(source)
+
+
+def test_the_design_section_reaches_the_page_writer_and_a_page_without_its_colors_is_sent_back():
+    """Live run, 11 Dec (Task Manager): the pages used none of the document's ten colors; the writer never saw them."""
+    import doc_checks
+    import project_integrate
+
+    document = ("# App\n## 6. Pages\n- P-1 index\n## 7. Design\n- Color palette: primary #2563EB, background #f8fafc, "
+                "text #0F172A, danger #DC2626.\n- Font: \"Inter\".\n## 8. Acceptance Criteria\n- AC-1\n")
+    design = doc_checks.design_text(document)
+    assert design.startswith("## 7. Design") and "Inter" in design and "Acceptance" not in design
+    assert doc_checks.palette(design) == ["#2563EB", "#F8FAFC", "#0F172A", "#DC2626"]
+    spec = {"design": design}
+    assert project_integrate.design_gaps("<style>body{color:#000}</style>", spec)
+    assert not project_integrate.design_gaps("<style>:root{--p:#2563eb;--bg:#F8FAFC;--t:#0f172a}</style>", spec)
+    assert not project_integrate.design_gaps("<p>x</p>", {})
+
+
+def test_a_dependency_returning_the_context_manager_yields_the_connection(tmp_path):
+    """Live run, 11 Dec (Task Manager): def get_db(): return get_db_connection() handed the routes the manager."""
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "import sqlite3\nfrom contextlib import contextmanager\nfrom fastapi import Depends, FastAPI\napp = FastAPI()\n"
+        "@contextmanager\ndef get_db_connection():\n    conn = sqlite3.connect(':memory:')\n    yield conn\n    conn.close()\n\n"
+        "def get_db():\n    return get_db_connection()\n\n@app.get('/x')\ndef x(db=Depends(get_db)):\n    return 1\n", encoding="utf-8")
+    assert project_live.db_helpers(source)
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert next(namespace["get_db"]()).execute("SELECT 3").fetchone() == (3,)
+
+
+def test_tables_and_columns_the_queries_save_into_are_made_to_exist(tmp_path, monkeypatch):
+    """Live run, 11 Dec (Task Manager): the code inserted into `projects`, which it never created, and into tasks columns
+    its own CREATE TABLE left out. The connect call is the platform's DATA_DIR rewrite, nested three parentheses deep."""
+    import sqlite3
+
+    import project_live
+
+    source = tmp_path / "main.py"
+    source.write_text(
+        "import sqlite3\nfrom fastapi import FastAPI\nDB = 'app.db'\n"
+        "def conn():\n    return sqlite3.connect(__import__(\"os\").path.join(__import__(\"os\").environ.get(\"DATA_DIR\", \".\"), str(DB)))\n"
+        "with conn() as c:\n    c.execute('CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, status TEXT)')\n"
+        "app = FastAPI()\n"
+        "def add(name):\n    with conn() as c:\n        c.execute(\"INSERT INTO projects (name, description) VALUES (?, ?)\", (name, ''))\n"
+        "        c.execute(\"INSERT INTO tasks (project_id, title, status) VALUES (?, ?, ?)\", (1, 't', 'todo'))\n"
+        "        return c.execute('SELECT name, created_at FROM projects').fetchall()\n", encoding="utf-8")
+    assert project_live.columns_reconciled(source)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    namespace = {}
+    exec(compile(source.read_text(encoding="utf-8"), "main.py", "exec"), namespace)
+    assert namespace["add"]("Website") == [("Website", None)]
+    cols = [r[1] for r in sqlite3.connect(tmp_path / "app.db").execute("PRAGMA table_info(tasks)")]
+    assert {"status", "project_id", "title", "created_at"} <= set(cols)
+    assert not project_live.columns_reconciled(source)
+
+
+def test_a_revision_takes_only_the_functions_it_names_from_the_models_answer():
+    """Live run, 11 Dec (Task Manager): a 7B model asked to change create_task rewrote the file and broke the other routes."""
+    import project_integrate
+
+    old = "import os\n\n\ndef list_tasks():\n    return [1]\n\n\n@app.post('/t')\ndef create_task(t):\n    return 1\n"
+    new = "import os\nimport re\n\n\ndef list_tasks():\n    return 'broken'\n\n\n@app.post('/t')\ndef create_task(t):\n    return re.sub('a', 'b', 'a')\n"
+    merged = project_integrate.spliced(old, new, "Yalnızca create_task fonksiyonunu değiştir")
+    assert "return [1]" in merged and "'broken'" not in merged and "re.sub" in merged and "import re" in merged
+    assert project_integrate.spliced(old, new, "bir şey değiştir") == ""
+
+
+def test_the_probe_body_follows_the_path_not_a_wrong_entity_tag():
+    """Live run, 11 Dec (Task Manager): every /api/tasks route was tagged entity Project, so the probe sent a project's fields
+    to POST /api/tasks and a correct revision was rolled back as 'broken'."""
+    import project_integrate
+
+    spec = {"entities": [{"name": "Project", "fields": [{"name": "name", "type": "string"}]},
+                         {"name": "Task", "fields": [{"name": "title", "type": "string"}]}]}
+    assert set(project_integrate.sample_body(spec, "Project", "tasks")) == {"title"}
+
+
+def test_the_documents_contract_is_read_and_probed_against_the_running_app():
+    """Live run, 11 Dec (Task Manager): the app answered 201 to an empty name and returned a bare list where the document
+    wrote {count, projects}; the platform's probe only asked whether endpoints answer, so nothing told the integrator."""
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+    from fastapi.testclient import TestClient
+
+    import contract_probe
+    import project_integrate
+
+    document = (
+        '## 5. API\n### 5.1 GET /api/projects\n200: {"count": n, "projects": [{"id", "name"}]}\n'
+        '### 5.2 POST /api/projects\nBody: {"name": "Website", "description": "Q1"}\n201: {"id", "name", "created_at"}\nErrors:\n'
+        '- 400 {"error": "Project name cannot be empty."}\n- 409 {"error": "This project already exists."}\n'
+        '### 5.3 GET /api/projects/{id}\n200: the project. 404 {"error": "Project not found."}\n## 6. Pages\n')
+    contract = contract_probe.parse(document)
+    assert [(e["method"], e["path"], e["status"], e["keys"]) for e in contract][:2] == [
+        ("GET", "/api/projects", 200, ["count", "projects"]), ("POST", "/api/projects", 201, ["id", "name", "created_at"])]
+    assert contract[1]["errors"] == [(400, "Project name cannot be empty."), (409, "This project already exists.")]
+
+    def app(strict: bool) -> TestClient:
+        api, rows = FastAPI(), []
+
+        @api.get("/api/projects")
+        def listing():
+            return {"count": len(rows), "projects": rows} if strict else rows
+
+        @api.post("/api/projects")
+        def create(body: dict):
+            name = (body.get("name") or "").strip()
+            if strict and not name:
+                return JSONResponse({"error": "Project name cannot be empty."}, 400)
+            if strict and any(r["name"].lower() == name.lower() for r in rows):
+                return JSONResponse({"error": "This project already exists."}, 409)
+            rows.append({"id": len(rows) + 1, "name": name, "created_at": "now"})
+            return JSONResponse(rows[-1], 201)
+
+        @api.get("/api/projects/{pid}")
+        def one(pid: int):
+            found = [r for r in rows if r["id"] == pid]
+            return found[0] if found else JSONResponse({"error": "Project not found."}, 404)
+
+        return TestClient(api)
+
+    spec = {"entities": [{"name": "Project", "fields": [{"name": "name", "type": "string"}]}]}
+    assert contract_probe.faults(app(True), contract, spec, project_integrate.sample_body) == []
+    found = contract_probe.faults(app(False), contract, spec, project_integrate.sample_body)
+    assert any("düz liste" in line for line in found) and any("cannot be empty" in line for line in found) and any("already exists" in line for line in found)
+
+
+def test_a_fault_is_traced_to_the_function_that_serves_the_route():
+    import project_revise
+
+    routes = project_revise._route_functions('@app.get("/api/tasks/{task_id}")\ndef one(task_id: int): ...\n@app.post("/api/tasks")\nasync def make(): ...\n')
+    assert project_revise._fault_function("GET /api/tasks/{id}: belge 200", routes) == "one"
+    assert project_revise._fault_function("POST /api/tasks: 500", routes) == "make"
+    assert project_revise._fault_function("DELETE /api/tasks/3: 404", routes) == ""
