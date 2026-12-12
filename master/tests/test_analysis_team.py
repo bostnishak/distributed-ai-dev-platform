@@ -50,7 +50,8 @@ def test_reviewers_notes_reach_the_final_analysis_and_a_failing_reviewer_is_left
     assert [m["model"] for m in team] == ["qwen3.5:9b", "qwen2.5-coder:7b", "deepseek-r1:8b"]
     assert "yapılamadı" in team[1]["part"]
     assert {model for model, _ in asked} == {"qwen3.5:9b"}
-    assert "Silme ucu eksik" in asked[-1][1] and "uzun düşünce" not in asked[-1][1]
+    final = [user for _, user in asked if not user.startswith("Document:")][-1]  # the calls after it check the open questions
+    assert "Silme ucu eksik" in final and "uzun düşünce" not in final
     assert "deepseek-r1:8b" in analysis_team.label(team)
 
 
