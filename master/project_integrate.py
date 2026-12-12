@@ -357,7 +357,7 @@ async def _page_html(ask: str, wanted: list, spec: dict[str, Any], page: dict[st
 async def write_pages(ws_dir: Path, spec: dict[str, Any], drafts: dict[str, str], said: Callable[[str], None], failed: dict[str, str] | None = None, fallen: list[str] | None = None) -> list[str]:  # noqa: PLR0913, RUF100
     """Every page of the specification under ui/, calling the API (with `failed`, only those pages, told what went wrong); the names written."""
     pages = [p for p in spec.get("pages", []) if failed is None or page_file(p["name"]) in failed]
-    nav = ", ".join(f"{p['name']} -> /ui/{page_file(p['name'])}" for p in pages)
+    nav = ", ".join(f"{p['name']} -> /ui/{page_file(p['name'])}" for p in spec.get("pages", []))
     written = []
     for number, page in enumerate(pages, 1):
         if failed is None and not build_clock.allows(_PAGE_RESERVE_S):  # out of time: the platform writes the page from the specification, no model call

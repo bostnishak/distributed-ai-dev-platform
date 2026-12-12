@@ -37,10 +37,7 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
     else:
         url = await run.started()
     if part != "backend" and run.spec.get("pages"):
-        drafts = {f"ui/{p.name}": p.read_text(encoding="utf-8") for p in sorted((ws_dir / "ui").glob("*.html")) if p.name != "index.html"}
-        wanted = {project_integrate.page_file(p["name"]): wish for p in run.spec["pages"]}
-        await project_integrate.write_pages(ws_dir, run.spec, drafts, lambda said: job.update(stage=f"Arayüz geliştirici ({ai_team.model('frontend')}): {said}"), wanted)
-        url = await run.pages_checked(await run.started(), drafts)
+        url = await _changed_pages(run, ws_dir, wish, job)
     job["stage"] = "Uç noktalar ve sayfalar deneniyor"
     faults = await asyncio.to_thread(project_integrate.called, url, run.spec)
     seen = await pw._seen(run, url, ws_dir)
@@ -49,6 +46,59 @@ async def _revise(project_id: int, wish: str, part: str) -> None:
              *job.get("notes", []), *seen]
     job.update(url=url, running=True, notes=notes)
     pw._remember(ws_dir, run.language, notes)
+
+
+_LEFT_ALONE = r"(?:\.html?)?['\u2019]?\w*(?:\s+(?:sayfa\w*|da|de|ise|aynen))*\s+(?:dokunma\w*|değiştirme\w*|aynı kalsın|unchanged|alone)\b"
+
+
+def _named_pages(wish: str, pages: list[dict[str, Any]]) -> list[str]:
+    """The page files a requested change is for: the ones it names (file first, else the page's name), never one it says to
+    leave alone; every page when it names none. Empty when it names only files the specification does not have."""
+    files = {project_integrate.page_file(p["name"]): re.sub(r"\([^)]*\)", "", p["name"]).strip() for p in pages}
+    by_file, by_name, kept = [], [], set()
+    for file, name in files.items():
+        stem = re.escape(file.removesuffix(".html"))
+        called = [rf"(?<![\w/.=-]){stem}(?![\w-])"] if "_" in stem else []
+        if name:
+            words = r"\s+(?:(?:a|an|the)\s+)?".join(map(re.escape, name.split()))  # "Add Book" is also "Add a Book"
+            called.append(rf"(?<!\w){words}(?!\w)" + ("" if " " in name else r"(?=\s+(?:sayfa|page))"))
+        spellings = [rf"(?<![\w-]){stem}\.html?\b", *called]
+        if any(re.search(f"(?:{one}){_LEFT_ALONE}|(?:do not|don't) (?:change|touch) (?:the )?(?:{one})", wish, re.IGNORECASE) for one in spellings):
+            kept.add(file)
+        elif re.search(spellings[0], wish, re.IGNORECASE):
+            by_file.append(file)
+        elif any(re.search(one, wish, re.IGNORECASE) for one in called):
+            by_name.append(file)
+    if named := by_file or by_name:
+        return named
+    if not kept and re.search(r"[\w-]+\.html?\b", wish):
+        return []
+    return [file for file in files if file not in kept]
+
+
+async def _changed_pages(run: pw._Run, ws_dir: Path, wish: str, job: dict[str, Any]) -> str:
+    """The requested change applied to the pages it is for. Every other page is left byte for byte as it was, also when the
+    browser check would have replaced it."""
+    ui = ws_dir / "ui"
+    targets = _named_pages(wish, run.spec["pages"])
+    if not targets:
+        job["notes"] = [*job.get("notes", []), "İstekte adı geçen sayfa uygulamada yok; hiçbir sayfa değiştirilmedi."]
+        return await run.started()
+    url = await run.started()
+    drafts = {f"ui/{p.name}": p.read_text(encoding="utf-8") for p in sorted(ui.glob("*.html")) if p.name != "index.html"}
+    partial = len(targets) < len(run.spec["pages"])
+    others = {p: p.read_bytes() for p in ui.glob("*.html") if p.name not in targets} if partial else {}
+    try:
+        await project_integrate.write_pages(ws_dir, run.spec, drafts, lambda said: job.update(stage=f"Arayüz geliştirici ({ai_team.model('frontend')}): {said}"),
+                                            dict.fromkeys(targets, wish))
+        url = await run.pages_checked(await run.started(), drafts)
+    finally:
+        for page, before in others.items():
+            if page.read_bytes() != before:
+                page.write_bytes(before)
+                run.seen = None  # what the check saw was not this page
+                job["notes"] = [n for n in job.get("notes", []) if not n.startswith(f"{page.name}: ")]
+    return url
 
 
 async def _changed_backend(run: pw._Run, ws_dir: Path, line: str, job: dict[str, Any]) -> str:
