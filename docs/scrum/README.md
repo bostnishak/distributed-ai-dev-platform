@@ -61,7 +61,7 @@ Sprints are two weeks long. Timeboxes are scaled from the Scrum Guide's one-mont
   - Lists: Product Backlog → Sprint Backlog → Yapılıyor → İnceleme / Test → Bitti.
   - Labels: sprint number and work type.
 - **GitHub** holds code and documentation.
-  - Every change goes through a pull request with passing CI and one approving review ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
+  - The rule is a pull request with passing CI and one approving review; it was not always followed (see the retrospectives) ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
   - PR titles start with the card ID, for example `PB-24: agent selection algorithm`.
 
 ## Per-sprint records
@@ -73,4 +73,4 @@ For every sprint, a `sprint-N/` folder is created from [templates/](templates/):
 - `sprint-retrospective.md`: observations and improvement actions (at the Retrospective)
 - `progress-report.md`: the progress report the course asks for at the end of each sprint
 
-Current sprint: [sprint-1/](sprint-1/) (8–21 Oct 2026).
+Sprint records: [sprint-1/](sprint-1/), [sprint-2/](sprint-2/), [sprint-3/](sprint-3/), [sprint-4/](sprint-4/), [sprint-5/](sprint-5/). Weekly check-in dates are in the final report, section 6.2.
