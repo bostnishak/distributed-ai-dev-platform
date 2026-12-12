@@ -1,15 +1,77 @@
 # Distributed AI Software Development Platform
 
-CM6453 Software Engineering Process and DevOps (instructor: Ensar Gül) — term project of **team6**.
+CM6453 Software Engineering Process and DevOps (instructor: Ensar Gül), term project of **team6**.
 
-A local-first, privacy-preserving web platform where a **master agent** decomposes software requirements into a DAG of development tasks, evaluates each teammate's local LLM capabilities, and orchestrates distributed execution, verification, conflict resolution, grounded research, document/slide/data studios, and an autonomous software factory. Managed with **Scrum** (5 sprints x 2 weeks), **Trello**, and **GitHub**.
+A web platform in which a **master agent** reads a software requirements document, splits it into development tasks with dependencies, gives each task to the agent whose local LLM suits it, checks and reviews the results, and puts them together into a runnable application. Each team member runs one agent with a different open model in [Ollama](https://ollama.com); external cloud LLMs are off by default ([ADR-0001](docs/adr/0001-cloud-providers.md)). The web interface is in Turkish.
 
-## Core Principles
+**Start here:** [final report (PDF)](docs/report/CM6453_team6_Report.pdf) · [demo video](docs/report/team6_demo.mp4) · [Trello board](https://trello.com/b/VvJnXmp6/devops-project-ai) · [Scrum records](docs/scrum/README.md) · [known limits](#known-limits)
 
-- **100% local and private by default.** Models run on the team's own computers with [Ollama](https://ollama.com). External cloud LLM escalation is disabled by default (`CLOUD_PROVIDERS_ENABLED=false`, [ADR-0001](docs/adr/0001-cloud-providers.md)).
-- **No external LiteLLM proxy.** Inference is managed by an in-process Python LLM Gateway (`master/gateway/`) supporting Ollama and distributed team agents.
-- **Evidence-driven reliability.** Hallucinations are controlled architecturally via hybrid FTS5 + vector RAG, web citations, deterministic tools (SymPy/pandas), Docker sandbox verification, confidence calibration, and explicit abstention ([docs/plan-v2/halusinasyon-mimarisi.md](docs/plan-v2/halusinasyon-mimarisi.md)).
-- **Different open-source model per member.** Six open models across four vendors so capability-based routing and empirical comparison are meaningful ([docs/plan-v2/model-licenses-ethics.md](docs/plan-v2/model-licenses-ethics.md)).
+## Where each requirement is shown
+
+| Requirement | Where to look |
+|---|---|
+| Master decomposes the requirements into tasks | [`master/decompose.py`](master/decompose.py) (specification and task graph), [`master/doc_checks.py`](master/doc_checks.py) (checks the result against the document) |
+| Master evaluates agent capabilities | [`master/model_exam.py`](master/model_exam.py), [`master/exam_api.py`](master/exam_api.py): graded tasks in five dimensions, started from the *Ajanlar* tab |
+| Master distributes the tasks | [`master/selection.py`](master/selection.py), [`master/task_weights.py`](master/task_weights.py) (weighted choice with a recorded reason), [`master/tasks_api.py`](master/tasks_api.py) (agents pull tasks under a lease) |
+| Master coordinates the work | [`master/scheduler.py`](master/scheduler.py) (dependencies), [`master/review_scheduler.py`](master/review_scheduler.py) (review and fix tasks), [`master/validation.py`](master/validation.py) (result checks), [`agent/`](agent/) (worker) |
+| Master integrates the results | [`master/project_repo.py`](master/project_repo.py) (git commit per accepted result), [`master/project_merge.py`](master/project_merge.py), [`master/project_integrate.py`](master/project_integrate.py), [`master/project_tests.py`](master/project_tests.py) |
+| Scrum, 5 sprints | [`docs/scrum/`](docs/scrum/README.md): [1](docs/scrum/sprint-1/), [2](docs/scrum/sprint-2/), [3](docs/scrum/sprint-3/), [4](docs/scrum/sprint-4/), [5](docs/scrum/sprint-5/) · [product backlog](docs/scrum/product-backlog.md) · [traceability](docs/scrum/traceability.md) |
+| Trello board | <https://trello.com/b/VvJnXmp6/devops-project-ai> |
+| GitHub process | [CONTRIBUTING.md](CONTRIBUTING.md), [`.github/workflows/ci.yml`](.github/workflows/ci.yml), the pull request history |
+| Final report | [`docs/report/`](docs/report/) |
+
+## Quick start
+
+Requirements: Git, Python 3.12, [Ollama](https://ollama.com). Docker is needed to run generated code and tests in the isolated sandbox.
+
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/bostnishak/distributed-ai-dev-platform.git
+cd distributed-ai-dev-platform
+python -m venv master\venv
+.\master\venv\Scripts\python.exe -m pip install -r master\requirements.txt
+Copy-Item .env.example .env
+python scripts\setup_env.py          # fills in the empty secrets in .env
+ollama pull qwen3.5:4b
+ollama pull bge-m3                   # embeddings
+.\scripts\dev.ps1
+```
+
+**Linux / macOS**
+
+```bash
+git clone https://github.com/bostnishak/distributed-ai-dev-platform.git
+cd distributed-ai-dev-platform
+cp .env.example .env
+python3 scripts/setup_env.py
+ollama pull qwen3.5:4b
+ollama pull bge-m3
+bash scripts/dev.sh                  # creates master/venv on first run
+```
+
+Open <http://127.0.0.1:8000> (health: `/health`, readiness: `/ready`, metrics: `/metrics`). With the master running, `.\scripts\demo_checklist.ps1` checks that it is ready for a demo.
+
+**Agents.** Team members connect their computers with [agent-node/README.md](agent-node/README.md). While a member's agent is not connected, the master's computer stands in for it with the same model if that model is installed ([`master/local_standin.py`](master/local_standin.py); set `STANDIN=off` to disable).
+
+**Docker Compose** (needs `.env` as above):
+
+```bash
+docker compose --profile core up -d --build                  # master
+docker compose --profile core --profile agents up -d --build # master + the uye1 agent
+docker compose --profile staging up -d --build               # master + agents uye1..uye6
+docker compose --profile web-search up -d                    # local SearXNG search
+docker compose --profile sandbox build                       # sandbox image
+```
+
+## Known limits
+
+- **Open-question check (PB-60) is only partly met:** on the sample documents at least one remaining question is still answered by the document.
+- **Small local models need small change requests:** the 7B coder model cannot apply a large change in one revision.
+- **Daily burndown was recorded only for Sprint 1;** for Sprints 2–5 the report gives a burndown by sprint computed from estimates.
+- **Live checks:** most ran on one computer. The team demonstrated task reassignment across computers, but the event logs are not attached.
+
+Details are in the [final report](docs/report/CM6453_team6_Report.pdf).
 
 ## Team
 
@@ -22,98 +84,51 @@ A local-first, privacy-preserving web platform where a **master agent** decompos
 | Işıl Karademir | 2304010607 | GitHub processes | `uye5` · `qwen2.5-coder:7b` (Alibaba) |
 | Berfin Yiğit | 2304010589 | Web interface, dashboard | `uye6` · `qwen3:1.7b` (Alibaba) |
 
-## Platform Capabilities (v2.0)
-
-- **Web Interface (Turkish, 5 tabs + Personal Space):** *Yeni Proje*, *Projeler*, *Ajanlar*, *Pano*, *Asistan*, plus Personal Space (usage stats, profile, theme, personalization, memory, privacy/data controls) with XSS sanitization (`master/static/js/sanitizer.js`), PWA support, and zero external CDNs.
-- **In-Process LLM Gateway & 8-Stage Orchestrator (`master/gateway/`, `master/orchestrator/`, `master/prompts/`):** Model registry synced with Ollama, capability/tier routing, input guards, DAG planner, tool registry, SSE v2 streaming, durable background jobs, artifact store, and strict output mode contracts.
-- **Grounded RAG, Hallucination Control & ML Ops (`master/rag/`, `master/hallucination/`, `master/ml_ops/`, `eval/`):** Turkish FTS5 + versioned vector search, relevance gating, SearXNG + SSRF-safe web fetch, citation resolution, NLI & numeric verification, confidence calibration, abstention policy, and a 650-sample eval suite (`eval/run.py`).
-- **Studios, Software Factory & Domain Engines (`master/studios/`, `master/factory/`, `master/games/`, `master/domains/`):** Multi-step cited Deep Research, quality-gated PPTX/DOCX/XLSX/PDF generation, statistical Data Science sandbox, signed Media pipeline, unified autonomous Software Factory (plan -> scaffold -> generate -> verify -> repair -> package), Game Studio, and strict no-fabricated-defaults domain engines.
-- **Distributed Agent Orchestration (`master/distributed/`, `agent/`):** Versioned capability profiles, Thompson/UCB bandit assignment with explanations, pull-based task leasing & failover, per-agent tokens & result ownership, provenance tags, conflict resolution, performance comparison, and chaos scripts (`scripts/chaos/chaos_scenarios.ps1`).
-- **Security, Unified Data & Operations (`master/access_control.py`, `master/sandbox/`, `master/dbconn.py`, `master/ops.py`):** Local session auth + RBAC + `owner_id` isolation, Fernet secret store, AES-encrypted backups, isolated Docker Python sandbox, shared SQLite WAL with versioned SQL migrations (`master/migrate.py`), content-addressed blobstore, structured JSON logging with `request_id`, Prometheus `/metrics`, deep `/ready` with runbook links (`docs/runbooks/`), and OpenAPI security matrix (`pytest -m security`).
-
-## Architecture (Summary)
+## Architecture
 
 ```text
-Browser (Turkish UI, 5 tabs + Personal Space, PWA, XSS-sanitized)
-   │ REST + SSE v2
-Master (FastAPI, 127.0.0.1:8000 / Tailnet IP)
-   ├─ Auth/RBAC · Secrets (Fernet) · Audit · Rate/Size Limits · /metrics · /ready
-   ├─ 8-Stage Orchestrator -> RAG/Web (FTS5+Vec+SearXNG) · Studios · Factory · Verifier
-   ├─ In-Process LLM Gateway -> Local Ollama + Distributed Agents (+ Opt-In Cloud Off)
-   ├─ Unified SQLite WAL (dbconn + versioned migrations + blobstore)
-   └─ Docker Code Sandbox (ephemeral, --network none, non-root)
-   ▲ Pull-only agents (per-agent Bearer auth over Tailscale WireGuard mesh)
-Agent x 6 (each member's machine) ── local Ollama on localhost:11434
+Browser (Turkish web interface)
+   | HTTP + server-sent events
+Master (FastAPI, 127.0.0.1:8000 or the Tailscale address)
+   |- task decomposition, agent selection, review, integration
+   |- in-process LLM gateway -> local Ollama
+   |- SQLite with versioned migrations
+   +- Docker sandbox (no network, non-root)
+   ^ agents pull tasks (token auth, over Tailscale)
+Agents (one per member) -> Ollama on the member's own computer
 ```
 
-Details: [docs/architecture.md](docs/architecture.md) · [docs/plan-v2/README.md](docs/plan-v2/README.md) · [docs/plan-v2/erd.md](docs/plan-v2/erd.md) · [docs/adr/](docs/adr/)
+Details: [docs/architecture.md](docs/architecture.md) · [docs/SRS.md](docs/SRS.md) · [docs/adr/](docs/adr/)
 
-## Quick Start
+## Beyond the assignment
 
-### 1. Local Development (Single Command)
-Requirements: Python 3.12, Ollama with `qwen3.5:4b` (and `bge-m3` for embeddings), `.env` created from `.env.example`.
+The same master also contains a chat assistant, retrieval with citations and answer checks (`master/rag/`, `master/hallucination/`), document, slide and data studios (`master/studios/`), a code generation pipeline (`master/factory/`) and login, roles and encrypted backups. These are extras; the table above is the assignment.
 
-- **Windows (PowerShell):**
-  ```powershell
-  .\scripts\dev.ps1
-  ```
-- **Linux / macOS:**
-  ```bash
-  ./scripts/dev.sh
-  ```
-- **Pre-Demo Readiness Checklist:**
-  ```powershell
-  .\scripts\demo_checklist.ps1
-  ```
+## Tests and CI gates
 
-### 2. Docker Compose (Hardened Profiles, Zero LiteLLM)
-```bash
-docker compose --profile core up -d --build                  # Master (in-process gateway)
-docker compose --profile core --profile agents up -d --build # Master + uye1 node agent
-docker compose --profile staging up -d --build               # Master + staging agents uye2..uye6
-docker compose --profile web-search up -d                    # Local SearXNG search engine
-docker compose --profile sandbox build                       # Isolated Python sandbox image
-```
-
-Open `http://127.0.0.1:8000` (health: `/health`, deep readiness: `/ready`, metrics: `/metrics`).
-Team members configure remote agents using [agent-node/README.md](agent-node/README.md).
-
-## Testing, Verification & CI Gates
+Install the development dependencies first: `.\master\venv\Scripts\python.exe -m pip install -r master\requirements-dev.txt`
 
 ```powershell
-# Lint
 .\master\venv\Scripts\python.exe -m ruff check master agent scripts
-
-# Full Master test suite
-.\master\venv\Scripts\python.exe -m pytest master/tests/ -q
-
-# Security & OpenAPI route authorization matrix (SEC-22)
+.\master\venv\Scripts\python.exe -m pytest master/tests/ -q                 # full suite, takes a long time
 .\master\venv\Scripts\python.exe -m pytest -m security master/tests/ -v
-
-# Plan v2 integrity, module wiring & evidence-based progress
 .\master\venv\Scripts\python.exe scripts/plan_tool.py check
 .\master\venv\Scripts\python.exe scripts/plan_tool.py wiring --fail-on-new
-.\master\venv\Scripts\python.exe scripts/plan_tool.py status
-
-# Offline hallucination/grounding eval gate
-.\master\venv\Scripts\python.exe eval/run.py --limit 50
+.\master\venv\Scripts\python.exe scripts/quality_gate.py
+.\master\venv\Scripts\python.exe eval/run.py --limit 50                    # offline grounding eval
 ```
 
-## Repository Layout
+## Repository layout
 
 | Path | Contents |
 |---|---|
-| `master/` | FastAPI Master: `gateway/`, `orchestrator/`, `rag/`, `hallucination/`, `ml_ops/`, `studios/`, `factory/`, `games/`, `domains/`, `distributed/`, `sandbox/`, `migrations/`, `static/`, `tests/` |
-| `agent/` | Distributed agent service running on each member's computer + tests |
-| `agent-node/` | Setup and startup scripts for team members (Windows / macOS / Linux) |
-| `docker/` | Isolated execution sandbox Dockerfile (`docker/sandbox/`) |
-| `eval/` | Golden QA, red-team, and retrieval datasets + offline/live eval runner |
-| `frontend/` | Vite + TypeScript `checkJs` + Playwright incremental UI toolchain |
-| `scripts/` | Dev launchers, `plan_tool.py`, `quality_gate.py`, SBOM, chaos/load bench, Scrum & academic report generators |
-| `docs/` | `plan-v2/` (Master Plan v2 + `PROGRESS.json` + ERD), `adr/` (D1-D8), `runbooks/`, `scrum/` (traceability, DoD, demo script) |
+| `master/` | FastAPI master, web interface (`static/`), migrations, tests |
+| `agent/` | Agent service run on each member's computer, with tests |
+| `agent-node/` | Setup and start scripts for members (Windows, macOS, Linux) |
+| `docker/` | Sandbox and search service files |
+| `eval/` | Golden, red-team and retrieval sets (650 samples) and the eval runner |
+| `frontend/` | TypeScript `checkJs` and Playwright tooling for the interface |
+| `scripts/` | Launchers, CI gates, benchmarks and report generators |
+| `docs/` | Report, Scrum records, architecture, ADRs, runbooks, planning notes (partly in Turkish) |
 
-## Process & Documentation
-
-- **Master Plan v2 & Evidence Progress:** [docs/plan-v2/README.md](docs/plan-v2/README.md) · [docs/plan-v2/08-yol-haritasi-riskler.md](docs/plan-v2/08-yol-haritasi-riskler.md) · [docs/plan-v2/PROGRESS.json](docs/plan-v2/PROGRESS.json)
-- **Scrum & Traceability:** [docs/scrum/traceability.md](docs/scrum/traceability.md) · [docs/scrum/definition-of-done.md](docs/scrum/definition-of-done.md) · [docs/scrum/demo-script.md](docs/scrum/demo-script.md)
-- **Operations:** [docs/runbooks/README.md](docs/runbooks/README.md) · [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
+More: [user guide](docs/user-guide.md) · [runbooks](docs/runbooks/README.md) · [plan and evidence-based progress](docs/plan-v2/README.md) · [CHANGELOG.md](CHANGELOG.md)
