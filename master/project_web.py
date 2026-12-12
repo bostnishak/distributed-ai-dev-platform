@@ -463,8 +463,20 @@ async def conform(project_id: int) -> dict[str, Any]:
     if not _built_before(project_id):
         raise HTTPException(status_code=409, detail="Önce uygulama oluşturulmalı.")
     JOBS[project_id] = {"stage": "Sözleşme denetimi başladı", "done": False, "notes": []}
-    asyncio.get_running_loop().create_task(_guarded(project_id, __import__("project_revise")._conform))
+    asyncio.get_running_loop().create_task(_guarded(project_id, _conform_job))
     return JOBS[project_id]
+
+
+async def _conform_job(project_id: int) -> None:
+    import project_revise  # here, not at the top: it imports this module
+
+    await project_revise._conform(project_id)
+
+
+async def _revise_job(project_id: int, wish: str, part: str) -> None:
+    import project_revise
+
+    await project_revise._revise(project_id, wish, part)
 
 
 def _built_before(project_id: int) -> bool:
@@ -531,10 +543,6 @@ async def open_in_web(project_id: int, rebuild: bool = False) -> dict[str, Any]:
     return JOBS[project_id]
 
 
-
-
-
-
 _PARTS = {"pages", "backend", "both"}
 
 
@@ -552,7 +560,7 @@ async def revise(project_id: int, body: dict[str, str]) -> dict[str, Any]:
     if not _built_before(project_id):
         raise HTTPException(status_code=409, detail="Önce uygulama oluşturulmalı.")
     JOBS[project_id] = {"stage": "Düzeltme isteği alındı", "done": False, "notes": []}
-    asyncio.get_running_loop().create_task(_guarded(project_id, lambda pid: __import__("project_revise")._revise(pid, wish, part)))
+    asyncio.get_running_loop().create_task(_guarded(project_id, lambda pid: _revise_job(pid, wish, part)))
     return JOBS[project_id]
 
 
