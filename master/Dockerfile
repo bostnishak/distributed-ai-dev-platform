@@ -1,11 +1,11 @@
 # Multi-stage hardened Master container (OPS-06, SEC-19)
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 
 WORKDIR /build
 COPY requirements.txt .
 RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
 
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 
 # Pull in fixed Debian security patches (Trivy SEC-19)
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
