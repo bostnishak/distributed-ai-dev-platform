@@ -118,7 +118,12 @@ def percent_marks(source: Path) -> bool:
     fixed = _CONNECT.sub(lambda m: m[0] if "factory" in m[1] else f"sqlite3.connect({m[1]}, factory=_PercentConnection)", text)
     first = re.search(r"^(?:def|class|@)", fixed, re.MULTILINE)
     at = first.start() if first else len(fixed)
-    fixed = fixed[:at] + _PERCENT + fixed[at:]
+    used = re.search(r"_PercentConnection\)", fixed)
+    if used:  # a connection made at import time, above the first def or class, needs the classes before the statement that makes it
+        statements = [m.start() for m in re.finditer(r"^\S", fixed[:used.start()], re.MULTILINE)]
+        at = min(at, statements[-1]) if statements else at
+    needs_import = "" if re.search(r"^(?:import sqlite3|from sqlite3 import)", fixed, re.MULTILINE) else "import sqlite3\n\n\n"
+    fixed = fixed[:at] + needs_import + _PERCENT + fixed[at:]
     source.write_text(fixed, encoding="utf-8", newline="\n")
     return True
 
