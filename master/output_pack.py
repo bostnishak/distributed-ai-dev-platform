@@ -72,7 +72,7 @@ def pack(project: dict, tasks: list[dict], app: dict[str, bytes], checks: list[d
     for task in done:
         if task["type"] != "review":
             for path, text in task_files(task).items():
-                out[path] = text.encode("utf-8")
+                out[f"docs/agent_drafts/{path}" if app else path] = text.encode("utf-8")  # next to a built app the first drafts stay out of its folders
     for path, data in app.items():  # the built app wins over the first drafts
         out[path] = data
     for path, text in reviews(done).items():

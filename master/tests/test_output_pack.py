@@ -31,7 +31,8 @@ def test_a_built_app_has_only_the_course_items_in_the_root(tmp_path):
              _task("T2-review", "review", result="looks fine", title="Backend review"), _task("T3", "integration", result="merged")]
     files = output_pack.pack({"name": "Bug app", "document": "the spec"}, tasks, _app(tmp_path), [{"kind": "agent_tests", "round": 1, "passed": 2, "failed": 0, "exit_code": 0}], "print('run')")
     assert {p.split("/")[0] for p in files} == ROOT_ITEMS
-    assert files["backend/main.py"] == b"app = 1"                       # the built app wins over the first draft
+    assert files["backend/main.py"] == b"app = 1"                       # only the built app is in backend/
+    assert files["docs/agent_drafts/backend/main.py"] == b"draft"        # the first draft is kept apart
     assert b"CREATE TABLE bugs" in files["database/schema.sql"]          # read from the saved database
     assert b"looks fine" in files["review/backend.md"]
     assert b"2 passed" in files["integration/report.md"] and b"merged" in files["integration/report.md"]
