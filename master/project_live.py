@@ -12,6 +12,7 @@ import re
 import shutil
 from pathlib import Path, PurePosixPath
 
+from missing_imports import add_missing_imports
 from prompt_loader import load_prompt
 
 _DRIVERS = {"postgres": ("psycopg[binary]",), "mysql": ("pymysql",)}  # the database server the requirements ask for, reached by its driver
@@ -543,6 +544,7 @@ async def start(ws_dir: Path, files: dict[str, str], name: str, *, keep_ui: bool
         placeholders(source)
         buffered(source)
         percent_marks(source)
+        add_missing_imports(source)
     (ws_dir / "server.py").write_text(_SERVER, encoding="utf-8", newline="\n")
     meta = {**wb.load_workspace_meta(ws_dir), "web_database": True, "entry_point": "server.py"}
     code = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in (ws_dir / "backend").glob("*.py"))
